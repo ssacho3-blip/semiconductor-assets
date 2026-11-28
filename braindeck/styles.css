@@ -1337,3 +1337,59 @@ body:has(#page-study.active) #card-inline-progress-box {
     linear-gradient(to right, transparent calc(50% - 0.5px), rgba(245, 158, 11, 0.28) calc(50% - 0.5px), rgba(245, 158, 11, 0.28) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
     linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(245, 158, 11, 0.28) calc(50% - 0.5px), rgba(245, 158, 11, 0.28) calc(50% + 0.5px), transparent calc(50% + 0.5px));
 }
+
+/* v1.2.0 Market-Survey Upgrades (CSP style-src 'self' compliant) */
+.bd-pwa-backup-banner {
+  display: none;
+  margin: 6px 0 10px 0;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.bd-pwa-backup-banner.is-visible {
+  display: block;
+}
+.bd-family-pass-card {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f0f9ff;
+  border: 1px solid #7dd3fc;
+}
+.bd-family-pass-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #0369a1;
+  margin-bottom: 4px;
+}
+.bd-family-pass-desc {
+  font-size: 0.78rem;
+  color: #334155;
+}
+.bd-parental-gate-status {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #b45309;
+  min-height: 18px;
+}
+.bd-cloze-mask-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  margin: 0 2px;
+  border-radius: 6px;
+  background: #fef3c7;
+  border: 1px solid #d97706;
+  color: #92400e;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bd-cloze-mask-chip.is-revealed {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}

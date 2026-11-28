@@ -97,6 +97,7 @@
     </header>
 
     <div id="ux-toast-banner" class="ai-box bd-s-020" role="status"></div>
+    <div id="bd-pwa-backup-banner" class="bd-pwa-backup-banner" role="status"></div>
 
     <!-- 5-Tab Multi-Page Navigation -->
     <nav id="main-tab-nav" class="tab-nav" aria-label="주요 메뉴">
@@ -810,6 +811,9 @@
         <textarea id="ai-raw-text" rows="4" placeholder="단어: 뜻 또는 문장을 붙여넣으세요..."></textarea>
         <div class="bd-s-215">
           <span id="ai-gen-status" class="bd-s-213"></span>
+          <button id="btn-import-tabular-quick" type="button" title="Quizlet 탭 복사 · CSV · TSV · NotebookLM 마크다운 표를 오프라인으로 즉시 단어장 변환">
+            📥 표/Quizlet 1클릭 가져오기
+          </button>
           <button id="btn-generate-cards" class="btn-primary" type="button">
             카드 만들기
           </button>
@@ -838,6 +842,11 @@
         <button id="btn-buy-bundle-3" type="button" class="btn-primary bd-s-217">
           3팩 골라담기 15% 할인 장착
         </button>
+
+        <div id="bd-family-pass-card" class="bd-family-pass-card">
+          <div class="bd-family-pass-title">👨‍👩‍👧‍👦 전 과목 18종 올인원 가족 패스 (₩14,900 평생 소장 · 최대 4인 프로필)</div>
+          <div id="bd-family-pass-desc" class="bd-family-pass-desc">낱개 18회 결제 마찰 없이 온 가족 4인 프로필에서 전 과목을 영구 소장합니다.</div>
+        </div>
 
         <div id="store-status-msg" class="bd-s-218"></div>
         <div id="store-pack-list" class="bd-s-172"></div>
@@ -972,8 +981,21 @@
         </div>
       </div>
     </div>
+    <div id="bd-parental-gate-modal" role="dialog" aria-modal="true" aria-label="보호자 확인" class="bd-s-233">
+      <div class="bd-s-242">
+        <h3 class="bd-s-235">🔒 보호자 확인 (Google Play 가족 정책)</h3>
+        <div id="bd-parental-gate-prompt" class="bd-s-243">보호자 확인 문제를 풀어 주세요.</div>
+        <input type="text" inputmode="numeric" id="bd-parental-gate-input" placeholder="정답 숫자를 입력하세요" class="bd-s-238" />
+        <div id="bd-parental-gate-status" class="bd-parental-gate-status"></div>
+        <div class="bd-s-239">
+          <button type="button" id="btn-parental-gate-cancel" class="bd-s-240">취소</button>
+          <button type="button" id="btn-parental-gate-submit" class="btn-primary bd-s-241">확인</button>
+        </div>
+      </div>
+    </div>
   </div>
 
+  <script src="./modules/market_upgrade_vm.js?v=10.1.0-b109"></script>
   <script src="./modules/user_guide_and_quick_vm.js?v=10.1.0-b109"></script>
   <script src="./modules/rust_wasm_core.js?v=10.1.0-b109"></script>
   <script src="./modules/fsrs_core.js?v=10.1.0-b109"></script>

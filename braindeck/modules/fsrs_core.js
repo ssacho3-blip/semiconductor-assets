@@ -19,6 +19,7 @@
     1.01925, 1.93950, 0.11000, 0.29605, 2.26980,
     0.23150, 2.98980, 0.51655, 0.66210,
   ]);
+  const _mvm = (typeof globalThis !== "undefined" && globalThis.BrainDeckMarketUpgradeVm) || (typeof require === "function" ? require("./market_upgrade_vm.js") : null);
   const DAY_MS_V56 = 86400000;
 
   let _rustWasmBridge =
@@ -276,12 +277,21 @@
     return { s, d, due_ms, last_ts_ms, reps, lapses };
   }
 
+  function stepFsrs6(memory, rating, elapsedDays = 0.0, desiredRetention = 0.90, weights, sameDay = false) {
+    return _mvm ? _mvm.stepFsrs6Pure(memory, rating, elapsedDays, desiredRetention, weights, sameDay, _rustWasmBridge) : null;
+  }
+
   return {
     DEFAULT_FSRS5_WEIGHTS,
+    DEFAULT_FSRS6_WEIGHTS: _mvm ? _mvm.DEFAULT_FSRS6_WEIGHTS : null,
     isRustWasmActive,
     quantize1e6,
     computeRetrievability,
     stepFsrs5,
+    fsrs6DecayAndFactor: _mvm ? _mvm.fsrs6DecayAndFactor : null,
+    computeRetrievabilityV6: _mvm ? _mvm.computeRetrievabilityV6 : null,
+    computeNextIntervalV6: _mvm ? _mvm.computeNextIntervalV6 : null,
+    stepFsrs6,
     foldReviewEvents,
   };
 });

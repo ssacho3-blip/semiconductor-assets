@@ -140,6 +140,75 @@
     };
   }
 
+  function computeRetrievabilityV6Wasm(elapsedDays, stability, w20) {
+    if (!_wasmExports || typeof _wasmExports.bd_fsrs6_retrievability !== "function") return null;
+    return Number(
+      _wasmExports.bd_fsrs6_retrievability(Number(elapsedDays) || 0, Number(stability) || 0, Number(w20) || 0.2)
+    );
+  }
+
+  function computeNextIntervalV6Wasm(stability, desiredRetention, maxInterval, w20) {
+    if (!_wasmExports || typeof _wasmExports.bd_fsrs6_next_interval !== "function") return null;
+    return (
+      Number(
+        _wasmExports.bd_fsrs6_next_interval(
+          Number(stability) || 0.1,
+          Number(desiredRetention) || 0.9,
+          Number(maxInterval) || 36500,
+          Number(w20) || 0.2
+        )
+      ) >>> 0
+    );
+  }
+
+  function stepFsrs6Wasm(memory, rating, elapsedDays, desiredRetention, sameDay) {
+    if (!_wasmExports || !_wasmMemory || typeof _wasmExports.bd_fsrs6_step !== "function") return null;
+    const mem = memory && typeof memory === "object" ? memory : {};
+    const curStateStr = String(mem.state || mem.phase || "new");
+    const stateCode = STR_TO_STATE_CODE[curStateStr] !== undefined ? STR_TO_STATE_CODE[curStateStr] : 0;
+    const outPtr = Number(_wasmExports.bd_scratch_ptr()) >>> 0;
+    const g = Math.max(1, Math.min(4, Math.round(Number(rating || 3))));
+    const rc = _wasmExports.bd_fsrs6_step(
+      Number(mem.difficulty || 0.0),
+      Number(mem.stability || 0.0),
+      Number(mem.reps || 0) >>> 0,
+      Number(mem.lapses || 0) >>> 0,
+      stateCode >>> 0,
+      g >>> 0,
+      Math.max(0.0, Number(elapsedDays || 0.0)),
+      Math.max(0.7, Math.min(0.99, Number(desiredRetention || 0.9))),
+      sameDay ? 1 : 0,
+      outPtr
+    );
+    if (rc !== 0) return null;
+
+    const view = new DataView(_wasmMemory.buffer, outPtr, 40);
+    const stability = view.getFloat64(0, true);
+    const difficulty = view.getFloat64(8, true);
+    const retrievabilityBefore = view.getFloat64(16, true);
+    const reps = view.getUint32(24, true);
+    const lapses = view.getUint32(28, true);
+    const scheduledDays = view.getUint32(32, true);
+    const nextStateCode = view.getUint32(36, true);
+    const nextState = STATE_CODE_TO_STR[nextStateCode] || "review";
+    const label = scheduledDays === 0 ? "10m" : `${scheduledDays}d`;
+    const nextMem = { difficulty, stability, reps, lapses, state: nextState };
+    return {
+      rating: g,
+      memory: nextMem,
+      stability,
+      difficulty,
+      reps,
+      lapses,
+      state: nextState,
+      phase: nextState,
+      retrievability_before: retrievabilityBefore,
+      scheduled_days: scheduledDays,
+      scheduled_label: label,
+      engine: "rust-wasm-fsrs6",
+    };
+  }
+
   function _writeUtf8ToScratch(str, byteOffset) {
     if (!_wasmExports || !_wasmMemory) return { ptr: 0, len: 0 };
     const basePtr = (Number(_wasmExports.bd_scratch_ptr()) >>> 0) + (byteOffset || 0);
@@ -302,6 +371,9 @@
     computeRetrievabilityWasm,
     computeNextIntervalWasm,
     stepFsrs5Wasm,
+    computeRetrievabilityV6Wasm,
+    computeNextIntervalV6Wasm,
+    stepFsrs6Wasm,
     collectionPriorityRankWasm,
     collectionRecommendedLimitWasm,
     resolvePersonaPolicyWasm,

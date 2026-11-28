@@ -483,7 +483,7 @@
       const res = await fetch(path, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data && data.csrf_token) state.csrfToken = String(data.csrf_token);
+      if (data && data.csrf_token) { state.csrfToken = String(data.csrf_token); if (typeof window !== "undefined") window.__bdCsrfToken = state.csrfToken; }
       return data;
     } catch (_) {
       const stRes = fallbackStandaloneGet(path);

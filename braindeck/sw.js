@@ -15,6 +15,7 @@ const APP_SHELL_ASSETS = [
   "./modules/standalone_engine_ops.js",
   "./modules/ui_dialogs_render.js",
   "./modules/user_guide_and_quick_vm.js",
+  "./modules/market_upgrade_vm.js",
   "./wasm/braindeck_core.wasm",
   "./viewmodel.js",
   "./app.js",

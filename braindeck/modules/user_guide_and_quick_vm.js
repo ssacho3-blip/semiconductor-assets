@@ -434,13 +434,81 @@
 
     const btnKidsParentUnlock = el("btn-kids-parent-unlock");
     if (btnKidsParentUnlock) {
+      let pgChallenge = null;
+      let pgFailures = 0;
+      let pgLockoutUntil = 0;
+      const PG_STORAGE_KEY = "braindeck_parental_gate_state_v1";
+      try {
+        const savedPg = typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem(PG_STORAGE_KEY) || "null") : null;
+        if (savedPg && typeof savedPg === "object") {
+          pgFailures = Math.max(0, Number(savedPg.failed_attempts) || 0);
+          pgLockoutUntil = Math.max(0, Number(savedPg.lockout_until_ms) || 0);
+        }
+      } catch (_e) {}
+      function persistPgState() {
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.setItem(PG_STORAGE_KEY, JSON.stringify({ failed_attempts: pgFailures, lockout_until_ms: pgLockoutUntil }));
+          }
+        } catch (_e) {}
+      }
+      const pgModal = el("bd-parental-gate-modal");
+      const pgPrompt = el("bd-parental-gate-prompt");
+      const pgInput = el("bd-parental-gate-input");
+      const pgStatus = el("bd-parental-gate-status");
+      const pgCancel = el("btn-parental-gate-cancel");
+      const pgSubmit = el("btn-parental-gate-submit");
+      const mvm = typeof globalThis !== "undefined" ? globalThis.BrainDeckMarketUpgradeVm : null;
+
+      function setParentMenuOpen(openNow) {
+        if (typeof document === "undefined" || !document.body) return;
+        document.body.setAttribute("data-kids-parent-menu", openNow ? "open" : "closed");
+        btnKidsParentUnlock.setAttribute("aria-expanded", openNow ? "true" : "false");
+        btnKidsParentUnlock.textContent = openNow ? "👨‍👩‍👧 전체메뉴 닫기" : "👨‍👩‍👧 전체메뉴";
+      }
+
+      if (pgCancel && pgModal) {
+        pgCancel.addEventListener("click", () => { pgModal.style.display = "none"; });
+      }
+      function submitParentalGate() {
+        if (!pgChallenge || !mvm || !pgModal) return;
+        const res = mvm.verifyParentalAnswer(pgChallenge, pgInput ? pgInput.value : "", pgFailures, Date.now(), pgLockoutUntil);
+        pgFailures = res.failed_attempts;
+        pgLockoutUntil = res.lockout_until_ms;
+        persistPgState();
+        if (pgStatus) pgStatus.textContent = res.message || "";
+        if (res.passed) {
+          pgModal.style.display = "none";
+          setParentMenuOpen(true);
+          if (showUxToast) showUxToast("🔓 보호자 확인 완료 — 전체 메뉴가 열렸습니다.", "emerald");
+        }
+      }
+      if (pgSubmit && pgModal && mvm) {
+        pgSubmit.addEventListener("click", submitParentalGate);
+      }
+      if (pgInput) {
+        pgInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); submitParentalGate(); }
+        });
+      }
+
       btnKidsParentUnlock.addEventListener("click", () => {
         if (typeof document === "undefined" || !document.body) return;
         const isOpen = document.body.getAttribute("data-kids-parent-menu") === "open";
-        const nextState = isOpen ? "closed" : "open";
-        document.body.setAttribute("data-kids-parent-menu", nextState);
-        btnKidsParentUnlock.setAttribute("aria-expanded", isOpen ? "false" : "true");
-        btnKidsParentUnlock.textContent = isOpen ? "👨‍👩‍👧 전체메뉴" : "👨‍👩‍👧 전체메뉴 닫기";
+        if (isOpen) {
+          setParentMenuOpen(false);
+          return;
+        }
+        if (mvm && pgModal && document.body.getAttribute("data-persona-tier") === "kids") {
+          pgChallenge = mvm.createParentalChallenge(Math.floor(Date.now() / 1000) % 997);
+          if (pgPrompt) pgPrompt.textContent = pgChallenge.prompt_ko;
+          if (pgInput) pgInput.value = "";
+          if (pgStatus) pgStatus.textContent = "";
+          pgModal.style.display = "flex";
+          if (pgInput) pgInput.focus();
+          return;
+        }
+        setParentMenuOpen(true);
       });
     }
 
