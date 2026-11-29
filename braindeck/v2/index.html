@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="BrainDeck V2" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'self';" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="../icon.svg" />
+  <title>BrainDeck V2 — 3-Mode 학습 셸</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-mode="kids">
+  <div id="v2-aria-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <div class="v2-shell">
+    <header class="v2-header">
+      <div class="v2-brand-group">
+        <svg class="v2-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+          <path d="M7 9h10M7 13h6"></path>
+        </svg>
+        <span class="v2-brand-name">BrainDeck</span>
+        <span id="v2-mode-pill" class="v2-mode-pill">어린이</span>
+        <span id="v2-route-readout" class="v2-mono-meta">/kids/home</span>
+      </div>
+
+      <div class="v2-header-actions">
+        <div class="v2-mode-switcher" role="group" aria-label="학습 모드 전환">
+          <button type="button" class="v2-mode-btn" data-target-mode="kids">어린이</button>
+          <button type="button" class="v2-mode-btn" data-target-mode="student">중고등</button>
+          <button type="button" class="v2-mode-btn" data-target-mode="pro">성인·프로</button>
+        </div>
+        <button type="button" id="v2-btn-back" class="v2-btn-quiet">뒤로</button>
+        <button type="button" id="v2-btn-parent-gate" class="v2-btn-quiet">보호자 확인</button>
+        <a id="v2-link-rollback-v1" class="v2-btn-quiet" href="../index.html">v1.1 복귀</a>
+      </div>
+    </header>
+
+    <div id="v2-status-bar" class="v2-status-bar" role="status" hidden></div>
+
+    <div class="v2-body-grid">
+      <aside class="v2-sidebar" aria-label="모드 탐색">
+        <div class="v2-section-label">탐색</div>
+        <nav id="v2-nav-list" class="v2-nav-list"></nav>
+
+        <div class="v2-section-label">미니 세션</div>
+        <div class="v2-session-panel">
+          <div class="v2-session-clock-row">
+            <span id="v2-session-clock" class="v2-clock-figure">00:00</span>
+            <span id="v2-session-status" class="v2-mono-meta">대기</span>
+          </div>
+          <div class="v2-progress-track" aria-hidden="true">
+            <div id="v2-session-progress-bar" class="v2-progress-fill"></div>
+          </div>
+          <div class="v2-preset-row">
+            <button type="button" class="v2-preset-btn" data-duration-ms="180000">3분</button>
+            <button type="button" class="v2-preset-btn" data-duration-ms="600000">10분</button>
+            <button type="button" class="v2-preset-btn" data-duration-ms="1200000">20분</button>
+          </div>
+          <div class="v2-session-ctrl-row">
+            <button type="button" id="v2-btn-session-pause" class="v2-btn-quiet">일시정지</button>
+            <button type="button" id="v2-btn-session-resume" class="v2-btn-quiet">재개</button>
+          </div>
+          <div class="v2-session-meta-row">
+            <span>완료 카드</span>
+            <span id="v2-session-cards-count" class="v2-mono-meta">0</span>
+          </div>
+          <div class="v2-session-meta-row">
+            <span>세션 보상</span>
+            <span id="v2-session-reward-count" class="v2-mono-meta">0</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="v2-main">
+        <section class="v2-arena-card" aria-label="활성 학습 카드">
+          <div class="v2-card-top">
+            <span id="v2-card-index-badge" class="v2-mono-meta">CARD 01</span>
+            <span id="v2-cram-indicator" class="v2-cram-badge" hidden>벼락치기 · FSRS 스케줄 무변경</span>
+            <span id="v2-engine-readout" class="v2-mono-meta">WASM 대기</span>
+          </div>
+
+          <div class="v2-card-body">
+            <h1 id="v2-card-front" class="v2-card-front"></h1>
+            <p id="v2-card-hint" class="v2-card-hint"></p>
+
+            <div id="v2-kids-choices" class="v2-choices-grid" hidden></div>
+
+            <div id="v2-card-answer-box" class="v2-answer-box" hidden>
+              <div id="v2-card-back" class="v2-card-back"></div>
+              <div id="v2-fsrs-metrics" class="v2-fsrs-metrics" hidden></div>
+            </div>
+          </div>
+
+          <div class="v2-card-footer">
+            <button type="button" id="v2-btn-reveal" class="v2-btn-primary">
+              정답 확인 <kbd class="v2-keycap">Space</kbd>
+            </button>
+            <div id="v2-rating-row" class="v2-rating-row" hidden></div>
+          </div>
+        </section>
+
+        <section id="v2-print-studio" class="v2-meta-panel" aria-label="학원 프린트 2트랙 스튜디오" hidden>
+          <div class="v2-section-label">트랙 A · 표 · CSV · Quizlet · Markdown 즉시 변환</div>
+          <textarea id="v2-print-table-input" class="v2-textarea" rows="4" placeholder="apple&#9;사과&#10;banana&#9;바나나"></textarea>
+          <div class="v2-print-actions">
+            <button type="button" id="v2-btn-parse-table" class="v2-btn-primary">오프라인 표 변환</button>
+            <span id="v2-print-table-status" class="v2-mono-meta">대기</span>
+          </div>
+          <ul id="v2-print-table-preview" class="v2-preview-list"></ul>
+
+          <div class="v2-section-label">트랙 B · 이미지 가리기 (Quad × 100000 · 0px 드리프트)</div>
+          <div class="v2-print-actions">
+            <input id="v2-occ-file-input" type="file" accept="image/*" aria-label="프린트 이미지 불러오기" />
+            <button type="button" id="v2-btn-occ-add-sample" class="v2-btn-quiet">마스크 3개 생성</button>
+            <button type="button" id="v2-btn-occ-automask" class="v2-btn-quiet">1-Tap 초안 생성</button>
+            <button type="button" id="v2-btn-occ-confirm-drafts" class="v2-btn-quiet">초안 확정</button>
+            <button type="button" id="v2-btn-occ-grade-mask" class="v2-btn-quiet">FSRS-6 평가</button>
+            <label class="v2-mono-meta" for="v2-occ-zoom">확대 <span id="v2-occ-zoom-label">1.0x</span></label>
+            <input id="v2-occ-zoom" type="range" min="0.5" max="4" step="0.5" value="1" />
+            <span id="v2-occ-stats" class="v2-mono-meta">확정 마스크 0 · 초안 0</span>
+          </div>
+          <div id="v2-occ-fail-banner" class="v2-status-bar" hidden></div>
+          <div class="v2-occ-viewport">
+            <div id="v2-occ-stage" class="v2-occ-stage">
+              <div id="v2-occ-frame" class="v2-occ-frame">
+                <img id="v2-occ-image" class="v2-occ-image" alt="학습 프린트 이미지" />
+                <svg id="v2-occ-svg" class="v2-occ-svg" viewBox="0 0 100000 100000" preserveAspectRatio="none"></svg>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="v2-capability-panel" class="v2-meta-panel" aria-label="플랫폼 기능 계약" hidden>
+          <div class="v2-section-label">플랫폼 기능 계약</div>
+          <dl id="v2-capability-list" class="v2-kv-list"></dl>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="v2-parent-gate-modal" class="v2-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="v2-gate-title" hidden>
+    <div class="v2-modal-card">
+      <h2 id="v2-gate-title" class="v2-modal-title">보호자 확인</h2>
+      <p id="v2-gate-prompt" class="v2-gate-prompt"></p>
+      <label class="v2-field-label" for="v2-gate-input">정답 입력</label>
+      <input id="v2-gate-input" class="v2-text-input" type="text" inputmode="numeric" autocomplete="off" />
+      <p id="v2-gate-feedback" class="v2-gate-feedback" role="alert"></p>
+      <div class="v2-modal-actions">
+        <button type="button" id="v2-gate-cancel" class="v2-btn-quiet">취소</button>
+        <button type="button" id="v2-gate-submit" class="v2-btn-primary">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../modules/rust_wasm_core.js"></script>
+  <script src="./domain/route_guard.js"></script>
+  <script src="./domain/parental_gate.js"></script>
+  <script src="./domain/mini_session_fsm.js"></script>
+  <script src="./domain/print_table_parser.js"></script>
+  <script src="./domain/image_occlusion.js"></script>
+  <script src="./viewmodels/shell_viewmodel.js"></script>
+  <script src="./viewmodels/print_studio_viewmodel.js"></script>
+  <script src="./app.js"></script>
+  <script src="./print_studio_view.js"></script>
+</body>
+</html>

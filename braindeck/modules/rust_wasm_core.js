@@ -142,20 +142,22 @@
 
   function computeRetrievabilityV6Wasm(elapsedDays, stability, w20) {
     if (!_wasmExports || typeof _wasmExports.bd_fsrs6_retrievability !== "function") return null;
+    const effW20 = w20 !== undefined && w20 !== null && Number.isFinite(Number(w20)) ? Number(w20) : 0.1542;
     return Number(
-      _wasmExports.bd_fsrs6_retrievability(Number(elapsedDays) || 0, Number(stability) || 0, Number(w20) || 0.2)
+      _wasmExports.bd_fsrs6_retrievability(Number(elapsedDays) || 0, Number(stability) || 0, effW20)
     );
   }
 
   function computeNextIntervalV6Wasm(stability, desiredRetention, maxInterval, w20) {
     if (!_wasmExports || typeof _wasmExports.bd_fsrs6_next_interval !== "function") return null;
+    const effW20 = w20 !== undefined && w20 !== null && Number.isFinite(Number(w20)) ? Number(w20) : 0.1542;
     return (
       Number(
         _wasmExports.bd_fsrs6_next_interval(
           Number(stability) || 0.1,
           Number(desiredRetention) || 0.9,
           Number(maxInterval) || 36500,
-          Number(w20) || 0.2
+          effW20
         )
       ) >>> 0
     );
@@ -363,6 +365,202 @@
     };
   }
 
+  function _validateWeightArrayStrict(weights) {
+    if (!Array.isArray(weights) || weights.length === 0) return { ok: false, error_code: "E_EMPTY" };
+    if (weights.length > 64 || (weights.length !== 19 && weights.length !== 21)) {
+      return { ok: false, error_code: "E_LEN" };
+    }
+    for (let i = 0; i < weights.length; i += 1) {
+      if (typeof weights[i] !== "number" || !Number.isFinite(weights[i])) {
+        return { ok: false, error_code: "E_NAN" };
+      }
+    }
+    return { ok: true };
+  }
+
+  function migrateWeightsV5ToV6Wasm(weights, version) {
+    if (!_wasmExports || !_wasmMemory || typeof _wasmExports.bd_fsrs_migrate_weights_v5_to_v6 !== "function") {
+      return null;
+    }
+    if (typeof version !== "number" || !Number.isInteger(version) || (version !== 5 && version !== 6)) {
+      return { ok: false, error_code: "E_VERSION" };
+    }
+    const vCheck = _validateWeightArrayStrict(weights);
+    if (!vCheck.ok) return vCheck;
+    const basePtr = Number(_wasmExports.bd_scratch_ptr()) >>> 0;
+    const inPtr = basePtr + 64;
+    const outPtr = basePtr + 512;
+    const inView = new DataView(_wasmMemory.buffer, inPtr, weights.length * 8);
+    for (let i = 0; i < weights.length; i += 1) {
+      inView.setFloat64(i * 8, weights[i], true);
+    }
+    const rc = Number(_wasmExports.bd_fsrs_migrate_weights_v5_to_v6(inPtr, weights.length >>> 0, version >>> 0, outPtr, 21));
+    if (rc !== 21) {
+      const errMap = { "-2": "E_EMPTY", "-3": "E_LEN", "-4": "E_NAN", "-5": "E_VERSION_LEN" };
+      return { ok: false, error_code: errMap[String(rc)] || "E_MIGRATE", rc };
+    }
+    const outView = new DataView(_wasmMemory.buffer, outPtr, 21 * 8);
+    const outWeights = [];
+    for (let i = 0; i < 21; i += 1) {
+      outWeights.push(outView.getFloat64(i * 8, true));
+    }
+    return { ok: true, algo_version: 6, weights: outWeights };
+  }
+
+  function migrateWeightsWithJournalWasm(weights, version, seq) {
+    if (!_wasmExports || !_wasmMemory || typeof _wasmExports.bd_fsrs_migrate_with_journal_slice !== "function") {
+      return null;
+    }
+    if (typeof version !== "number" || !Number.isInteger(version) || (version !== 5 && version !== 6)) {
+      return { ok: false, error_code: "E_VERSION" };
+    }
+    const vCheck = _validateWeightArrayStrict(weights);
+    if (!vCheck.ok) return vCheck;
+    const effSeq = typeof seq === "number" && Number.isInteger(seq) && seq >= 1 ? BigInt(seq) : 1n;
+    const basePtr = Number(_wasmExports.bd_scratch_ptr()) >>> 0;
+    const inPtr = basePtr + 64;
+    const outWPtr = basePtr + 512;
+    const outJOffset = 1024;
+    const outJPtr = basePtr + outJOffset;
+    const inView = new DataView(_wasmMemory.buffer, inPtr, weights.length * 8);
+    for (let i = 0; i < weights.length; i += 1) {
+      inView.setFloat64(i * 8, weights[i], true);
+    }
+    const n = Number(
+      _wasmExports.bd_fsrs_migrate_with_journal_slice(inPtr, weights.length >>> 0, version >>> 0, effSeq, outWPtr, 21, outJPtr, 4096)
+    );
+    if (n < 0) {
+      const errMap = { "-2": "E_EMPTY", "-3": "E_LEN", "-4": "E_NAN", "-5": "E_VERSION_LEN", "-6": "E_BUF_CAP" };
+      return { ok: false, error_code: errMap[String(n)] || "E_MIGRATE", rc: n };
+    }
+    const outView = new DataView(_wasmMemory.buffer, outWPtr, 21 * 8);
+    const outWeights = [];
+    for (let i = 0; i < 21; i += 1) outWeights.push(outView.getFloat64(i * 8, true));
+    return {
+      ok: true,
+      algo_version: 6,
+      weights: outWeights,
+      migrated: n > 0,
+      journal_line: n > 0 ? _readUtf8FromScratch(outJOffset, n) : null,
+    };
+  }
+
+  function _encodeUtf8Bytes(str) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(str);
+    return Uint8Array.from(Buffer.from(str, "utf8"));
+  }
+
+  function _withWasmUtf8Buffer(text, fn) {
+    const bytes = _encodeUtf8Bytes(String(text || ""));
+    if (bytes.length === 0) {
+      return fn(Number(_wasmExports.bd_scratch_ptr()) >>> 0, 0);
+    }
+    if (typeof _wasmExports.bd_alloc === "function" && typeof _wasmExports.bd_free === "function") {
+      const ptr = Number(_wasmExports.bd_alloc(bytes.length >>> 0)) >>> 0;
+      if (!ptr) return { ok: false, error_code: "E_JOURNAL_TOO_LARGE" };
+      try {
+        // Re-read _wasmMemory.buffer AFTER bd_alloc because memory.grow() may detach previous views!
+        new Uint8Array(_wasmMemory.buffer, ptr, bytes.length).set(bytes);
+        return fn(ptr, bytes.length);
+      } finally {
+        _wasmExports.bd_free(ptr, bytes.length >>> 0);
+      }
+    }
+    if (bytes.length > 4096) return { ok: false, error_code: "E_JOURNAL_TOO_LARGE" };
+    const s = _writeUtf8ToScratch(String(text || ""), 1024);
+    return fn(s.ptr, s.len);
+  }
+
+  function verifyJournalWasm(rawJournal) {
+    if (!_wasmExports || !_wasmMemory || typeof _wasmExports.bd_fsrs_journal_verify_slice !== "function") {
+      return null;
+    }
+    return _withWasmUtf8Buffer(rawJournal, (ptr, len) => {
+      const rc = Number(_wasmExports.bd_fsrs_journal_verify_slice(ptr, len >>> 0));
+      if (rc >= 0) return { ok: true, status: "clean", valid_entries: rc };
+      if (rc <= -1000) return { ok: true, status: "degraded_rollback", valid_entries: -(rc + 1000) };
+      const errMap = { "-2": "E_JOURNAL_CHECKSUM", "-3": "E_JOURNAL_SEQ", "-4": "E_JOURNAL_FORMAT" };
+      return { ok: false, error_code: errMap[String(rc)] || "E_JOURNAL", rc };
+    });
+  }
+
+  function rollbackJournalWasm(rawJournal) {
+    if (!_wasmExports || !_wasmMemory || typeof _wasmExports.bd_fsrs_journal_rollback_slice !== "function") {
+      return null;
+    }
+    return _withWasmUtf8Buffer(rawJournal, (ptr, len) => {
+      const basePtr = Number(_wasmExports.bd_scratch_ptr()) >>> 0;
+      const outV5Ptr = basePtr + 512;
+      const outJOffset = 6144;
+      const outJPtr = basePtr + outJOffset;
+      const n = Number(_wasmExports.bd_fsrs_journal_rollback_slice(ptr, len >>> 0, outV5Ptr, 19, outJPtr, 4096));
+      if (n <= 0) {
+        const errMap = { "-2": "E_JOURNAL_CHECKSUM", "-4": "E_JOURNAL_FORMAT", "-5": "E_NO_ROLLBACK", "-6": "E_BUF_CAP" };
+        return { ok: false, error_code: errMap[String(n)] || "E_ROLLBACK", rc: n };
+      }
+      const outView = new DataView(_wasmMemory.buffer, outV5Ptr, 19 * 8);
+      const v5Weights = [];
+      for (let i = 0; i < 19; i += 1) v5Weights.push(outView.getFloat64(i * 8, true));
+      return { ok: true, algo_version: 5, weights: v5Weights, rollback_journal_line: _readUtf8FromScratch(outJOffset, n) };
+    });
+  }
+
+  function stepFsrs6WithWeightsWasm(memory, rating, elapsedDays, desiredRetention, weights, sameDay) {
+    if (!_wasmExports || !_wasmMemory || typeof _wasmExports.bd_fsrs6_step_with_weights !== "function") {
+      return null;
+    }
+    if (!Array.isArray(weights) || weights.length !== 21) return null;
+    const mem = memory && typeof memory === "object" ? memory : {};
+    const curStateStr = String(mem.state || mem.phase || "new");
+    const stateCode = STR_TO_STATE_CODE[curStateStr] !== undefined ? STR_TO_STATE_CODE[curStateStr] : 0;
+    const basePtr = Number(_wasmExports.bd_scratch_ptr()) >>> 0;
+    const outPtr = basePtr;
+    const wPtr = basePtr + 64;
+    const wView = new DataView(_wasmMemory.buffer, wPtr, 21 * 8);
+    for (let i = 0; i < 21; i += 1) {
+      wView.setFloat64(i * 8, Number(weights[i]), true);
+    }
+    const g = Math.max(1, Math.min(4, Math.round(Number(rating || 3))));
+    const rc = _wasmExports.bd_fsrs6_step_with_weights(
+      Number(mem.difficulty || 0.0),
+      Number(mem.stability || 0.0),
+      Number(mem.reps || 0) >>> 0,
+      Number(mem.lapses || 0) >>> 0,
+      stateCode >>> 0,
+      g >>> 0,
+      Math.max(0.0, Number(elapsedDays || 0.0)),
+      Math.max(0.7, Math.min(0.99, Number(desiredRetention || 0.9))),
+      sameDay ? 1 : 0,
+      wPtr,
+      21,
+      outPtr
+    );
+    if (rc !== 0) return null;
+    const view = new DataView(_wasmMemory.buffer, outPtr, 40);
+    const stability = view.getFloat64(0, true);
+    const difficulty = view.getFloat64(8, true);
+    const retrievabilityBefore = view.getFloat64(16, true);
+    const reps = view.getUint32(24, true);
+    const lapses = view.getUint32(28, true);
+    const scheduledDays = view.getUint32(32, true);
+    const nextStateCode = view.getUint32(36, true);
+    const nextState = STATE_CODE_TO_STR[nextStateCode] || "review";
+    return {
+      rating: g,
+      memory: { difficulty, stability, reps, lapses, state: nextState },
+      stability,
+      difficulty,
+      reps,
+      lapses,
+      state: nextState,
+      phase: nextState,
+      retrievability_before: retrievabilityBefore,
+      scheduled_days: scheduledDays,
+      scheduled_label: scheduledDays === 0 ? "10m" : `${scheduledDays}d`,
+      engine: "rust-wasm-fsrs6",
+    };
+  }
+
   const exportedApi = {
     initFromBuffer,
     initBrowserWasm,
@@ -374,6 +572,11 @@
     computeRetrievabilityV6Wasm,
     computeNextIntervalV6Wasm,
     stepFsrs6Wasm,
+    stepFsrs6WithWeightsWasm,
+    migrateWeightsV5ToV6Wasm,
+    migrateWeightsWithJournalWasm,
+    verifyJournalWasm,
+    rollbackJournalWasm,
     collectionPriorityRankWasm,
     collectionRecommendedLimitWasm,
     resolvePersonaPolicyWasm,
