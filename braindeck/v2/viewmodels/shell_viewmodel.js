@@ -1,5 +1,5 @@
-/* BrainDeck V2 Stage S2 — Pure MVVM 3-Mode Shell ViewModel (ZERO DOM, ZERO Fabricated Status).
- * Orchestrates RouteGuard + ParentalGate + MiniSessionFsm + RustWasmCore FSRS-6/5 + Capability Manifest.
+/* BrainDeck V2 — Pure MVVM 3-Mode Shell ViewModel (ZERO DOM, ZERO Fabricated Status).
+ * Orchestrates RouteGuard + ParentalGate + MiniSessionFsm + Multi-Deck Library + RustWasmCore FSRS-6/5.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
@@ -26,10 +26,7 @@
 
   const MODE_METADATA = Object.freeze({
     kids: Object.freeze({
-      id: "kids",
-      label: "어린이",
-      subtitle: "초등 집중 암기",
-      accentToken: "kids",
+      id: "kids", label: "어린이", subtitle: "초등 집중 암기", accentToken: "kids",
       ratingButtons: Object.freeze([
         { rating: 1, label: "다시 보기", keyHint: "1" },
         { rating: 2, label: "조금 헷갈림", keyHint: "2" },
@@ -40,14 +37,10 @@
         { route: "/kids/review", label: "카드 풀이" },
         { route: "/kids/rewards", label: "완료 기록" },
       ]),
-      showRawFsrs: false,
-      showSettingsChrome: false,
+      showRawFsrs: false, showSettingsChrome: false,
     }),
     student: Object.freeze({
-      id: "student",
-      label: "중고등",
-      subtitle: "내신 · 수능 집중",
-      accentToken: "student",
+      id: "student", label: "중고등", subtitle: "내신 · 수능 집중", accentToken: "student",
       ratingButtons: Object.freeze([
         { rating: 1, label: "다시", keyHint: "1" },
         { rating: 2, label: "어려움", keyHint: "2" },
@@ -57,18 +50,15 @@
       navItems: Object.freeze([
         { route: "/student/home", label: "홈" },
         { route: "/student/review", label: "복습" },
+        { route: "/student/decks", label: "내 덱 · 팩" },
         { route: "/student/cram", label: "벼락치기" },
         { route: "/student/print", label: "프린트" },
         { route: "/student/stats", label: "통계" },
       ]),
-      showRawFsrs: false,
-      showSettingsChrome: false,
+      showRawFsrs: false, showSettingsChrome: false,
     }),
     pro: Object.freeze({
-      id: "pro",
-      label: "성인·프로",
-      subtitle: "자격증 · 어학 · FSRS",
-      accentToken: "pro",
+      id: "pro", label: "성인·프로", subtitle: "자격증 · 어학 · FSRS", accentToken: "pro",
       ratingButtons: Object.freeze([
         { rating: 1, label: "Again", keyHint: "1" },
         { rating: 2, label: "Hard", keyHint: "2" },
@@ -78,45 +68,37 @@
       navItems: Object.freeze([
         { route: "/pro/home", label: "개요" },
         { route: "/pro/review", label: "복습" },
-        { route: "/pro/print", label: "프린트" },
+        { route: "/pro/decks", label: "내 덱" },
         { route: "/pro/store", label: "팩 스토어" },
+        { route: "/pro/print", label: "프린트" },
         { route: "/pro/stats", label: "지표" },
         { route: "/pro/settings", label: "설정" },
       ]),
-      showRawFsrs: true,
-      showSettingsChrome: true,
+      showRawFsrs: true, showSettingsChrome: true,
     }),
   });
 
+  const ZERO_MEM = Object.freeze({ state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 });
+  function _mkStarter(cardGuid, front, back, hint, choices) {
+    return Object.freeze({ cardGuid, front, back, hint, choices: Object.freeze(choices), correctChoice: choices[0], memory: ZERO_MEM });
+  }
+
   const DEFAULT_STARTER_CARDS = Object.freeze([
-    Object.freeze({
-      cardGuid: "card_s2_starter_01",
-      front: "photosynthesis",
-      back: "광합성 — 빛 에너지를 화학 에너지로 전환하는 과정",
-      hint: "photo(빛) + synthesis(합성)",
-      choices: Object.freeze(["광합성", "삼투압", "증산 작용", "세포 호흡"]),
-      correctChoice: "광합성",
-      memory: Object.freeze({ state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 }),
-    }),
-    Object.freeze({
-      cardGuid: "card_s2_starter_02",
-      front: "學 (배울 학)",
-      back: "배울 학 · 16획 · 부수 子(아들 자)",
-      hint: "학교(學校) · 학습(學習)",
-      choices: Object.freeze(["배울 학", "가르칠 교", "글 서", "생각 사"]),
-      correctChoice: "배울 학",
-      memory: Object.freeze({ state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 }),
-    }),
-    Object.freeze({
-      cardGuid: "card_s2_starter_03",
-      front: "inertia",
-      back: "관성 — 외부 힘이 없으면 운동 상태를 유지하려는 성질",
-      hint: "뉴턴 제1운동법칙",
-      choices: Object.freeze(["관성", "마찰력", "탄성", "부력"]),
-      correctChoice: "관성",
-      memory: Object.freeze({ state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 }),
-    }),
+    _mkStarter("card_s2_starter_01", "photosynthesis", "광합성 — 빛 에너지를 화학 에너지로 전환하는 과정", "photo(빛) + synthesis(합성)", ["광합성", "삼투압", "증산 작용", "세포 호흡"]),
+    _mkStarter("card_s2_starter_02", "學 (배울 학)", "배울 학 · 16획 · 부수 子(아들 자)", "학교(學校) · 학습(學習)", ["배울 학", "가르칠 교", "글 서", "생각 사"]),
+    _mkStarter("card_s2_starter_03", "inertia", "관성 — 외부 힘이 없으면 운동 상태를 유지하려는 성질", "뉴턴 제1운동법칙", ["관성", "마찰력", "탄성", "부력"]),
+    _mkStarter("card_s2_starter_04", "ecosystem", "생태계 — 생물과 환경이 서로 영향을 주고받는 체계", "eco(환경) + system(체계)", ["생태계", "먹이사슬", "광합성", "기후대"]),
+    _mkStarter("card_s2_starter_05", "訓民正音 (훈민정음)", "백성을 가르치는 바른 소리 — 1443년 세종대왕 창제", "1446년 반포 · 유네스코 세계기록유산", ["백성을 가르치는 바른 소리", "경국대전 편찬", "측우기 발명", "직지심체요절"]),
+    _mkStarter("card_s2_starter_06", "democracy", "민주주의 — 국민이 주권을 가지고 스스로 다스리는 정치 체제", "demos(국민) + kratia(지배)", ["민주주의", "입헌군주제", "삼권분립", "지방자치"]),
   ]);
+
+  function _cloneCards(list) {
+    return list.map((c) => ({
+      ...c,
+      choices: Array.isArray(c.choices) ? c.choices.slice() : undefined,
+      memory: { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0, ...(c.memory || {}) },
+    }));
+  }
 
   function buildCapabilityManifest(platform) {
     const isAndroidNative = platform === "android_capacitor";
@@ -137,24 +119,36 @@
     const wasmCore = opts.wasmCore || null;
     const platform = opts.platform || "web_pwa";
     const capabilities = buildCapabilityManifest(platform);
-    const cards = Array.isArray(opts.cards) && opts.cards.length > 0 ? opts.cards.map((c) => ({ ...c, memory: { ...c.memory } })) : DEFAULT_STARTER_CARDS.map((c) => ({ ...c, memory: { ...c.memory } }));
+    const seedCards = Array.isArray(opts.cards) && opts.cards.length > 0 ? _cloneCards(opts.cards) : _cloneCards(DEFAULT_STARTER_CARDS);
 
+    let decks = [{ id: "starter", title: "기초 맛보기 (영어·한자·과학)", category: "기본", source: "starter", cards: seedCards }];
+    let activeDeckId = "starter";
+    let reviewHistory = [];
     let routerState = RouteGuard.createRouterState(initialMode);
     let gateState = ParentalGate.createGateState(opts.initialChallenge || 0);
     let sessionState = MiniSession.createIdleSession();
     let parentToken = null;
     let activeCardIndex = 0;
     let answerRevealed = false;
+    let selectedChoice = null;
     let lastReviewOutcome = null;
     let lastError = null;
     let fsrsWriteCount = 0;
+
+    function _getActiveDeck() {
+      const found = decks.find((d) => d.id === activeDeckId);
+      return found || decks[0];
+    }
 
     function getSnapshot(nowMs) {
       const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : 0;
       const modeMeta = MODE_METADATA[routerState.mode] || MODE_METADATA.kids;
       const tokenValid = RouteGuard.isParentTokenValid(parentToken, safeNow);
       const lockInfo = ParentalGate.isGateLocked(gateState, safeNow);
-      const currentCard = cards.length > 0 ? cards[activeCardIndex % cards.length] : null;
+      const activeDeck = _getActiveDeck();
+      const cards = activeDeck ? activeDeck.cards : [];
+      const cardPos = cards.length > 0 ? activeCardIndex % cards.length : 0;
+      const currentCard = cards.length > 0 ? cards[cardPos] : null;
       const progressPct =
         sessionState.plannedMs > 0
           ? Math.min(100, Math.round((sessionState.activeElapsedMs / sessionState.plannedMs) * 100))
@@ -173,9 +167,15 @@
         session: sessionState,
         sessionClock: MiniSession.formatRemainingClock(sessionState.remainingMs),
         sessionProgressPct: progressPct,
+        decks,
+        activeDeckId: activeDeck ? activeDeck.id : "",
+        activeDeckTitle: activeDeck ? activeDeck.title : "",
+        cardIndex: cardPos,
         totalCards: cards.length,
         currentCard,
         answerRevealed,
+        selectedChoice,
+        reviewHistory,
         lastReviewOutcome,
         fsrsWriteCount,
         lastError,
@@ -183,12 +183,96 @@
       });
     }
 
+    function selectDeck(deckId) {
+      const found = decks.find((d) => d.id === deckId);
+      if (!found) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
+      activeDeckId = found.id;
+      activeCardIndex = 0;
+      answerRevealed = false;
+      selectedChoice = null;
+      return { ok: true, deckId: found.id };
+    }
+
+    function upsertDeck(deck, activate) {
+      if (!deck || !deck.id || !Array.isArray(deck.cards) || deck.cards.length === 0) {
+        return { ok: false, error_code: "E_INVALID_DECK" };
+      }
+      const cleanDeck = {
+        id: String(deck.id),
+        title: String(deck.title || deck.id),
+        category: String(deck.category || "일반"),
+        source: String(deck.source || "user"),
+        cards: _cloneCards(deck.cards),
+      };
+      const existingIdx = decks.findIndex((d) => d.id === cleanDeck.id);
+      if (existingIdx >= 0) {
+        const prevCards = decks[existingIdx].cards;
+        const prevMem = new Map(prevCards.map((c) => [c.cardGuid, c.memory]));
+        cleanDeck.cards = cleanDeck.cards.map((c) => {
+          const saved = prevMem.get(c.cardGuid);
+          return saved && Number(saved.reps) > 0 ? { ...c, memory: { ...saved } } : c;
+        });
+        const nextIds = new Set(cleanDeck.cards.map((c) => c.cardGuid));
+        prevCards.forEach((c) => { if (String(c.cardGuid).startsWith("custom_") && !nextIds.has(c.cardGuid)) cleanDeck.cards.push(c); });
+        decks[existingIdx] = cleanDeck;
+      } else { decks.push(cleanDeck); }
+      if (activate !== false) {
+        activeDeckId = cleanDeck.id;
+        activeCardIndex = 0;
+        answerRevealed = false;
+        selectedChoice = null;
+      }
+      return { ok: true, deckId: cleanDeck.id, count: cleanDeck.cards.length };
+    }
+
+    function addQuickCard(front, back, hint, nowMs) {
+      const f = String(front || "").trim();
+      const b = String(back || "").trim();
+      if (!f || !b) return { ok: false, error_code: "E_EMPTY_CARD" };
+      const deck = _getActiveDeck();
+      const ts = typeof nowMs === "number" && Number.isFinite(nowMs) ? Math.floor(nowMs) : 0;
+      const distractors = deck.cards.map((c) => c.correctChoice || c.back).filter((x) => x && x !== b);
+      const uniqueChoices = Array.from(new Set([b, ...distractors])).slice(0, 4);
+      const newCard = {
+        cardGuid: `custom_${ts}_${deck.cards.length + 1}`,
+        front: f, back: b, hint: String(hint || "").trim() || "내가 만든 카드",
+        choices: uniqueChoices, correctChoice: b, memory: { ...ZERO_MEM },
+      };
+      deck.cards.push(newCard);
+      activeCardIndex = deck.cards.length - 1;
+      answerRevealed = false;
+      selectedChoice = null;
+      return { ok: true, cardGuid: newCard.cardGuid, total: deck.cards.length };
+    }
+
+    function serializeLibraryState() {
+      return JSON.stringify({ version: 2, activeDeckId, decks, reviewHistory: reviewHistory.slice(-500) });
+    }
+
+    function hydrateLibraryState(rawJson) {
+      if (typeof rawJson !== "string" || !rawJson.trim()) return { ok: false };
+      try {
+        const parsed = JSON.parse(rawJson);
+        if (!parsed || !Array.isArray(parsed.decks) || parsed.decks.length === 0) return { ok: false };
+        const valid = parsed.decks.filter((d) => d && d.id && Array.isArray(d.cards) && d.cards.length > 0);
+        if (valid.length === 0) return { ok: false };
+        decks = valid.map((d) => ({
+          id: String(d.id),
+          title: String(d.title || d.id),
+          category: String(d.category || "일반"),
+          source: String(d.source || "user"),
+          cards: _cloneCards(d.cards),
+        }));
+        activeDeckId = decks.some((d) => d.id === parsed.activeDeckId) ? parsed.activeDeckId : decks[0].id;
+        reviewHistory = Array.isArray(parsed.reviewHistory) ? parsed.reviewHistory.slice(-500) : [];
+        return { ok: true, deckCount: decks.length };
+      } catch (_e) {
+        return { ok: false };
+      }
+    }
+
     function navigate(route, nowMs, entryKind) {
-      const res = RouteGuard.navigateRoute(routerState, route, {
-        nowMs,
-        entryKind: entryKind || "nav",
-        parentGateToken: parentToken,
-      });
+      const res = RouteGuard.navigateRoute(routerState, route, { nowMs, entryKind: entryKind || "nav", parentGateToken: parentToken });
       routerState = res.state;
       lastError = res.ok ? null : res.error_code;
       return res;
@@ -227,7 +311,7 @@
     function startMiniSession(durationMs, nowMs, deckId, monotonicNowMs) {
       const res = MiniSession.startSession(sessionState, {
         mode: routerState.mode,
-        deckId: deckId || "starter",
+        deckId: deckId || activeDeckId || "starter",
         durationMs,
         nowMs,
         monotonicNowMs,
@@ -269,17 +353,19 @@
       return MiniSession.serializeSession(sessionState);
     }
 
-    function revealAnswer() {
+    function revealAnswer(choiceText) {
+      if (typeof choiceText === "string") selectedChoice = choiceText;
       answerRevealed = true;
     }
 
     function gradeCurrentCard(rating, nowMs) {
+      const deck = _getActiveDeck();
+      const cards = deck ? deck.cards : [];
       if (cards.length === 0) return { ok: false, error_code: "E_NO_CARDS" };
       const idx = activeCardIndex % cards.length;
       const card = cards[idx];
       let outcome = null;
 
-      // Invariant I4: Cram route NEVER writes to FSRS memory schedule (`allowFsrsWrite === false`).
       if (routerState.allowFsrsWrite) {
         if (!wasmCore || typeof wasmCore.stepFsrs6Wasm !== "function" || !wasmCore.isWasmLoaded()) {
           lastError = "E_WASM_NOT_LOADED";
@@ -292,6 +378,7 @@
         }
         cards[idx] = { ...card, memory: { ...outcome.memory } };
         fsrsWriteCount += 1;
+        reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, ts: nowMs || 0 });
       } else {
         outcome = { rating, engine: "cram-readonly", scheduled_label: "벼락치기(스케줄 무변경)" };
       }
@@ -304,6 +391,7 @@
       lastReviewOutcome = outcome;
       activeCardIndex = (idx + 1) % cards.length;
       answerRevealed = false;
+      selectedChoice = null;
       lastError = null;
       return { ok: true, outcome, fsrsWritten: routerState.allowFsrsWrite };
     }
@@ -329,6 +417,11 @@
     return Object.freeze({
       STORAGE_KEYS,
       getSnapshot,
+      selectDeck,
+      upsertDeck,
+      addQuickCard,
+      serializeLibraryState,
+      hydrateLibraryState,
       navigate,
       back,
       requestModeSwitch,

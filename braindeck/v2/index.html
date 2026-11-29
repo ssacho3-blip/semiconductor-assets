@@ -17,13 +17,13 @@
   <div class="v2-shell">
     <header class="v2-header">
       <div class="v2-brand-group">
-        <svg class="v2-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="v2-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="2"></rect>
           <path d="M7 9h10M7 13h6"></path>
         </svg>
-        <span class="v2-brand-name">BrainDeck</span>
+        <span class="v2-brand-name">BrainDeck V2</span>
         <span id="v2-mode-pill" class="v2-mode-pill">어린이</span>
-        <span id="v2-route-readout" class="v2-mono-meta">/kids/home</span>
+        <span id="v2-route-readout" class="sr-only">/kids/home</span>
       </div>
 
       <div class="v2-header-actions">
@@ -42,14 +42,14 @@
 
     <div class="v2-body-grid">
       <aside class="v2-sidebar" aria-label="모드 탐색">
-        <div class="v2-section-label">탐색</div>
+        <div class="v2-section-label">메뉴</div>
         <nav id="v2-nav-list" class="v2-nav-list"></nav>
 
-        <div class="v2-section-label">미니 세션</div>
+        <div class="v2-section-label">집중 미니 세션</div>
         <div class="v2-session-panel">
           <div class="v2-session-clock-row">
             <span id="v2-session-clock" class="v2-clock-figure">00:00</span>
-            <span id="v2-session-status" class="v2-mono-meta">대기</span>
+            <span id="v2-session-status" class="v2-mono-meta">idle</span>
           </div>
           <div class="v2-progress-track" aria-hidden="true">
             <div id="v2-session-progress-bar" class="v2-progress-fill"></div>
@@ -75,11 +75,22 @@
       </aside>
 
       <main class="v2-main">
-        <section class="v2-arena-card" aria-label="활성 학습 카드">
+        <div id="v2-deck-strip" class="v2-deck-strip">
+          <div class="v2-brand-group">
+            <label for="v2-deck-select" class="v2-section-label v2-label-flush">학습 덱</label>
+            <select id="v2-deck-select" class="v2-deck-select" aria-label="활성 학습 덱 선택"></select>
+          </div>
+          <div class="v2-brand-group">
+            <button type="button" id="v2-btn-open-pack-drawer" class="v2-btn-quiet">브레인팩 25종 추가</button>
+            <button type="button" id="v2-btn-import-v1" class="v2-btn-quiet">v1.1 기록 가져오기</button>
+          </div>
+        </div>
+
+        <section id="v2-arena-section" class="v2-arena-card" aria-label="활성 학습 카드">
           <div class="v2-card-top">
-            <span id="v2-card-index-badge" class="v2-mono-meta">CARD 01</span>
+            <span id="v2-card-index-badge" class="v2-mono-meta">1 / 6</span>
             <span id="v2-cram-indicator" class="v2-cram-badge" hidden>벼락치기 · FSRS 스케줄 무변경</span>
-            <span id="v2-engine-readout" class="v2-mono-meta">WASM 대기</span>
+            <span id="v2-engine-readout" class="v2-mono-meta">엔진 준비 중</span>
           </div>
 
           <div class="v2-card-body">
@@ -102,11 +113,50 @@
           </div>
         </section>
 
+        <section id="v2-decks-panel" class="v2-meta-panel" aria-label="내 덱 및 빠른 카드 만들기" hidden>
+          <div class="v2-panel-head">
+            <div class="v2-section-label v2-label-flush">내 학습 덱 관리</div>
+            <button type="button" id="v2-btn-export-backup" class="v2-btn-quiet">JSON 백업 저장</button>
+          </div>
+          <div id="v2-deck-grid" class="v2-deck-grid"></div>
+
+          <div class="v2-section-label v2-label-spaced">현재 덱에 카드 바로 추가</div>
+          <div class="v2-form-row">
+            <input id="v2-quick-front" class="v2-text-input" type="text" placeholder="앞면 (단어·질문)" />
+            <input id="v2-quick-back" class="v2-text-input" type="text" placeholder="뒷면 (뜻·정답)" />
+            <input id="v2-quick-hint" class="v2-text-input" type="text" placeholder="힌트 또는 예문 (선택)" />
+            <button type="button" id="v2-btn-add-quick-card" class="v2-btn-primary">카드 추가</button>
+          </div>
+        </section>
+
+        <section id="v2-store-panel" class="v2-meta-panel" aria-label="브레인팩 스토어 25종" hidden>
+          <div class="v2-panel-head">
+            <div class="v2-section-label v2-label-flush">브레인팩 스토어 · 교육과정 25종 (18,000+ 문항 오프라인)</div>
+            <span id="v2-store-status" class="v2-mono-meta">팩 목록 대기</span>
+          </div>
+          <div class="v2-form-row">
+            <input id="v2-store-search" class="v2-text-input" type="search" placeholder="팩 검색 (예: 초등, 중학, 한자, 한국사, 정보처리기사)" />
+          </div>
+          <div id="v2-store-categories" class="v2-chip-row"></div>
+          <div id="v2-pack-grid" class="v2-pack-grid"></div>
+        </section>
+
+        <section id="v2-stats-panel" class="v2-meta-panel" aria-label="학습 통계 및 완료 기록" hidden>
+          <div class="v2-panel-head">
+            <div class="v2-section-label v2-label-flush">실시간 학습 통계 · 완료 기록</div>
+            <span id="v2-stats-summary-badge" class="v2-mono-meta">실측 집계</span>
+          </div>
+          <div id="v2-stats-tiles" class="v2-stats-grid"></div>
+          <div class="v2-section-label v2-label-spaced">덱별 진행 현황</div>
+          <div id="v2-stats-decks" class="v2-deck-grid"></div>
+        </section>
+
         <section id="v2-print-studio" class="v2-meta-panel" aria-label="학원 프린트 2트랙 스튜디오" hidden>
           <div class="v2-section-label">트랙 A · 표 · CSV · Quizlet · Markdown 즉시 변환</div>
           <textarea id="v2-print-table-input" class="v2-textarea" rows="4" placeholder="apple&#9;사과&#10;banana&#9;바나나"></textarea>
           <div class="v2-print-actions">
             <button type="button" id="v2-btn-parse-table" class="v2-btn-primary">오프라인 표 변환</button>
+            <button type="button" id="v2-btn-save-table-deck" class="v2-btn-quiet">내 덱으로 저장 후 학습</button>
             <span id="v2-print-table-status" class="v2-mono-meta">대기</span>
           </div>
           <ul id="v2-print-table-preview" class="v2-preview-list"></ul>
@@ -163,7 +213,9 @@
   <script src="./domain/image_occlusion.js"></script>
   <script src="./viewmodels/shell_viewmodel.js"></script>
   <script src="./viewmodels/print_studio_viewmodel.js"></script>
+  <script src="./viewmodels/library_viewmodel.js"></script>
   <script src="./app.js"></script>
   <script src="./print_studio_view.js"></script>
+  <script src="./library_view.js"></script>
 </body>
 </html>

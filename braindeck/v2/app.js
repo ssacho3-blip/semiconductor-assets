@@ -1,4 +1,4 @@
-/* BrainDeck V2 Stage S2 — Declarative 3-Mode Shell View Binder (MVVM).
+/* BrainDeck V2 — Declarative 3-Mode Shell View Binder (MVVM).
  * Binds BrainDeckV2ShellViewModel + BrainDeckRustWasm + `bd_v2_*` namespaced localStorage + `window.__braindeck.diag`.
  */
 (function () {
@@ -19,7 +19,10 @@
   function _writeStorage(key, val) {
     try {
       window.localStorage.setItem(key, String(val));
-    } catch (_e) {}
+      return true;
+    } catch (_e) {
+      return false;
+    }
   }
 
   function _detectPlatform() {
@@ -44,13 +47,18 @@
       : Date.now();
   }
 
-  // Restore active mini-session across reloads / browser restart (Instant Resume Q3)
+  const savedCards = _readStorage(VM.STORAGE_KEYS.CARDS_STATE);
+  if (savedCards) {
+    store.hydrateLibraryState(savedCards);
+  }
   const savedSession = _readStorage(VM.STORAGE_KEYS.ACTIVE_SESSION);
   if (savedSession) {
     store.hydratePersistedSession(savedSession, Date.now(), _monoNow());
   }
 
   let pendingModeSwitch = null;
+  let forceStoreDrawerOpen = false;
+  const renderListeners = [];
 
   const el = {
     modePill: document.getElementById("v2-mode-pill"),
@@ -62,6 +70,10 @@
     sessionProgress: document.getElementById("v2-session-progress-bar"),
     sessionCards: document.getElementById("v2-session-cards-count"),
     sessionRewards: document.getElementById("v2-session-reward-count"),
+    arenaSection: document.getElementById("v2-arena-section"),
+    decksPanel: document.getElementById("v2-decks-panel"),
+    storePanel: document.getElementById("v2-store-panel"),
+    statsPanel: document.getElementById("v2-stats-panel"),
     cardBadge: document.getElementById("v2-card-index-badge"),
     cramBadge: document.getElementById("v2-cram-indicator"),
     engineReadout: document.getElementById("v2-engine-readout"),
@@ -89,8 +101,14 @@
 
   function _persistState() {
     const snap = store.getSnapshot(Date.now());
-    _writeStorage(VM.STORAGE_KEYS.MODE, snap.mode);
-    _writeStorage(VM.STORAGE_KEYS.ACTIVE_SESSION, store.serializeCurrentSession());
+    const ok1 = _writeStorage(VM.STORAGE_KEYS.MODE, snap.mode);
+    const ok2 = _writeStorage(VM.STORAGE_KEYS.ACTIVE_SESSION, store.serializeCurrentSession());
+    const ok3 = _writeStorage(VM.STORAGE_KEYS.CARDS_STATE, store.serializeLibraryState());
+    if (!ok1 || !ok2 || !ok3) {
+      _showStatus("저장 공간 부족으로 일부 변경사항이 저장되지 않았습니다. JSON 백업을 권장합니다.", true);
+      return false;
+    }
+    return true;
   }
 
   function _showStatus(msg, isError) {
@@ -142,6 +160,7 @@
       btn.dataset.route = item.route;
       if (snap.route === item.route) btn.setAttribute("aria-current", "page");
       btn.addEventListener("click", () => {
+        forceStoreDrawerOpen = false;
         const res = store.navigate(item.route, Date.now(), "nav");
         _showStatus(res.ok ? "" : `접근 제한: ${res.error_code}`, !res.ok);
         _persistState();
@@ -158,11 +177,28 @@
 
     el.cramBadge.hidden = snap.allowFsrsWrite;
     const wasmReady = Boolean(Wasm && typeof Wasm.isWasmLoaded === "function" && Wasm.isWasmLoaded());
-    el.engineReadout.textContent = wasmReady ? "Rust/WASM FSRS-6" : "WASM 로드 중";
+    el.engineReadout.textContent = wasmReady ? "FSRS-6 준비됨" : "엔진 로드 중";
+
+    // Route-aware panel visibility (real screens per tab + Kids Parental Gate enforcement)
+    const canManageCatalog = snap.mode !== "kids" || snap.parentUnlocked;
+    if (!canManageCatalog) forceStoreDrawerOpen = false;
+    const isPrintRoute = snap.route === "/student/print" || snap.route === "/pro/print";
+    const isStatsRoute = snap.route === "/kids/rewards" || snap.route === "/student/stats" || snap.route === "/pro/stats";
+    const isDecksRoute = snap.route === "/student/decks" || snap.route === "/pro/decks";
+    const isStoreRoute = canManageCatalog && (snap.route === "/pro/store" || snap.route === "/student/decks" || forceStoreDrawerOpen);
+    const isSettingsRoute = snap.route === "/pro/settings";
+    const showArena = !isPrintRoute && !isStatsRoute && !isDecksRoute && snap.route !== "/pro/store" && !isSettingsRoute;
+
+    if (el.arenaSection) el.arenaSection.hidden = !showArena;
+    if (el.decksPanel) el.decksPanel.hidden = !isDecksRoute;
+    if (el.storePanel) el.storePanel.hidden = !isStoreRoute;
+    if (el.statsPanel) el.statsPanel.hidden = !isStatsRoute;
+    const printPanel = document.getElementById("v2-print-studio");
+    if (printPanel) printPanel.hidden = !isPrintRoute;
 
     const card = snap.currentCard;
     if (card) {
-      el.cardBadge.textContent = card.cardGuid;
+      el.cardBadge.textContent = `${snap.cardIndex + 1} / ${snap.totalCards} · ${snap.activeDeckTitle}`;
       el.cardFront.textContent = card.front;
       el.cardHint.textContent = card.hint;
       el.cardBack.textContent = card.back;
@@ -178,15 +214,20 @@
       }
 
       el.kidsChoices.innerHTML = "";
-      if (snap.mode === "kids" && !snap.answerRevealed && Array.isArray(card.choices)) {
+      if (snap.mode === "kids" && Array.isArray(card.choices) && card.choices.length > 0) {
         el.kidsChoices.hidden = false;
         card.choices.forEach((choice) => {
           const cBtn = document.createElement("button");
           cBtn.type = "button";
           cBtn.className = "v2-choice-btn";
           cBtn.textContent = choice;
+          if (snap.answerRevealed) {
+            if (choice === card.correctChoice) cBtn.dataset.state = "correct";
+            else if (choice === snap.selectedChoice) cBtn.dataset.state = "wrong";
+          }
           cBtn.addEventListener("click", () => {
-            store.revealAnswer();
+            if (snap.answerRevealed) return;
+            store.revealAnswer(choice);
             render();
           });
           el.kidsChoices.appendChild(cBtn);
@@ -222,10 +263,6 @@
     });
 
     el.capPanel.hidden = !snap.modeMeta.showSettingsChrome;
-    const printPanel = document.getElementById("v2-print-studio");
-    if (printPanel) {
-      printPanel.hidden = snap.route !== "/student/print" && snap.route !== "/pro/print";
-    }
     if (snap.modeMeta.showSettingsChrome) {
       el.capList.innerHTML = "";
       Object.entries(snap.capabilities).forEach(([k, v]) => {
@@ -244,12 +281,13 @@
         ? { ...baseDiag, print: "ok", occlusion: "ok" }
         : baseDiag;
     }
+    renderListeners.forEach((fn) => fn(snap));
   }
 
-  // Event wiring
   document.querySelectorAll(".v2-mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.targetMode;
+      forceStoreDrawerOpen = false;
       const res = store.requestModeSwitch(target, Date.now());
       if (!res.ok && res.error_code === "E_MODE_ISOLATION") {
         _openParentGate(target);
@@ -264,36 +302,17 @@
   document.querySelectorAll(".v2-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const ms = Number(btn.dataset.durationMs);
-      const res = store.startMiniSession(ms, Date.now(), "starter", _monoNow());
+      const res = store.startMiniSession(ms, Date.now(), undefined, _monoNow());
       _showStatus(res.ok ? "" : `세션 오류: ${res.error_code}`, !res.ok);
       _persistState();
       render();
     });
   });
 
-  el.btnPause.addEventListener("click", () => {
-    store.pauseMiniSession(_monoNow());
-    _persistState();
-    render();
-  });
-
-  el.btnResume.addEventListener("click", () => {
-    store.resumeMiniSession(Date.now(), _monoNow());
-    _persistState();
-    render();
-  });
-
-  el.btnBack.addEventListener("click", () => {
-    store.back(Date.now());
-    _persistState();
-    render();
-  });
-
-  el.btnReveal.addEventListener("click", () => {
-    store.revealAnswer();
-    render();
-  });
-
+  el.btnPause.addEventListener("click", () => { store.pauseMiniSession(_monoNow()); _persistState(); render(); });
+  el.btnResume.addEventListener("click", () => { store.resumeMiniSession(Date.now(), _monoNow()); _persistState(); render(); });
+  el.btnBack.addEventListener("click", () => { forceStoreDrawerOpen = false; store.back(Date.now()); _persistState(); render(); });
+  el.btnReveal.addEventListener("click", () => { store.revealAnswer(); render(); });
   el.btnParentGate.addEventListener("click", () => _openParentGate(null));
   el.btnGateCancel.addEventListener("click", _closeParentGate);
   el.btnGateSubmit.addEventListener("click", () => {
@@ -308,9 +327,7 @@
     }
     const target = pendingModeSwitch;
     _closeParentGate();
-    if (target) {
-      store.requestModeSwitch(target, Date.now());
-    }
+    if (target) store.requestModeSwitch(target, Date.now());
     _showStatus("보호자 확인이 완료되었습니다", false);
     _persistState();
     render();
@@ -318,16 +335,17 @@
 
   window.addEventListener("keydown", (ev) => {
     if (!el.gateModal.hidden) return;
+    if (ev.target && ["INPUT", "TEXTAREA", "SELECT"].includes(ev.target.tagName)) return;
     if (ev.code === "Space") {
       const snap = store.getSnapshot(Date.now());
-      if (!snap.answerRevealed) {
+      if (!snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden) {
         ev.preventDefault();
         store.revealAnswer();
         render();
       }
     } else if (["1", "2", "3", "4"].includes(ev.key)) {
       const snap = store.getSnapshot(Date.now());
-      if (snap.answerRevealed && snap.modeMeta.ratingButtons.some((b) => String(b.rating) === ev.key)) {
+      if (snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden && snap.modeMeta.ratingButtons.some((b) => String(b.rating) === ev.key)) {
         store.gradeCurrentCard(Number(ev.key), Date.now());
         _persistState();
         render();
@@ -344,7 +362,6 @@
     }
   }, 1000);
 
-  // Wiring Gate W4 live diagnostic contract (`window.__braindeck`)
   window.__braindeck = {
     version: "2.0.0",
     store,
@@ -354,25 +371,31 @@
       window.__braindeck.diag = window.__braindeck.printStore ? { ...base, print: "ok", occlusion: "ok" } : base;
       return window.__braindeck.diag;
     },
+    persistState: _persistState,
+    showStatus: _showStatus,
+    openParentGate: _openParentGate,
+    toggleStoreDrawer: (open) => {
+      const snap = store.getSnapshot(Date.now());
+      if (open && snap.mode === "kids" && !snap.parentUnlocked) {
+        _openParentGate(null);
+        return;
+      }
+      forceStoreDrawerOpen = Boolean(open);
+      render();
+    },
+    onRender: (fn) => { if (typeof fn === "function") renderListeners.push(fn); },
     render,
   };
 
   render();
 
-  // Architecture Invariant #4: Register V2 Service Worker ONLY on Web/iOS PWA (NEVER in native Android WebView!)
   if (_detectPlatform() !== "android_capacitor" && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 
   if (Wasm && typeof Wasm.initBrowserWasm === "function") {
     Wasm.initBrowserWasm("../wasm/braindeck_core.wasm")
-      .then(() => {
-        window.__braindeck.refreshDiag();
-        render();
-      })
-      .catch(() => {
-        window.__braindeck.refreshDiag();
-        render();
-      });
+      .then(() => { window.__braindeck.refreshDiag(); render(); })
+      .catch(() => { window.__braindeck.refreshDiag(); render(); });
   }
 })();
