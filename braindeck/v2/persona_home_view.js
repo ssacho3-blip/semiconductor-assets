@@ -13,9 +13,26 @@
   const store = bd.store;
   const KEY_HOMEWORK = "bd_v2_kids_homework_deck_id";
   const KEY_EXAM_GOAL = "bd_v2_student_exam_goal";
+  const KEY_STUDY_PREFS = "bd_v2_study_prefs";
+  const QUICK_SUBJECTS = [
+    { id: "eng_elem34", label: "초등 영단어" },
+    { id: "hanja_8geup", label: "급수한자 8급" },
+    { id: "eng_mid1200", label: "중학 영단어" },
+    { id: "eng_high_csat", label: "수능 영단어" },
+    { id: "history", label: "한국사" },
+    { id: "cert_it", label: "정보처리기사" },
+  ];
+  let easySetupOpen = false;
 
   const el = {
     homeSection: document.getElementById("v2-persona-home"),
+    btnEasySetup: document.getElementById("v2-btn-easy-setup"),
+    btnCloseEasySetup: document.getElementById("v2-btn-close-easy-setup"),
+    easyPanel: document.getElementById("v2-easy-settings-panel"),
+    quickSubjects: document.getElementById("v2-quick-subjects"),
+    goalChips: document.getElementById("v2-goal-chips"),
+    styleChips: document.getElementById("v2-style-chips"),
+    ttsChips: document.getElementById("v2-tts-chips"),
     btnAssignHomework: document.getElementById("v2-btn-assign-homework"),
     btnCopyShare: document.getElementById("v2-btn-copy-share"),
     shareOutput: document.getElementById("v2-share-token-output"),
@@ -69,6 +86,18 @@
   function _startKidsMission(mission) {
     if (!mission.deckId) {
       bd.showStatus("아직 배정된 부모님 숙제가 없습니다. 보호자 확인 후 덱을 숙제로 배정해 주세요.", false);
+      return;
+    }
+    if (mission.packId && typeof bd.installPackById === "function") {
+      bd.installPackById(mission.packId, { durationMs: mission.durationMs }).then((ok) => {
+        if (!ok) {
+          store.selectDeck(mission.deckId);
+          store.startMiniSession(mission.durationMs, Date.now(), mission.deckId, performance.now());
+          store.navigate("/kids/review", Date.now(), "nav");
+          bd.persistState();
+          bd.render();
+        }
+      });
       return;
     }
     store.selectDeck(mission.deckId);
@@ -246,8 +275,53 @@
     return wrap;
   }
 
+  function _readPrefs() {
+    try {
+      const raw = _readLocal(KEY_STUDY_PREFS);
+      return raw ? { dailyGoal: 20, studyStyle: "auto", autoTts: false, ...JSON.parse(raw) } : { dailyGoal: 20, studyStyle: "auto", autoTts: false };
+    } catch (_e) { return { dailyGoal: 20, studyStyle: "auto", autoTts: false }; }
+  }
+  function _savePrefs(patch) {
+    const next = { ..._readPrefs(), ...patch };
+    _writeLocal(KEY_STUDY_PREFS, JSON.stringify(next));
+    bd.render();
+  }
+  function _renderChipGroup(container, options, activeVal, onPick) {
+    if (!container) return;
+    container.innerHTML = "";
+    options.forEach((opt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "v2-chip-btn";
+      b.textContent = opt.label;
+      b.setAttribute("aria-pressed", opt.value === activeVal ? "true" : "false");
+      b.addEventListener("click", () => onPick(opt.value));
+      container.appendChild(b);
+    });
+  }
+  function _renderEasySettings(snap) {
+    if (!el.easyPanel) return;
+    const locked = snap.mode === "kids" && !snap.parentUnlocked;
+    if (locked) easySetupOpen = false;
+    const show = !locked && (easySetupOpen || snap.route === "/pro/settings");
+    el.easyPanel.hidden = !show;
+    if (!show) return;
+    const prefs = _readPrefs();
+    _renderChipGroup(el.quickSubjects, QUICK_SUBJECTS.map((s) => ({ value: s.id, label: s.label })), "", (packId) => {
+      easySetupOpen = false;
+      if (typeof bd.installPackById === "function") bd.installPackById(packId, { limit: prefs.dailyGoal * 4 });
+    });
+    _renderChipGroup(el.goalChips, [10, 20, 30, 50].map((n) => ({ value: n, label: `${n}장` })), prefs.dailyGoal, (v) => _savePrefs({ dailyGoal: v }));
+    _renderChipGroup(el.styleChips, [
+      { value: "auto", label: "모드 자동" }, { value: "quiz", label: "4지선다 퀴즈" },
+      { value: "flip", label: "카드 뒤집기" }, { value: "typing", label: "직접 타이핑" },
+    ], prefs.studyStyle, (v) => _savePrefs({ studyStyle: v }));
+    _renderChipGroup(el.ttsChips, [{ value: true, label: "켜기" }, { value: false, label: "끄기" }], prefs.autoTts, (v) => _savePrefs({ autoTts: v }));
+  }
+
   function renderPersonaHome(snap) {
     _syncAndroidWidget(snap);
+    _renderEasySettings(snap);
     if (!el.homeSection) return;
     const isHomeRoute = snap.route === "/kids/home" || snap.route === "/student/home" || snap.route === "/pro/home";
     el.homeSection.hidden = !isHomeRoute;
@@ -256,6 +330,22 @@
     if (snap.mode === "kids") el.homeSection.appendChild(_renderKidsHome(snap));
     else if (snap.mode === "student") el.homeSection.appendChild(_renderStudentHome(snap));
     else el.homeSection.appendChild(_renderProHome(snap));
+  }
+
+  if (el.btnEasySetup) {
+    el.btnEasySetup.addEventListener("click", () => {
+      const snap = store.getSnapshot(Date.now());
+      if (snap.mode === "kids" && !snap.parentUnlocked) {
+        if (typeof bd.openParentGate === "function") bd.openParentGate(null);
+        bd.showStatus("보호자 확인 후 과목과 학습 방식을 쉽게 바꿀 수 있어요.", false);
+        return;
+      }
+      easySetupOpen = !easySetupOpen;
+      bd.render();
+    });
+  }
+  if (el.btnCloseEasySetup) {
+    el.btnCloseEasySetup.addEventListener("click", () => { easySetupOpen = false; bd.render(); });
   }
 
   function _importShareToken(rawToken) {

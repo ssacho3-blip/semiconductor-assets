@@ -41,7 +41,7 @@
       {
         id: "mission_eng",
         title: "오늘 영어 10분",
-        subtitle: engDeck ? `${engDeck.title} · ${engDeck.cards.length}장` : "기초 영단어",
+        subtitle: engDeck && engDeck.id !== "starter" ? `${engDeck.title} · ${engDeck.cards.length}장` : "초등 필수 영단어 · 1탭 바로 시작",
         durationMs: 600000,
         deckId: engDeck ? engDeck.id : "starter",
         packId: "eng_elem34",
@@ -49,7 +49,7 @@
       {
         id: "mission_hanja",
         title: "오늘 한자 5분",
-        subtitle: hanjaDeck ? `${hanjaDeck.title} · ${hanjaDeck.cards.length}장` : "기초 급수한자",
+        subtitle: hanjaDeck && hanjaDeck.id !== "starter" ? `${hanjaDeck.title} · ${hanjaDeck.cards.length}장` : "공인 급수한자 8급 · 1탭 바로 시작",
         durationMs: 180000,
         deckId: hanjaDeck ? hanjaDeck.id : "starter",
         packId: "hanja_8geup",

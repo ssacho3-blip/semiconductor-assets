@@ -62,28 +62,46 @@
     return corpusLoadPromise;
   }
 
-  function _installPack(packId) {
+  function _installPack(packId, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const existingId = `pack_${packId}`;
+    const snapNow = store.getSnapshot(Date.now());
+    if (snapNow.decks.some((d) => d.id === existingId)) {
+      store.selectDeck(existingId);
+      const targetRoute = snapNow.mode === "kids" ? "/kids/review" : snapNow.mode === "student" ? "/student/review" : "/pro/review";
+      if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), existingId, performance.now());
+      store.navigate(targetRoute, Date.now(), "nav");
+      bd.toggleStoreDrawer(false);
+      bd.persistState();
+      bd.render();
+      return Promise.resolve(true);
+    }
     corpusLoadFailed = false;
-    ensureCorpusLoaded()
+    bd.showStatus("선택한 과목 팩을 불러오는 중입니다...", false);
+    return ensureCorpusLoaded()
       .then((bundle) => {
-        const res = LibVM.buildDeckFromCorpusPack(bundle, packId, { limit: 120 });
+        const res = LibVM.buildDeckFromCorpusPack(bundle, packId, { limit: o.limit || 120 });
         if (!res.ok) {
           bd.showStatus(`팩 로드 실패: ${res.error_code}`, true);
-          return;
+          return false;
         }
         store.upsertDeck(res.deck, true);
         const snap = store.getSnapshot(Date.now());
+        if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), res.deck.id, performance.now());
         const targetRoute = snap.mode === "kids" ? "/kids/review" : snap.mode === "student" ? "/student/review" : "/pro/review";
         store.navigate(targetRoute, Date.now(), "nav");
         bd.toggleStoreDrawer(false);
         bd.persistState();
-        bd.showStatus(`"${res.deck.title}" ${res.deck.cards.length}장 설치 완료 — 바로 학습을 시작하세요!`, false);
+        bd.showStatus(`"${res.deck.title}" ${res.deck.cards.length}장 준비 완료 — 바로 학습을 시작하세요!`, false);
         bd.render();
+        return true;
       })
       .catch(() => {
-        bd.showStatus("오프라인이거나 코퍼스 번들을 불러오지 못했습니다.", true);
+        bd.showStatus("오프라인 상태입니다. 기본 학습 덱으로 시작합니다.", false);
+        return false;
       });
   }
+  bd.installPackById = _installPack;
 
   function renderDeckSelector(snap) {
     const kidsLocked = snap.mode === "kids" && !snap.parentUnlocked;

@@ -8,7 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'self';" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="../icon.svg" />
-  <title>BrainDeck V2 — 3-Mode 학습 셸</title>
+  <title>BrainDeck V2 — 3-Mode 집중 암기</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body data-mode="kids">
@@ -17,44 +17,37 @@
   <div class="v2-shell">
     <header class="v2-header">
       <div class="v2-brand-group">
-        <svg class="v2-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="v2-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="2"></rect>
           <path d="M7 9h10M7 13h6"></path>
         </svg>
-        <span class="v2-brand-name">BrainDeck V2</span>
+        <span class="v2-brand-name">BrainDeck</span>
         <span id="v2-mode-pill" class="v2-mode-pill">어린이</span>
         <span id="v2-route-readout" class="sr-only">/kids/home</span>
       </div>
 
       <div class="v2-header-actions">
         <div class="v2-mode-switcher" role="group" aria-label="학습 모드 전환">
-          <button type="button" class="v2-mode-btn" data-target-mode="kids">어린이</button>
-          <button type="button" class="v2-mode-btn" data-target-mode="student">중고등</button>
-          <button type="button" class="v2-mode-btn" data-target-mode="pro">성인·프로</button>
+          <button type="button" class="v2-mode-btn" data-target-mode="kids" aria-pressed="true">어린이</button>
+          <button type="button" class="v2-mode-btn" data-target-mode="student" aria-pressed="false">중고등</button>
+          <button type="button" class="v2-mode-btn" data-target-mode="pro" aria-pressed="false">성인·프로</button>
         </div>
-        <button type="button" id="v2-btn-back" class="v2-btn-quiet">뒤로</button>
-        <button type="button" id="v2-btn-parent-gate" class="v2-btn-quiet">보호자 확인</button>
-        <a id="v2-link-rollback-v1" class="v2-btn-quiet" href="../index.html">v1.1 복귀</a>
+        <button type="button" id="v2-btn-easy-setup" class="v2-btn-quiet">학습 설정</button>
       </div>
     </header>
 
     <div id="v2-status-bar" class="v2-status-bar" role="status" hidden></div>
 
     <div class="v2-body-grid">
-      <aside class="v2-sidebar" aria-label="모드 탐색">
-        <div class="v2-section-label">메뉴</div>
+      <aside class="v2-sidebar" aria-label="모드 탐색 및 집중 타이머">
         <nav id="v2-nav-list" class="v2-nav-list"></nav>
 
-        <div class="v2-section-label">집중 미니 세션</div>
-        <div class="v2-session-panel">
+        <div id="v2-session-bar" class="v2-session-panel">
           <div class="v2-session-clock-row">
             <span id="v2-session-clock" class="v2-clock-figure">00:00</span>
             <span id="v2-session-status" class="v2-mono-meta">idle</span>
           </div>
-          <div class="v2-progress-track" aria-hidden="true">
-            <div id="v2-session-progress-bar" class="v2-progress-fill"></div>
-          </div>
-          <div class="v2-preset-row">
+          <div class="v2-session-presets" role="group" aria-label="미니 세션 시간 선택">
             <button type="button" class="v2-preset-btn" data-duration-ms="180000">3분</button>
             <button type="button" class="v2-preset-btn" data-duration-ms="600000">10분</button>
             <button type="button" class="v2-preset-btn" data-duration-ms="1200000">20분</button>
@@ -63,18 +56,56 @@
             <button type="button" id="v2-btn-session-pause" class="v2-btn-quiet">일시정지</button>
             <button type="button" id="v2-btn-session-resume" class="v2-btn-quiet">재개</button>
           </div>
-          <div class="v2-session-meta-row">
-            <span>완료 카드</span>
-            <span id="v2-session-cards-count" class="v2-mono-meta">0</span>
+          <div class="v2-session-meta-inline">
+            <span>완료 <strong id="v2-session-cards-count">0</strong></span>
+            <span>보상 <strong id="v2-session-reward-count">0</strong></span>
           </div>
-          <div class="v2-session-meta-row">
-            <span>세션 보상</span>
-            <span id="v2-session-reward-count" class="v2-mono-meta">0</span>
+          <div class="v2-progress-track" aria-hidden="true">
+            <div id="v2-session-progress-bar" class="v2-progress-fill"></div>
           </div>
         </div>
       </aside>
 
       <main class="v2-main">
+        <section id="v2-easy-settings-panel" class="v2-meta-panel" aria-label="쉬운 학습 설정" hidden>
+          <div class="v2-panel-head">
+            <div class="v2-pack-title">쉬운 학습 설정</div>
+            <button type="button" id="v2-btn-close-easy-setup" class="v2-btn-quiet">닫기</button>
+          </div>
+
+          <div class="v2-setting-row">
+            <div>
+              <span class="v2-setting-title">1. 인기 과목 1탭 바로 시작</span>
+              <span class="v2-setting-sub">누르면 바로 과목 덱이 열리고 학습이 시작됩니다</span>
+            </div>
+            <div id="v2-quick-subjects" class="v2-chip-row"></div>
+          </div>
+
+          <div class="v2-setting-row">
+            <div>
+              <span class="v2-setting-title">2. 오늘 목표 카드 수</span>
+              <span class="v2-setting-sub">부담 없는 분량으로 매일 완주하세요</span>
+            </div>
+            <div id="v2-goal-chips" class="v2-chip-row"></div>
+          </div>
+
+          <div class="v2-setting-row">
+            <div>
+              <span class="v2-setting-title">3. 카드 풀이 방식</span>
+              <span class="v2-setting-sub">4지선다 퀴즈 · 카드 뒤집기 · 직접 타이핑</span>
+            </div>
+            <div id="v2-style-chips" class="v2-chip-row"></div>
+          </div>
+
+          <div class="v2-setting-row">
+            <div>
+              <span class="v2-setting-title">4. 새 카드 자동 발음 읽기 (TTS)</span>
+              <span class="v2-setting-sub">영어·한자·일본어 카드를 넘길 때 자동으로 읽어줍니다</span>
+            </div>
+            <div id="v2-tts-chips" class="v2-chip-row"></div>
+          </div>
+        </section>
+
         <div id="v2-deck-strip" class="v2-deck-strip">
           <div class="v2-brand-group">
             <label for="v2-deck-select" class="v2-section-label v2-label-flush">학습 덱</label>
@@ -186,7 +217,7 @@
         </section>
 
         <section id="v2-print-studio" class="v2-meta-panel" aria-label="학원 프린트 2트랙 스튜디오" hidden>
-          <div class="v2-section-label">트랙 A · 표 · CSV · Quizlet · Markdown 즉시 변환</div>
+          <div class="v2-section-label v2-label-flush">트랙 A · 표 · CSV · Quizlet · Markdown 즉시 변환</div>
           <textarea id="v2-print-table-input" class="v2-textarea" rows="4" placeholder="apple&#9;사과&#10;banana&#9;바나나"></textarea>
           <div class="v2-print-actions">
             <button type="button" id="v2-btn-parse-table" class="v2-btn-primary">오프라인 표 변환</button>
@@ -219,11 +250,17 @@
         </section>
 
         <section id="v2-capability-panel" class="v2-meta-panel" aria-label="플랫폼 기능 계약" hidden>
-          <div class="v2-section-label">플랫폼 기능 계약</div>
+          <div class="v2-section-label v2-label-flush">플랫폼 기능 계약</div>
           <dl id="v2-capability-list" class="v2-kv-list"></dl>
         </section>
       </main>
     </div>
+
+    <footer class="v2-footer-links">
+      <button type="button" id="v2-btn-back" class="v2-subtle-link">← 이전 화면</button>
+      <button type="button" id="v2-btn-parent-gate" class="v2-subtle-link">보호자 확인</button>
+      <a id="v2-link-rollback-v1" class="v2-subtle-link" href="../index.html">v1.1 화면으로 복귀</a>
+    </footer>
   </div>
 
   <div id="v2-parent-gate-modal" class="v2-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="v2-gate-title" hidden>

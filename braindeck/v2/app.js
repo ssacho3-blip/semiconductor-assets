@@ -180,9 +180,10 @@
 
     el.cramBadge.hidden = snap.allowFsrsWrite;
     const wasmReady = Boolean(Wasm && typeof Wasm.isWasmLoaded === "function" && Wasm.isWasmLoaded());
+    el.engineReadout.hidden = !snap.modeMeta.showRawFsrs;
     el.engineReadout.textContent = wasmReady ? "FSRS-6 준비됨" : "엔진 로드 중";
 
-    // Route-aware panel visibility (real screens per tab + Kids Parental Gate enforcement)
+    // Route-aware panel visibility (real screens per tab + Focus Review chrome reduction + Kids Parental Gate)
     const canManageCatalog = snap.mode !== "kids" || snap.parentUnlocked;
     if (!canManageCatalog) forceStoreDrawerOpen = false;
     const isPrintRoute = snap.route === "/student/print" || snap.route === "/pro/print";
@@ -190,8 +191,11 @@
     const isDecksRoute = snap.route === "/student/decks" || snap.route === "/pro/decks";
     const isStoreRoute = canManageCatalog && (snap.route === "/pro/store" || snap.route === "/student/decks" || forceStoreDrawerOpen);
     const isSettingsRoute = snap.route === "/pro/settings";
+    const isFocusRoute = snap.route.endsWith("/review") || snap.route === "/student/cram";
     const showArena = !isPrintRoute && !isStatsRoute && !isDecksRoute && snap.route !== "/pro/store" && !isSettingsRoute;
 
+    const deckStrip = document.getElementById("v2-deck-strip");
+    if (deckStrip) deckStrip.hidden = isFocusRoute || isPrintRoute || isStatsRoute || isSettingsRoute;
     if (el.arenaSection) el.arenaSection.hidden = !showArena;
     if (el.decksPanel) el.decksPanel.hidden = !isDecksRoute;
     if (el.storePanel) el.storePanel.hidden = !isStoreRoute;
@@ -217,7 +221,13 @@
       }
 
       el.kidsChoices.innerHTML = "";
-      if (snap.mode === "kids" && Array.isArray(card.choices) && card.choices.length > 0) {
+      let prefStyle = "auto";
+      try {
+        const rawPrefs = window.localStorage.getItem("bd_v2_study_prefs");
+        if (rawPrefs) prefStyle = JSON.parse(rawPrefs).studyStyle || "auto";
+      } catch (_e) {}
+      const showQuizChoices = prefStyle === "quiz" || (prefStyle === "auto" && snap.mode === "kids");
+      if (showQuizChoices && Array.isArray(card.choices) && card.choices.length > 0) {
         el.kidsChoices.hidden = false;
         card.choices.forEach((choice) => {
           const cBtn = document.createElement("button");

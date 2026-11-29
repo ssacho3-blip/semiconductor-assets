@@ -122,19 +122,44 @@
     });
   }
 
+  function _readPrefs() {
+    try {
+      const raw = window.localStorage.getItem("bd_v2_study_prefs");
+      return raw ? JSON.parse(raw) : { dailyGoal: 20, studyStyle: "auto", autoTts: false };
+    } catch (_e) {
+      return { dailyGoal: 20, studyStyle: "auto", autoTts: false };
+    }
+  }
+
+  function _speakCurrent(card, mode) {
+    if (!card || typeof window.speechSynthesis === "undefined" || typeof window.SpeechSynthesisUtterance === "undefined") return false;
+    const cleanText = card.front.replace(/\{\{c\d+::((?:(?!::|\}\}).)+)(?:::[^}]+?)?\}\}/g, "$1");
+    const utt = new window.SpeechSynthesisUtterance(cleanText);
+    utt.lang = SI.detectSpeechLang(cleanText);
+    utt.rate = mode === "kids" ? 0.9 : 1.0;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utt);
+    return true;
+  }
+
   function _renderEnhancements(snap) {
     const card = snap.currentCard;
+    const prefs = _readPrefs();
     const guid = card ? card.cardGuid : null;
     if (guid !== lastCardGuid) {
       lastCardGuid = guid;
       _clearCanvas();
       if (el.typingInput) el.typingInput.value = "";
       if (el.typingFeedback) el.typingFeedback.textContent = "";
+      if (prefs.autoTts && card && el.arena && !el.arena.hidden) {
+        _speakCurrent(card, snap.mode);
+      }
     }
     if (card) _renderClozeFront(card, snap.answerRevealed);
     if (el.padWrap) el.padWrap.hidden = !padOpen;
     if (el.typingRow) {
-      el.typingRow.hidden = !(snap.mode === "pro" && card && !snap.answerRevealed);
+      const showTyping = prefs.studyStyle === "typing" || (prefs.studyStyle === "auto" && snap.mode === "pro");
+      el.typingRow.hidden = !(showTyping && card && !snap.answerRevealed);
     }
     if (el.swipeHint) {
       el.swipeHint.hidden = !snap.answerRevealed;
@@ -145,18 +170,10 @@
   if (el.btnSpeak) {
     el.btnSpeak.addEventListener("click", () => {
       const snap = store.getSnapshot(Date.now());
-      const card = snap.currentCard;
-      if (!card) return;
-      if (typeof window.speechSynthesis === "undefined" || typeof window.SpeechSynthesisUtterance === "undefined") {
+      if (!snap.currentCard) return;
+      if (!_speakCurrent(snap.currentCard, snap.mode)) {
         bd.showStatus("현재 브라우저에서 음성 발음(TTS)을 지원하지 않습니다.", true);
-        return;
       }
-      const cleanText = card.front.replace(/\{\{c\d+::([^}:]+?)(?:::[^}]+?)?\}\}/g, "$1");
-      const utt = new window.SpeechSynthesisUtterance(cleanText);
-      utt.lang = SI.detectSpeechLang(cleanText);
-      utt.rate = snap.mode === "kids" ? 0.9 : 1.0;
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utt);
     });
   }
 
