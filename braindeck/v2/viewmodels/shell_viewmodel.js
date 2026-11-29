@@ -358,6 +358,15 @@
       answerRevealed = true;
     }
 
+    function setCurrentCardFlag(flag) {
+      if (!Number.isInteger(flag) || flag < 0 || flag > 7) return { ok: false, error_code: "E_INVALID_FLAG" };
+      const deck = _getActiveDeck();
+      if (!deck || deck.cards.length === 0) return { ok: false, error_code: "E_NO_CARDS" };
+      const idx = activeCardIndex % deck.cards.length;
+      deck.cards[idx] = { ...deck.cards[idx], flag };
+      return { ok: true, flag };
+    }
+
     function gradeCurrentCard(rating, nowMs) {
       const deck = _getActiveDeck();
       const cards = deck ? deck.cards : [];
@@ -433,17 +442,9 @@
       resumeMiniSession,
       hydratePersistedSession,
       serializeCurrentSession,
-      revealAnswer,
-      gradeCurrentCard,
-      buildDiagnostics,
+      revealAnswer, setCurrentCardFlag, gradeCurrentCard, buildDiagnostics,
     });
   }
 
-  return Object.freeze({
-    STORAGE_KEYS,
-    MODE_METADATA,
-    DEFAULT_STARTER_CARDS,
-    buildCapabilityManifest,
-    createShellStore,
-  });
+  return Object.freeze({ STORAGE_KEYS, MODE_METADATA, DEFAULT_STARTER_CARDS, buildCapabilityManifest, createShellStore });
 });

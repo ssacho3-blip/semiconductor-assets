@@ -26,7 +26,10 @@
   }
 
   function _detectPlatform() {
-    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) {
+    if (
+      (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.isNativePlatform === "function" && window.BrainDeckAndroidBridge.isNativePlatform()) ||
+      (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform())
+    ) {
       return "android_capacitor";
     }
     const ua = String(navigator.userAgent || "");
@@ -391,6 +394,16 @@
 
   if (_detectPlatform() !== "android_capacitor" && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  const rollbackLink = document.getElementById("v2-link-rollback-v1");
+  if (rollbackLink) {
+    rollbackLink.addEventListener("click", (ev) => {
+      if (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.launchLegacyV1 === "function") {
+        ev.preventDefault();
+        window.BrainDeckAndroidBridge.launchLegacyV1();
+      }
+    });
   }
 
   if (Wasm && typeof Wasm.initBrowserWasm === "function") {

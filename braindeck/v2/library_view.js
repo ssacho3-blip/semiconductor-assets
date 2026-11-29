@@ -265,7 +265,12 @@
         return;
       }
       let raw = null;
-      try { raw = window.localStorage.getItem("braindeck_standalone_v56_db"); } catch (_e) {}
+      if (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.readLegacyRoomSnapshotJson === "function") {
+        try { raw = window.BrainDeckAndroidBridge.readLegacyRoomSnapshotJson(); } catch (_e) {}
+      }
+      if (!raw) {
+        try { raw = window.localStorage.getItem("braindeck_standalone_v56_db"); } catch (_e) {}
+      }
       const res = LibVM.importLegacyV1Snapshot(raw);
       if (!res.ok) {
         bd.showStatus("현재 브라우저에 저장된 기존 v1.1 학습 덱이 없습니다.", true);

@@ -86,16 +86,38 @@
           </div>
         </div>
 
+        <section id="v2-persona-home" class="v2-meta-panel" aria-label="모드별 맞춤 홈"></section>
+
         <section id="v2-arena-section" class="v2-arena-card" aria-label="활성 학습 카드">
           <div class="v2-card-top">
             <span id="v2-card-index-badge" class="v2-mono-meta">1 / 6</span>
             <span id="v2-cram-indicator" class="v2-cram-badge" hidden>벼락치기 · FSRS 스케줄 무변경</span>
-            <span id="v2-engine-readout" class="v2-mono-meta">엔진 준비 중</span>
+            <div class="v2-brand-group">
+              <button type="button" id="v2-btn-speak" class="v2-btn-quiet">발음 듣기</button>
+              <button type="button" id="v2-btn-toggle-pad" class="v2-btn-quiet">필기장</button>
+              <span id="v2-engine-readout" class="v2-mono-meta">엔진 준비 중</span>
+            </div>
           </div>
+
+          <div id="v2-flag-row" class="v2-flag-row" aria-label="카드 7색 플래그" hidden></div>
 
           <div class="v2-card-body">
             <h1 id="v2-card-front" class="v2-card-front"></h1>
             <p id="v2-card-hint" class="v2-card-hint"></p>
+
+            <div id="v2-handwriting-wrap" class="v2-pad-wrap" hidden>
+              <div class="v2-panel-head">
+                <span class="v2-mono-meta">한자 · 영단어 손글씨 연습장</span>
+                <button type="button" id="v2-btn-clear-pad" class="v2-btn-quiet">지우기</button>
+              </div>
+              <canvas id="v2-handwriting-canvas" class="v2-pad-canvas" width="520" height="180" aria-label="손글씨 연습 캔버스"></canvas>
+            </div>
+
+            <div id="v2-pro-typing-row" class="v2-form-row" hidden>
+              <input id="v2-pro-typing-input" class="v2-text-input" type="text" placeholder="정답을 직접 입력해 인출 확인 (Enter)" />
+              <button type="button" id="v2-btn-check-typing" class="v2-btn-quiet">인출 채점</button>
+            </div>
+            <p id="v2-pro-typing-feedback" class="v2-typing-feedback" role="status"></p>
 
             <div id="v2-kids-choices" class="v2-choices-grid" hidden></div>
 
@@ -106,6 +128,7 @@
           </div>
 
           <div class="v2-card-footer">
+            <p id="v2-swipe-hint" class="v2-mono-meta v2-swipe-hint" hidden>← 스와이프: 다시 보기 · 스와이프: 알고 있음 →</p>
             <button type="button" id="v2-btn-reveal" class="v2-btn-primary">
               정답 확인 <kbd class="v2-keycap">Space</kbd>
             </button>
@@ -120,12 +143,23 @@
           </div>
           <div id="v2-deck-grid" class="v2-deck-grid"></div>
 
-          <div class="v2-section-label v2-label-spaced">현재 덱에 카드 바로 추가</div>
+          <div class="v2-section-label v2-label-spaced">현재 덱에 카드 바로 추가 (빈칸은 &#123;&#123;c1::정답&#125;&#125; 지원)</div>
           <div class="v2-form-row">
-            <input id="v2-quick-front" class="v2-text-input" type="text" placeholder="앞면 (단어·질문)" />
+            <input id="v2-quick-front" class="v2-text-input" type="text" placeholder="앞면 (단어·질문·{{c1::빈칸}})" />
             <input id="v2-quick-back" class="v2-text-input" type="text" placeholder="뒷면 (뜻·정답)" />
             <input id="v2-quick-hint" class="v2-text-input" type="text" placeholder="힌트 또는 예문 (선택)" />
             <button type="button" id="v2-btn-add-quick-card" class="v2-btn-primary">카드 추가</button>
+          </div>
+
+          <div class="v2-section-label v2-label-spaced">가족 숙제 배정 &amp; 오프라인 덱 공유 (bdshare1:)</div>
+          <div class="v2-print-actions">
+            <button type="button" id="v2-btn-assign-homework" class="v2-btn-quiet">어린이 홈 [부모님 숙제]로 배정</button>
+            <button type="button" id="v2-btn-copy-share" class="v2-btn-quiet">가족 공유 코드 생성·복사</button>
+          </div>
+          <div class="v2-form-row">
+            <input id="v2-share-token-output" class="v2-text-input" type="text" readonly placeholder="생성된 bdshare1: 공유 코드" aria-label="생성된 가족 공유 코드" />
+            <input id="v2-share-token-input" class="v2-text-input" type="text" placeholder="받은 bdshare1: 코드 붙여넣기" aria-label="공유 코드 입력" />
+            <button type="button" id="v2-btn-import-share" class="v2-btn-primary">공유 덱 불러오기</button>
           </div>
         </section>
 
@@ -168,6 +202,7 @@
             <button type="button" id="v2-btn-occ-automask" class="v2-btn-quiet">1-Tap 초안 생성</button>
             <button type="button" id="v2-btn-occ-confirm-drafts" class="v2-btn-quiet">초안 확정</button>
             <button type="button" id="v2-btn-occ-grade-mask" class="v2-btn-quiet">FSRS-6 평가</button>
+            <button type="button" id="v2-btn-save-occ-deck" class="v2-btn-primary">가림막 덱으로 저장</button>
             <label class="v2-mono-meta" for="v2-occ-zoom">확대 <span id="v2-occ-zoom-label">1.0x</span></label>
             <input id="v2-occ-zoom" type="range" min="0.5" max="4" step="0.5" value="1" />
             <span id="v2-occ-stats" class="v2-mono-meta">확정 마스크 0 · 초안 0</span>
@@ -211,11 +246,16 @@
   <script src="./domain/mini_session_fsm.js"></script>
   <script src="./domain/print_table_parser.js"></script>
   <script src="./domain/image_occlusion.js"></script>
+  <script src="./domain/study_interactions.js"></script>
+  <script src="./domain/share_codec.js"></script>
   <script src="./viewmodels/shell_viewmodel.js"></script>
   <script src="./viewmodels/print_studio_viewmodel.js"></script>
   <script src="./viewmodels/library_viewmodel.js"></script>
+  <script src="./viewmodels/persona_home_viewmodel.js"></script>
   <script src="./app.js"></script>
   <script src="./print_studio_view.js"></script>
   <script src="./library_view.js"></script>
+  <script src="./persona_home_view.js"></script>
+  <script src="./study_enhancements_view.js"></script>
 </body>
 </html>
