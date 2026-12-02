@@ -8,22 +8,8 @@
   const Wasm = window.BrainDeckRustWasmCore;
   if (!VM) return;
 
-  function _readStorage(key) {
-    try {
-      return window.localStorage.getItem(key);
-    } catch (_e) {
-      return null;
-    }
-  }
-
-  function _writeStorage(key, val) {
-    try {
-      window.localStorage.setItem(key, String(val));
-      return true;
-    } catch (_e) {
-      return false;
-    }
-  }
+  function _readStorage(key) { try { return window.localStorage.getItem(key); } catch (_e) { return null; } }
+  function _writeStorage(key, val) { try { window.localStorage.setItem(key, String(val)); return true; } catch (_e) { return false; } }
 
   function _detectPlatform() {
     if (
@@ -85,6 +71,7 @@
     kidsChoices: document.getElementById("v2-kids-choices"),
     answerBox: document.getElementById("v2-card-answer-box"),
     cardBack: document.getElementById("v2-card-back"),
+    cardMeta: document.getElementById("v2-card-meta"), cardNote: document.getElementById("v2-card-note"),
     fsrsMetrics: document.getElementById("v2-fsrs-metrics"),
     btnReveal: document.getElementById("v2-btn-reveal"),
     ratingRow: document.getElementById("v2-rating-row"),
@@ -226,10 +213,18 @@
 
     const card = snap.currentCard;
     if (card) {
-      el.cardBadge.textContent = `${snap.cardIndex + 1} / ${snap.totalCards} · ${snap.activeDeckTitle}`;
-      el.cardFront.textContent = card.front;
-      el.cardHint.textContent = card.hint;
-      el.cardBack.textContent = card.back;
+      const PVM = window.BrainDeckV2CardPresenterVM;
+      let dailyGoal = 20;
+      try { const rp = window.localStorage.getItem("bd_v2_study_prefs"); if (rp) dailyGoal = Number(JSON.parse(rp).dailyGoal) || 20; } catch (_e) {}
+      const badge = PVM ? PVM.formatDailyBadge(snap.cardIndex, snap.totalCards, dailyGoal, snap.activeDeckTitle) : { text: `${snap.cardIndex + 1} / ${snap.totalCards} · ${snap.activeDeckTitle}`, tooltip: "" };
+      el.cardBadge.textContent = badge.text;
+      if (badge.tooltip) el.cardBadge.title = badge.tooltip;
+      const fmt = PVM ? PVM.presentCard(card) : { front: card.front, hint: card.hint, primary: card.back, meta: "", note: "" };
+      el.cardFront.textContent = fmt.front || card.front;
+      el.cardHint.textContent = fmt.hint;
+      el.cardBack.textContent = fmt.primary;
+      if (el.cardMeta) { el.cardMeta.textContent = fmt.meta; el.cardMeta.hidden = !fmt.meta; }
+      if (el.cardNote) { el.cardNote.textContent = fmt.note; el.cardNote.hidden = !fmt.note; }
       el.answerBox.hidden = !snap.answerRevealed;
       el.btnReveal.hidden = snap.answerRevealed;
       el.ratingRow.hidden = !snap.answerRevealed;
@@ -287,9 +282,10 @@
         btn.appendChild(kbd);
       }
       btn.addEventListener("click", () => {
-        const res = store.gradeCurrentCard(rb.rating, Date.now());
+        const effRating = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(rb.rating, Boolean(window.__braindeck && window.__braindeck.hintUsed)) : rb.rating;
+        const res = store.gradeCurrentCard(effRating, Date.now());
         if (!res.ok) _showStatus(`평가 오류: ${res.error_code}`, true);
-        else _showStatus("", false);
+        else _showStatus(effRating !== rb.rating ? "힌트를 확인해 [좋음] 간격으로 정직하게 기록했습니다." : "", false);
         _persistState();
         render();
       });
@@ -397,7 +393,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.1.2",
+    version: "2.2.0",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

@@ -63,11 +63,17 @@
     return corpusLoadPromise;
   }
 
+  function _isTruncatedBrainPack(deck) {
+    if (!deck || !String(deck.id || "").startsWith("pack_") || deck.source !== "brainpack") return false;
+    return Number(deck.packExpandedVersion || 0) < (LibVM.PACK_EXPANDED_VERSION || 2);
+  }
+
   function _installPack(packId, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
     const existingId = `pack_${packId}`;
     const snapNow = store.getSnapshot(Date.now());
-    if (snapNow.decks.some((d) => d.id === existingId)) {
+    const existingDeck = snapNow.decks.find((d) => d.id === existingId);
+    if (existingDeck && !_isTruncatedBrainPack(existingDeck)) {
       store.selectDeck(existingId);
       const targetRoute = snapNow.mode === "kids" ? "/kids/review" : snapNow.mode === "student" ? "/student/review" : "/pro/review";
       if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), existingId, performance.now());
@@ -78,22 +84,24 @@
       return Promise.resolve(true);
     }
     corpusLoadFailed = false;
-    bd.showStatus("선택한 과목 팩을 불러오는 중입니다...", false);
+    bd.showStatus(existingDeck ? "선택한 과목 팩의 전체 카드를 확장하는 중입니다..." : "선택한 과목 팩을 불러오는 중입니다...", false);
     return ensureCorpusLoaded()
       .then((bundle) => {
-        const res = LibVM.buildDeckFromCorpusPack(bundle, packId, { limit: o.limit || 120 });
+        const res = LibVM.buildDeckFromCorpusPack(bundle, packId, o.limit ? { limit: o.limit } : {});
         if (!res.ok) {
           bd.showStatus(`팩 로드 실패: ${res.error_code}`, true);
           return false;
         }
-        store.upsertDeck(res.deck, true);
+        const liveExisting = store.getSnapshot(Date.now()).decks.find((d) => d.id === existingId);
+        const finalDeck = liveExisting ? LibVM.mergeExpandedDeck(liveExisting, res.deck) : res.deck;
+        store.upsertDeck(finalDeck, true);
         const snap = store.getSnapshot(Date.now());
-        if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), res.deck.id, performance.now());
+        if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), finalDeck.id, performance.now());
         const targetRoute = snap.mode === "kids" ? "/kids/review" : snap.mode === "student" ? "/student/review" : "/pro/review";
         store.navigate(targetRoute, Date.now(), "nav");
         bd.toggleStoreDrawer(false);
         bd.persistState();
-        bd.showStatus(`"${res.deck.title}" ${res.deck.cards.length}장 준비 완료 — 바로 학습을 시작하세요!`, false);
+        bd.showStatus(`"${finalDeck.title}" 전체 ${finalDeck.cards.length}장 준비 완료 — 바로 학습을 시작하세요!`, false);
         bd.render();
         return true;
       })
@@ -401,9 +409,34 @@
     renderStatsPanel(snap);
   });
 
-  // Initial sync render
+  // Initial sync render + silent auto-expansion for legacy <=120-card truncated BrainPacks
   const initialSnap = store.getSnapshot(Date.now());
   renderDeckSelector(initialSnap);
   renderDecksPanel(initialSnap);
   renderStatsPanel(initialSnap);
+
+  const truncatedPackIds = initialSnap.decks.filter(_isTruncatedBrainPack).map((d) => d.id);
+  if (truncatedPackIds.length > 0) {
+    ensureCorpusLoaded()
+      .then((bundle) => {
+        let upgraded = 0;
+        const liveDecks = store.getSnapshot(Date.now()).decks;
+        truncatedPackIds.forEach((deckId) => {
+          const liveExisting = liveDecks.find((d) => d.id === deckId);
+          if (!liveExisting || !_isTruncatedBrainPack(liveExisting)) return;
+          const packId = String(deckId).slice(5);
+          const res = LibVM.buildDeckFromCorpusPack(bundle, packId);
+          if (res.ok && res.deck.cards.length > liveExisting.cards.length) {
+            store.upsertDeck(LibVM.mergeExpandedDeck(liveExisting, res.deck), false);
+            upgraded += 1;
+          }
+        });
+        if (upgraded > 0) {
+          bd.persistState();
+          bd.showStatus(`설치된 브레인팩 ${upgraded}종을 전체 카드 분량으로 자동 확장했습니다.`, false);
+          bd.render();
+        }
+      })
+      .catch(() => {});
+  }
 })();

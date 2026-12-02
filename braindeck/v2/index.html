@@ -87,6 +87,7 @@
             <span id="v2-card-index-badge" class="v2-card-badge">1 / 6</span>
             <span id="v2-cram-indicator" class="v2-cram-badge" hidden>벼락치기 · FSRS 스케줄 무변경</span>
             <div class="v2-brand-group">
+              <button type="button" id="v2-btn-hint-toggle" class="v2-btn-quiet" hidden>힌트 보기</button>
               <button type="button" id="v2-btn-speak" class="v2-btn-quiet">발음 듣기</button>
               <button type="button" id="v2-btn-toggle-pad" class="v2-btn-quiet">필기장</button>
               <span id="v2-engine-readout" class="v2-mono-meta">엔진 준비 중</span>
@@ -118,6 +119,8 @@
             <div id="v2-card-answer-box" class="v2-answer-box" hidden>
               <span class="v2-answer-tag">정답</span>
               <div id="v2-card-back" class="v2-card-back"></div>
+              <div id="v2-card-meta" class="v2-card-meta" hidden></div>
+              <div id="v2-card-note" class="v2-card-note" hidden></div>
               <div id="v2-fsrs-metrics" class="v2-fsrs-metrics" hidden></div>
             </div>
           </div>
@@ -288,7 +291,7 @@
       <button type="button" id="v2-btn-parent-gate" class="v2-subtle-link">보호자 확인</button>
       <a id="v2-link-privacy" class="v2-subtle-link" href="../privacy.html">개인정보처리방침</a>
       <a id="v2-link-rollback-v1" class="v2-subtle-link" href="../index.html">v1.1 화면으로 복귀</a>
-      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.1.2 · b210</span>
+      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.2.0 · b211</span>
     </footer>
   </div>
 
@@ -316,6 +319,7 @@
   <script src="./domain/share_codec.js"></script>
   <script src="./viewmodels/shell_viewmodel.js"></script>
   <script src="./viewmodels/print_studio_viewmodel.js"></script>
+  <script src="./viewmodels/card_presenter_viewmodel.js"></script>
   <script src="./viewmodels/library_viewmodel.js"></script>
   <script src="./viewmodels/persona_home_viewmodel.js"></script>
   <script src="./viewmodels/fsrs_preview_viewmodel.js"></script>

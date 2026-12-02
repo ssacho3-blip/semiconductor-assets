@@ -4,11 +4,11 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("./card_presenter_viewmodel.js"));
   } else {
-    root.BrainDeckV2LibraryVM = factory();
+    root.BrainDeckV2LibraryVM = factory(root.BrainDeckV2CardPresenterVM);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (PresenterVM) {
   "use strict";
 
   const PACK_CATALOG = Object.freeze([
@@ -41,8 +41,23 @@
 
   const PACK_CATEGORIES = Object.freeze(["전체", "영어", "한자", "국어", "한국사·과학", "법·IT", "외국어"]);
 
-  function _cleanText(v) {
-    return typeof v === "string" ? v.trim() : "";
+  const PACK_EXPANDED_VERSION = 2;
+
+  function _cleanText(v) { return typeof v === "string" ? v.trim() : ""; }
+  function _normalizeFront(v) {
+    const cleaned = _cleanText(v);
+    const nfc = typeof cleaned.normalize === "function" ? cleaned.normalize("NFC") : cleaned;
+    return nfc.replace(/\s+/g, " ").toLowerCase();
+  }
+  function _clipText(text, maxLen) {
+    const s = _cleanText(text).replace(/\s+/g, " ");
+    if (!s || s.length <= maxLen) return s;
+    const cut = s.slice(0, maxLen).replace(/[\s,·—-]+[^\s,·—-]*$/, "").trim();
+    return `${cut || s.slice(0, maxLen).trim()}…`;
+  }
+  function formatCardBack(card, category) {
+    if (PresenterVM && typeof PresenterVM.presentCard === "function") return PresenterVM.presentCard(card, category);
+    return { front: _cleanText(card && card.front), hint: _cleanText(card && card.hint), primary: _cleanText(card && card.back), meta: "", note: "" };
   }
 
   function _deterministicChoices(cards, idx) {
@@ -59,12 +74,37 @@
     return pool.slice(shift).concat(pool.slice(0, shift));
   }
 
+  function _resolvePackRawLines(corpusBundle, packId, meta) {
+    if (!meta || !corpusBundle || !corpusBundle[meta.source]) return [];
+    const primary = corpusBundle[meta.source][meta.id];
+    if (!Array.isArray(primary) || primary.length === 0) return [];
+    const seen = new Set();
+    const merged = [];
+    const pushValid = (rawLine) => {
+      const line = String(rawLine || "");
+      const cols = line.split("\t");
+      const front = _cleanText(cols[0]);
+      const back = _cleanText(cols[1]);
+      if (!front || !back) return;
+      const key = _normalizeFront(front);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      merged.push(line);
+    };
+    for (let i = 0; i < primary.length; i += 1) pushValid(primary[i]);
+    if (packId === "eng_mid1200" && corpusBundle.tsv_bank && Array.isArray(corpusBundle.tsv_bank.english)) {
+      const extraEng = corpusBundle.tsv_bank.english;
+      for (let i = 0; i < extraEng.length; i += 1) {
+        const line = String(extraEng[i] || "");
+        if (line.includes("중학")) pushValid(line);
+      }
+    }
+    return merged;
+  }
+
   function listCatalogWithCounts(corpusBundle) {
     return PACK_CATALOG.map((item) => {
-      let availableCount = 0;
-      if (corpusBundle && corpusBundle[item.source] && Array.isArray(corpusBundle[item.source][item.id])) {
-        availableCount = corpusBundle[item.source][item.id].length;
-      }
+      const availableCount = _resolvePackRawLines(corpusBundle, item.id, item).length;
       return { ...item, availableCount };
     });
   }
@@ -88,44 +128,59 @@
     if (!meta || !corpusBundle || !corpusBundle[meta.source]) {
       return { ok: false, error_code: "E_PACK_NOT_FOUND" };
     }
-    const rawLines = corpusBundle[meta.source][meta.id];
+    const rawLines = _resolvePackRawLines(corpusBundle, packId, meta);
     if (!Array.isArray(rawLines) || rawLines.length === 0) {
       return { ok: false, error_code: "E_PACK_EMPTY" };
     }
     const opts = options && typeof options === "object" ? options : {};
-    const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? Math.min(opts.limit, rawLines.length) : Math.min(120, rawLines.length);
+    const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? Math.min(opts.limit, rawLines.length) : rawLines.length;
     const parsed = [];
     for (let i = 0; i < limit; i += 1) {
       const cols = String(rawLines[i] || "").split("\t");
       const front = _cleanText(cols[0]);
-      const back = _cleanText(cols[1]);
-      if (!front || !back) continue;
+      const rawBack = _cleanText(cols[1]);
+      if (!front || !rawBack) continue;
       const example = _cleanText(cols[2]);
       const explain = _cleanText(cols[3]);
-      const hint = example || explain || meta.category;
+      let primary = rawBack;
+      const isEchoBack = _normalizeFront(primary) === _normalizeFront(front);
+      if (isEchoBack && explain) primary = _clipText(explain.replace(/^\[[^\]]+\]\s*/, ""), 64);
+      else if (primary.includes(" — ") && primary.length > 36) primary = primary.split(" — ")[0].trim();
+      const bracketTag = (example.match(/^\[([^\]]+)\]/) || [])[1] || "";
+      const isSpoiler = /^(?:활용\s*예:|성어\s*뜻풀이:|일본어\s*표현:)/.test(example) || isEchoBack;
+      const rawHint = isSpoiler ? "" : example;
+      const structured = PresenterVM ? PresenterVM.parseStructuredExplain(explain, front, primary, rawHint) : { meta: "", note: "" };
+      const hint = rawHint ? _clipText(rawHint.replace(/^\[[^\]]+\]\s*/, ""), 74) : (bracketTag || structured.meta || "");
+      const note = structured.note || (/^활용\s*예:/.test(example) ? _clipText(example.replace(/^활용\s*예:\s*/, "활용: "), 84) : "");
+      const refined = PresenterVM ? PresenterVM.dedupeFields({ front, hint, primary, meta: structured.meta, note, category: meta.category }) : { front, hint, primary, meta: structured.meta, note };
       parsed.push({
         cardGuid: `pack_${packId}_${i + 1}`,
-        front,
-        back: explain && explain !== back ? `${back} — ${explain}` : back,
-        shortBack: back,
-        hint,
+        front: refined.front,
+        back: refined.primary,
+        meta: refined.meta,
+        note: refined.note,
+        shortBack: _clipText(refined.primary.split(" — ")[0], 42),
+        hint: refined.hint,
         memory: { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 },
       });
     }
     if (parsed.length === 0) return { ok: false, error_code: "E_PACK_EMPTY" };
+    const choicePool = parsed.map((x) => ({ back: x.shortBack }));
     const cards = parsed.map((c, idx) => {
-      const choicePool = parsed.map((x) => ({ back: x.shortBack }));
       const choices = _deterministicChoices(choicePool, idx);
       return {
         cardGuid: c.cardGuid,
         front: c.front,
         back: c.back,
+        meta: c.meta,
+        note: c.note,
         hint: c.hint,
         choices,
         correctChoice: c.shortBack,
         memory: c.memory,
       };
     });
+    const isFull = !Number.isInteger(opts.limit) || opts.limit <= 0 || opts.limit >= rawLines.length;
     return {
       ok: true,
       deck: {
@@ -133,9 +188,57 @@
         title: meta.title,
         category: meta.category,
         source: "brainpack",
+        packExpandedVersion: isFull ? PACK_EXPANDED_VERSION : 0,
         totalAvailable: rawLines.length,
         cards,
       },
+    };
+  }
+
+  function mergeExpandedDeck(existingDeck, expandedDeck) {
+    if (!existingDeck || !Array.isArray(existingDeck.cards)) return expandedDeck;
+    if (!expandedDeck || !Array.isArray(expandedDeck.cards) || expandedDeck.cards.length === 0) return existingDeck;
+    const byGuid = new Map();
+    const byFront = new Map();
+    const customByFront = new Map();
+    const customCards = [];
+    existingDeck.cards.forEach((c) => {
+      if (!c) return;
+      const isCustom = !String(c.cardGuid || "").startsWith("pack_");
+      const fk = _normalizeFront(c.front);
+      if (isCustom) {
+        if (fk && !customByFront.has(fk)) customByFront.set(fk, c);
+        else customCards.push(c);
+        return;
+      }
+      if (c.cardGuid) byGuid.set(c.cardGuid, c);
+      if (fk && !byFront.has(fk)) byFront.set(fk, c);
+    });
+    const usedFronts = new Set();
+    const mergedCards = expandedDeck.cards.map((c) => {
+      const fk = _normalizeFront(c.front);
+      const customMatch = fk ? customByFront.get(fk) : null;
+      if (customMatch) {
+        usedFronts.add(fk);
+        return { ...c, ...customMatch, memory: customMatch.memory ? { ...customMatch.memory } : c.memory };
+      }
+      const prev = byGuid.get(c.cardGuid) || (fk ? byFront.get(fk) : null);
+      if (!prev) return c;
+      if (fk) usedFronts.add(fk);
+      return {
+        ...c,
+        ...prev,
+        choices: Array.isArray(prev.choices) && prev.choices.length > 0 ? prev.choices : c.choices,
+        memory: prev.memory ? { ...prev.memory } : c.memory,
+      };
+    });
+    customByFront.forEach((c, fk) => { if (!usedFronts.has(fk)) mergedCards.push(c); });
+    customCards.forEach((c) => mergedCards.push(c));
+    return {
+      ...expandedDeck,
+      title: existingDeck.title || expandedDeck.title,
+      packExpandedVersion: PACK_EXPANDED_VERSION,
+      cards: mergedCards,
     };
   }
 
@@ -284,9 +387,12 @@
   return Object.freeze({
     PACK_CATALOG,
     PACK_CATEGORIES,
+    PACK_EXPANDED_VERSION,
     listCatalogWithCounts,
     filterCatalog,
     buildDeckFromCorpusPack,
+    formatCardBack,
+    mergeExpandedDeck,
     buildDeckFromTableRows,
     importLegacyV1Snapshot,
     computeStudyStats,

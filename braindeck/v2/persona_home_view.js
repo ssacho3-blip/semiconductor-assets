@@ -309,7 +309,7 @@
     const prefs = _readPrefs();
     _renderChipGroup(el.quickSubjects, QUICK_SUBJECTS.map((s) => ({ value: s.id, label: s.label })), "", (packId) => {
       easySetupOpen = false;
-      if (typeof bd.installPackById === "function") bd.installPackById(packId, { limit: prefs.dailyGoal * 4 });
+      if (typeof bd.installPackById === "function") bd.installPackById(packId);
     });
     _renderChipGroup(el.goalChips, [10, 20, 30, 50].map((n) => ({ value: n, label: `${n}장` })), prefs.dailyGoal, (v) => _savePrefs({ dailyGoal: v }));
     _renderChipGroup(el.styleChips, [

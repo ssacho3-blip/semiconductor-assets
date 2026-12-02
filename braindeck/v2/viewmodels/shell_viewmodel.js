@@ -201,7 +201,7 @@
         id: String(deck.id),
         title: String(deck.title || deck.id),
         category: String(deck.category || "일반"),
-        source: String(deck.source || "user"),
+        source: String(deck.source || "user"), packExpandedVersion: Number(deck.packExpandedVersion) || 0,
         cards: _cloneCards(deck.cards),
       };
       const existingIdx = decks.findIndex((d) => d.id === cleanDeck.id);
@@ -260,7 +260,7 @@
           id: String(d.id),
           title: String(d.title || d.id),
           category: String(d.category || "일반"),
-          source: String(d.source || "user"),
+          source: String(d.source || "user"), packExpandedVersion: Number(d.packExpandedVersion) || 0,
           cards: _cloneCards(d.cards),
         }));
         activeDeckId = decks.some((d) => d.id === parsed.activeDeckId) ? parsed.activeDeckId : decks[0].id;

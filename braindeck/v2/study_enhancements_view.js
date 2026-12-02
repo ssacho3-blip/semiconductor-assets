@@ -13,6 +13,8 @@
   const el = {
     arena: document.getElementById("v2-arena-section"),
     cardFront: document.getElementById("v2-card-front"),
+    cardHint: document.getElementById("v2-card-hint"),
+    btnHintToggle: document.getElementById("v2-btn-hint-toggle"),
     btnSpeak: document.getElementById("v2-btn-speak"),
     btnTogglePad: document.getElementById("v2-btn-toggle-pad"),
     padWrap: document.getElementById("v2-handwriting-wrap"),
@@ -29,6 +31,7 @@
 
   let lastCardGuid = null;
   let padOpen = false;
+  let hintOpen = false;
   let drawing = false;
   let swipeStartX = null;
   let swipeStartY = null;
@@ -155,12 +158,21 @@
     const guid = card ? card.cardGuid : null;
     if (guid !== lastCardGuid) {
       lastCardGuid = guid;
+      hintOpen = false;
+      bd.hintUsed = false;
       _clearCanvas();
       if (el.typingInput) el.typingInput.value = "";
       if (el.typingFeedback) el.typingFeedback.textContent = "";
       if (prefs.autoTts && card && el.arena && !el.arena.hidden) {
         _speakCurrent(card, snap.mode);
       }
+    }
+    const hasHint = Boolean(el.cardHint && el.cardHint.textContent && el.cardHint.textContent.trim());
+    if (el.cardHint) el.cardHint.hidden = !(hasHint && (hintOpen || snap.answerRevealed));
+    if (el.btnHintToggle) {
+      el.btnHintToggle.hidden = !(hasHint && !snap.answerRevealed);
+      el.btnHintToggle.textContent = hintOpen ? "힌트 숨기기" : "힌트 보기";
+      el.btnHintToggle.setAttribute("aria-pressed", hintOpen ? "true" : "false");
     }
     if (card) _renderClozeFront(card, snap.answerRevealed);
     if (el.padWrap) el.padWrap.hidden = !padOpen;
@@ -301,6 +313,20 @@
       bd.render();
     });
   }
+
+  if (el.btnHintToggle) {
+    el.btnHintToggle.addEventListener("click", () => {
+      hintOpen = !hintOpen;
+      if (hintOpen) bd.hintUsed = true;
+      _renderEnhancements(store.getSnapshot(Date.now()));
+    });
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.code !== "KeyH" && ev.key !== "h" && ev.key !== "H") return;
+    const tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (el.btnHintToggle && !el.btnHintToggle.hidden) { ev.preventDefault(); el.btnHintToggle.click(); }
+  });
 
   _setupCanvas();
   bd.onRender((snap) => _renderEnhancements(snap));
