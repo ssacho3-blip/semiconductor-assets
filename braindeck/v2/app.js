@@ -100,7 +100,28 @@
     btnBack: document.getElementById("v2-btn-back"),
     btnPause: document.getElementById("v2-btn-session-pause"),
     btnResume: document.getElementById("v2-btn-session-resume"),
+    btnThemeToggle: document.getElementById("v2-btn-theme-toggle"),
   };
+
+  function _applyTheme(theme) {
+    const dark = theme === "dark";
+    const val = dark ? "dark" : "light";
+    document.documentElement.dataset.theme = val;
+    document.body.dataset.theme = val;
+    if (el.btnThemeToggle) {
+      el.btnThemeToggle.setAttribute("aria-pressed", dark ? "true" : "false");
+    }
+  }
+  const savedTheme = _readStorage("bd_v2_theme");
+  const prefersDark = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  _applyTheme(savedTheme === "dark" || (savedTheme !== "light" && prefersDark) ? "dark" : "light");
+  if (el.btnThemeToggle) {
+    el.btnThemeToggle.addEventListener("click", () => {
+      const next = document.body.dataset.theme === "dark" ? "light" : "dark";
+      _writeStorage("bd_v2_theme", next);
+      _applyTheme(next);
+    });
+  }
 
   function _persistState() {
     const snap = store.getSnapshot(Date.now());
@@ -376,7 +397,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.0.0",
+    version: "2.1.2",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

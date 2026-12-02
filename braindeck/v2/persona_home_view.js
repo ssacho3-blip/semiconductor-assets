@@ -393,7 +393,10 @@
         return;
       }
       if (el.shareOutput) el.shareOutput.value = res.token;
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      const bridge = window.BrainDeckV2NativeBridge;
+      if (bridge && typeof bridge.copyText === "function") {
+        bridge.copyText(res.token);
+      } else if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
         navigator.clipboard.writeText(res.token).catch(() => {});
       }
       bd.showStatus(`가족 공유 코드(${res.cardCount}장)를 생성·복사했습니다.`, false);

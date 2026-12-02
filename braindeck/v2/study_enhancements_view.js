@@ -132,11 +132,18 @@
   }
 
   function _speakCurrent(card, mode) {
-    if (!card || typeof window.speechSynthesis === "undefined" || typeof window.SpeechSynthesisUtterance === "undefined") return false;
+    if (!card) return false;
     const cleanText = card.front.replace(/\{\{c\d+::((?:(?!::|\}\}).)+)(?:::[^}]+?)?\}\}/g, "$1");
+    const lang = SI.detectSpeechLang(cleanText);
+    const rate = mode === "kids" ? 0.9 : 1.0;
+    const bridge = window.BrainDeckV2NativeBridge;
+    if (bridge && typeof bridge.speak === "function") {
+      return bridge.speak(cleanText, lang, rate);
+    }
+    if (typeof window.speechSynthesis === "undefined" || typeof window.SpeechSynthesisUtterance === "undefined") return false;
     const utt = new window.SpeechSynthesisUtterance(cleanText);
-    utt.lang = SI.detectSpeechLang(cleanText);
-    utt.rate = mode === "kids" ? 0.9 : 1.0;
+    utt.lang = lang;
+    utt.rate = rate;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utt);
     return true;
@@ -165,6 +172,30 @@
       el.swipeHint.hidden = !snap.answerRevealed;
     }
     _renderFlags(snap);
+    _renderRatingIntervalPreviews(snap);
+  }
+
+  function _renderRatingIntervalPreviews(snap) {
+    const row = document.getElementById("v2-rating-row");
+    if (!row) return;
+    row.querySelectorAll(".v2-rate-interval").forEach((n) => n.remove());
+    const PreviewVM = window.BrainDeckV2FsrsPreviewVM;
+    if (!PreviewVM || !snap || !snap.answerRevealed || !snap.currentCard || !snap.modeMeta) return;
+    const previews = PreviewVM.computeRatingPreviews(
+      snap.currentCard.memory,
+      window.BrainDeckRustWasmCore,
+      snap.modeMeta.ratingButtons,
+      snap.allowFsrsWrite
+    );
+    row.querySelectorAll("button.v2-rate-btn").forEach((btn) => {
+      const lbl = previews[btn.dataset.rating];
+      if (lbl) {
+        const tag = document.createElement("span");
+        tag.className = "v2-rate-interval";
+        tag.textContent = lbl;
+        btn.appendChild(tag);
+      }
+    });
   }
 
   if (el.btnSpeak) {

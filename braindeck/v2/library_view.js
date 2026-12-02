@@ -15,6 +15,7 @@
     btnImportV1: document.getElementById("v2-btn-import-v1"),
     deckGrid: document.getElementById("v2-deck-grid"),
     btnExportBackup: document.getElementById("v2-btn-export-backup"),
+    btnImportBackup: document.getElementById("v2-btn-import-backup"),
     quickFront: document.getElementById("v2-quick-front"),
     quickBack: document.getElementById("v2-quick-back"),
     quickHint: document.getElementById("v2-quick-hint"),
@@ -320,19 +321,49 @@
 
   if (el.btnExportBackup) {
     el.btnExportBackup.addEventListener("click", () => {
-      const blob = new Blob([store.serializeLibraryState()], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      try {
-        a.href = url;
-        a.download = "braindeck-v2-backup.json";
-        document.body.appendChild(a);
-        a.click();
-      } finally {
-        if (a.parentNode) a.parentNode.removeChild(a);
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const bridge = window.BrainDeckV2NativeBridge;
+      if (!bridge || typeof bridge.exportJsonBackup !== "function") {
+        bd.showStatus("백업 모듈이 로드되지 않았습니다.", true);
+        return;
       }
-      bd.showStatus("V2 학습 데이터 백업(braindeck-v2-backup.json)을 저장했습니다.", false);
+      bridge.exportJsonBackup(store.serializeLibraryState(), "braindeck-v2-backup.json").then((res) => {
+        if (res && res.ok) {
+          bd.showStatus("V2 학습 데이터 백업(braindeck-v2-backup.json)을 저장했습니다.", false);
+        } else if (res && res.canceled) {
+          bd.showStatus("백업 파일 저장을 취소했습니다.", false);
+        } else {
+          bd.showStatus(`백업 저장 실패 (${(res && res.error) || "E_EXPORT_FAILED"})`, true);
+        }
+      });
+    });
+  }
+
+  if (el.btnImportBackup) {
+    el.btnImportBackup.addEventListener("click", () => {
+      const bridge = window.BrainDeckV2NativeBridge;
+      if (!bridge || typeof bridge.importJsonBackup !== "function") {
+        bd.showStatus("백업 복원 모듈이 로드되지 않았습니다.", true);
+        return;
+      }
+      bridge.importJsonBackup().then((res) => {
+        if (!res || res.canceled) {
+          if (res && res.canceled) bd.showStatus("백업 복원을 취소했습니다.", false);
+          return;
+        }
+        if (!res.ok || typeof res.data !== "string") {
+          bd.showStatus(`백업 파일 읽기 실패 (${res.error || "E_IMPORT_FAILED"})`, true);
+          return;
+        }
+        const hyd = store.hydrateLibraryState(res.data);
+        if (!hyd || !hyd.ok) {
+          bd.showStatus(`손상되었거나 유효하지 않은 V2 백업 파일입니다 (${(hyd && hyd.error_code) || "E_CORRUPT_BACKUP"}).`, true);
+          return;
+        }
+        if (bd.persistState()) {
+          bd.showStatus(`V2 백업 복원 완료 (${hyd.deckCount}개 덱 불러옴).`, false);
+        }
+        bd.render();
+      });
     });
   }
 

@@ -1602,14 +1602,14 @@
       });
     }
 
-    // BD-C01: Cross-Platform JSON Backup Export & Lossless Merge Import
+    // BD-C01 / Stage S0: Cross-Platform Lossless v9.0 JSON Backup Export & Merge Import
     const btnExportBackup = el("btn-export-backup-json");
     if (btnExportBackup) {
       btnExportBackup.addEventListener("click", async () => {
-        const res = await apiPost("/api/backup/export-json", {});
+        const res = await apiPost("/api/backup/export-json", { schema_version: "braindeck.backup.v9.0" });
         if (res && res.ok) {
           const payload = res.backup || res;
-          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+          const blob = new Blob([JSON.stringify(payload)], { type: "application/json;charset=utf-8" });
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           const dateTag = new Date().toISOString().slice(0, 10);
@@ -1619,7 +1619,7 @@
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          showUxToast("📦 전체 학습 금고(.braindeck.json) 백업 파일을 내보냈습니다!", "emerald");
+          showUxToast("📦 전체 학습 금고(.braindeck.json v9.0) 백업 파일을 내보냈습니다!", "emerald");
         }
       });
     }
@@ -1631,8 +1631,8 @@
       backupFileInput.addEventListener("change", async (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
-        if (file.size > 10 * 1024 * 1024) {
-          showUxToast("⚠️ 백업 파일 크기가 허용 한도(10MB)를 초과했습니다.", "rose");
+        if (file.size > 150 * 1024 * 1024) {
+          showUxToast("⚠️ 백업 파일 크기가 허용 한도(150MB)를 초과했습니다.", "rose");
           e.target.value = "";
           return;
         }
@@ -1641,7 +1641,21 @@
           const parsed = JSON.parse(rawText, (k, v) =>
             k === "__proto__" || k === "constructor" || k === "prototype" ? undefined : v
           );
-          const res = await apiPost("/api/backup/import-json", { backup: parsed });
+          let res = await apiPost("/api/backup/import-json", { backup: parsed });
+          if (
+            res &&
+            !res.ok &&
+            (res.error_code === "LEGACY_OPT_IN_REQUIRED" || String(res.error || "").includes("explicit opt-in")) &&
+            typeof window !== "undefined" &&
+            typeof window.confirm === "function" &&
+            window.confirm("서명이 없는 구버전(v8.2/레거시) 백업입니다. 레거시 호환 모드로 복원할까요?")
+          ) {
+            res = await apiPost("/api/backup/import-json", {
+              backup: parsed,
+              allow_legacy_unsigned: true,
+              allowLegacy: true,
+            });
+          }
           if (res && res.ok) {
             await loadBrainPackStoreAndBind();
             await loadCatalogAndBind();
@@ -2210,13 +2224,13 @@
           ctx && typeof ctx.resolveRuntimeBackendMode === "function" && ctx.resolveRuntimeBackendMode() === "STANDALONE_STATIC";
         if (!isStandaloneStatic) return;
         ev.preventDefault();
-        const pkg = await apiPost("/api/backup/export-json", {}).catch(() => null);
+        const pkg = await apiPost("/api/backup/export-json", { schema_version: "braindeck.backup.v9.0" }).catch(() => null);
         if (!pkg || !pkg.ok) {
           showUxToast("⚠️ 오프라인 덱 패키지를 생성하지 못했습니다.", "rose");
           return;
         }
         if (typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-          const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json;charset=utf-8" });
+          const blob = new Blob([JSON.stringify(pkg)], { type: "application/json;charset=utf-8" });
           const dlUrl = URL.createObjectURL(blob);
           const tmpLink = document.createElement("a");
           tmpLink.href = dlUrl;

@@ -1,15 +1,18 @@
 /* BrainDeck V2.0 Official Release — Web-Only Offline Service Worker (Wave W4/W7).
  * Strictly registered ONLY on Web/iOS PWA (NEVER inside native Android Capacitor WebView).
  */
-const CACHE_NAME = "braindeck-v2-shell-v2.0.0-b203";
+const CACHE_NAME = "braindeck-v2-shell-v2.1.2-b210";
 const V2_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./manifest.json",
+  "./blob_store.js",
+  "./native_bridge.js",
   "./app.js",
   "./print_studio_view.js",
   "./library_view.js",
+  "./deck_crud_view.js",
   "./persona_home_view.js",
   "./study_enhancements_view.js",
   "./domain/route_guard.js",
@@ -23,9 +26,12 @@ const V2_SHELL_ASSETS = [
   "./viewmodels/print_studio_viewmodel.js",
   "./viewmodels/library_viewmodel.js",
   "./viewmodels/persona_home_viewmodel.js",
+  "./viewmodels/fsrs_preview_viewmodel.js",
+  "./viewmodels/deck_crud_viewmodel.js",
   "../modules/rust_wasm_core.js",
   "../wasm/braindeck_core.wasm",
-  "../icon.svg"
+  "../icon.svg",
+  "../privacy.html"
 ];
 
 self.addEventListener("install", (event) => {

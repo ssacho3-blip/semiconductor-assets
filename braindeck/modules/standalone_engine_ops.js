@@ -617,8 +617,12 @@
     }
 
     const MAX_CARD_TEXT_LEN_JS = 4000;
-    const MAX_IMPORT_DECKS_JS = 200;
-    const MAX_IMPORT_CARDS_JS = 10000;
+    const MAX_IMPORT_DECKS_JS = 5000;
+    const MAX_IMPORT_CARDS_JS = 100000;
+    const MAX_IMPORT_REVLOGS_JS = 500000;
+    const BACKUP_SCHEMA_V9_JS = "braindeck.backup.v9.0";
+    const LEGACY_BACKUP_SCHEMAS_JS = new Set(["5.6", "7.0", "8.2", "braindeck.backup.v8.2", "legacy"]);
+    const OPT_IN_LEGACY_SCHEMAS_JS = new Set(["8.2", "braindeck.backup.v8.2", "legacy"]);
 
     function addDirectCard(payload) {
       const p = payload || {};
@@ -1143,6 +1147,307 @@
       return "null";
     }
 
+    function _fmtFixedHalfUpJs(val, digits) {
+      const num = Number(val);
+      if (!Number.isFinite(num)) throw new Error("INVALID_NON_FINITE");
+      const d = digits === 6 ? 6 : 4;
+      if (num === 0) return "0." + "0".repeat(d);
+      const neg = num < 0;
+      const s = String(Math.abs(num)).toLowerCase();
+      let coeff = s;
+      let exp = 0;
+      const eIdx = s.indexOf("e");
+      if (eIdx >= 0) {
+        coeff = s.slice(0, eIdx);
+        exp = parseInt(s.slice(eIdx + 1), 10);
+      }
+      const parts = coeff.split(".");
+      const intPart = parts[0] || "0";
+      const fracPart = parts[1] || "";
+      let allDigits = intPart + fracPart;
+      let decPos = intPart.length + exp;
+      if (decPos <= 0) {
+        allDigits = "0".repeat(-decPos + 1) + allDigits;
+        decPos = 1;
+      } else if (decPos > allDigits.length) {
+        allDigits = allDigits + "0".repeat(decPos - allDigits.length);
+      }
+      const intDigits = allDigits.slice(0, decPos).replace(/^0+(?=\d)/, "") || "0";
+      const fracDigits = allDigits.slice(decPos);
+      const paddedFrac = fracDigits.length >= d + 1 ? fracDigits : fracDigits + "0".repeat(d + 1 - fracDigits.length);
+      const keepDigits = (intDigits + paddedFrac.slice(0, d)).split("").map((ch) => ch.charCodeAt(0) - 48);
+      const nextDigit = paddedFrac.charCodeAt(d) - 48;
+      if (nextDigit >= 5) {
+        let carry = 1;
+        for (let i = keepDigits.length - 1; i >= 0 && carry > 0; i -= 1) {
+          const sum = keepDigits[i] + carry;
+          keepDigits[i] = sum % 10;
+          carry = Math.floor(sum / 10);
+        }
+        if (carry > 0) keepDigits.unshift(carry);
+      }
+      const joined = keepDigits.join("");
+      const outInt = joined.slice(0, joined.length - d) || "0";
+      const outFrac = joined.slice(joined.length - d);
+      const isZero = /^0+$/.test(outInt) && /^0+$/.test(outFrac);
+      return (neg && !isZero ? "-" : "") + outInt + "." + outFrac;
+    }
+
+    function _finiteNumberV9Js(val, fallback) {
+      if (val === undefined || val === null) return fallback;
+      const n = Number(val);
+      if (!Number.isFinite(n)) throw new Error("INVALID_NON_FINITE");
+      return n === 0 ? 0 : n;
+    }
+
+    function _parseEpochSecV9Js(epochVal, isoVal) {
+      if (epochVal !== undefined && epochVal !== null && epochVal !== "") {
+        const n = Number(epochVal);
+        if (Number.isFinite(n)) return Math.max(0, Math.trunc(n));
+      }
+      if (typeof isoVal === "string" && isoVal.trim()) {
+        const ms = Date.parse(isoVal.trim());
+        if (Number.isFinite(ms)) return Math.max(0, Math.floor(ms / 1000));
+      }
+      return 0;
+    }
+
+    function _sliceCodePointsJs(str, maxLen) {
+      const s = String(str || "");
+      if (s.length <= maxLen) return s;
+      const cps = Array.from(s);
+      return cps.length <= maxLen ? s : cps.slice(0, maxLen).join("");
+    }
+
+    function _normalizeV9SnapshotJs(raw) {
+      const decksRaw = Array.isArray(raw.decks) ? raw.decks : null;
+      const cardsRaw = Array.isArray(raw.cards) ? raw.cards : null;
+      const revlogsRaw = Array.isArray(raw.revlogs)
+        ? raw.revlogs
+        : Array.isArray(raw.review_history)
+        ? raw.review_history
+        : [];
+      if (!decksRaw || !cardsRaw || !Array.isArray(revlogsRaw)) {
+        throw new Error("INVALID_BACKUP_SCHEMA");
+      }
+      if (decksRaw.length > MAX_IMPORT_DECKS_JS || cardsRaw.length > MAX_IMPORT_CARDS_JS || revlogsRaw.length > MAX_IMPORT_REVLOGS_JS) {
+        throw new Error("BACKUP_PAYLOAD_TOO_LARGE");
+      }
+      const validStates = new Set(["new", "learning", "review", "relearning", "suspended"]);
+      const decks = decksRaw.map((d, idx) => {
+        const obj = d && typeof d === "object" ? d : {};
+        const name = _sliceCodePointsJs(String(obj.name || `복원된 덱 ${idx + 1}`).replace(/\0/g, "").trim(), 200) || `복원된 덱 ${idx + 1}`;
+        const dr = Math.max(0.7, Math.min(0.99, _finiteNumberV9Js(obj.desired_retention, 0.9)));
+        return {
+          id: Math.trunc(_finiteNumberV9Js(obj.id !== undefined ? obj.id : obj.deck_id, idx + 1)),
+          name,
+          description: _sliceCodePointsJs(String(obj.description || "").replace(/\0/g, ""), 1000),
+          category: _sliceCodePointsJs(String(obj.category || "general").trim(), 64) || "general",
+          desired_retention: Number(_fmtFixedHalfUpJs(dr, 4)),
+          target_days: Math.max(1, Math.min(3650, Math.trunc(_finiteNumberV9Js(obj.target_days, 30)))),
+          daily_new_limit: Math.max(1, Math.min(1000, Math.trunc(_finiteNumberV9Js(obj.daily_new_limit, 30)))),
+          daily_review_limit: Math.max(1, Math.min(5000, Math.trunc(_finiteNumberV9Js(obj.daily_review_limit, 200)))),
+          plan_applied: Math.trunc(_finiteNumberV9Js(obj.plan_applied, 0)) ? 1 : 0,
+          created_at_epoch_sec: _parseEpochSecV9Js(obj.created_at_epoch_sec, obj.created_at),
+        };
+      });
+      const cards = cardsRaw.map((c, idx) => {
+        const obj = c && typeof c === "object" ? c : {};
+        const rawSt = String(obj.state || "new").trim().toLowerCase();
+        const st = validStates.has(rawSt) ? rawSt : "new";
+        let lastRev = obj.last_review_epoch_sec !== undefined ? obj.last_review_epoch_sec : null;
+        if (lastRev === null && obj.last_review_at) {
+          const parsedLast = _parseEpochSecV9Js(null, obj.last_review_at);
+          lastRev = parsedLast > 0 ? parsedLast : null;
+        }
+        let tagsCsv = String(obj.tags_csv || "").replace(/\0/g, "");
+        if (!tagsCsv && Array.isArray(obj.tags)) {
+          tagsCsv = obj.tags.map((t) => String(t || "").replace(/\0/g, "").trim()).filter(Boolean).join(",");
+        }
+        return {
+          card_id: Math.trunc(_finiteNumberV9Js(obj.card_id !== undefined ? obj.card_id : obj.id, idx + 1)),
+          deck_id: Math.trunc(_finiteNumberV9Js(obj.deck_id, 1)),
+          ord: Math.max(1, Math.trunc(_finiteNumberV9Js(obj.ord !== undefined ? obj.ord : obj.ordinal, 1))),
+          note_type: _sliceCodePointsJs(String(obj.note_type || "basic").trim(), 32) || "basic",
+          front_text: _sliceCodePointsJs(String(obj.front_text !== undefined ? obj.front_text : obj.front || "").replace(/\0/g, "").trim(), 4000),
+          back_text: _sliceCodePointsJs(String(obj.back_text !== undefined ? obj.back_text : obj.back || "").replace(/\0/g, "").trim(), 4000),
+          extra_context: _sliceCodePointsJs(String(obj.extra_context || "").replace(/\0/g, ""), 2000),
+          flag: Math.max(0, Math.min(7, Math.trunc(_finiteNumberV9Js(obj.flag, 0)))),
+          source_filename: _sliceCodePointsJs(String(obj.source_filename || "").replace(/\0/g, ""), 256),
+          source_page: Math.max(0, Math.trunc(_finiteNumberV9Js(obj.source_page, 1))),
+          source_excerpt: _sliceCodePointsJs(String(obj.source_excerpt || "").replace(/\0/g, ""), 500),
+          state: st,
+          queue: Math.trunc(_finiteNumberV9Js(obj.queue, 0)),
+          quiz_stage: Math.max(0, Math.min(2, Math.trunc(_finiteNumberV9Js(obj.quiz_stage, 0)))),
+          consecutive_successes: Math.max(0, Math.trunc(_finiteNumberV9Js(obj.consecutive_successes, 0))),
+          stability: Number(_fmtFixedHalfUpJs(Math.max(0, Math.min(36500, _finiteNumberV9Js(obj.stability, 0))), 4)),
+          difficulty: Number(_fmtFixedHalfUpJs(Math.max(0, Math.min(10, _finiteNumberV9Js(obj.difficulty, 0))), 4)),
+          due_epoch_sec: _parseEpochSecV9Js(obj.due_epoch_sec, obj.due_at),
+          last_review_epoch_sec: lastRev === null ? null : Math.trunc(_finiteNumberV9Js(lastRev, 0)),
+          reps: Math.max(0, Math.trunc(_finiteNumberV9Js(obj.reps, 0))),
+          lapses: Math.max(0, Math.trunc(_finiteNumberV9Js(obj.lapses, 0))),
+          scheduled_days: Number(_fmtFixedHalfUpJs(Math.max(0, Math.min(36500, _finiteNumberV9Js(obj.scheduled_days, 0))), 4)),
+          tags_csv: _sliceCodePointsJs(tagsCsv, 2048),
+        };
+      });
+      const revlogs = revlogsRaw.map((r) => {
+        const obj = r && typeof r === "object" ? r : {};
+        return {
+          card_id: Math.trunc(_finiteNumberV9Js(obj.card_id, 0)),
+          elapsed_days: Number(_fmtFixedHalfUpJs(Math.max(0, _finiteNumberV9Js(obj.elapsed_days, 0)), 4)),
+          interaction_mode: _sliceCodePointsJs(String(obj.interaction_mode || "button_4").trim(), 32),
+          evidence_class: _sliceCodePointsJs(String(obj.evidence_class || "recall").trim(), 32),
+          attempt_count: Math.max(1, Math.trunc(_finiteNumberV9Js(obj.attempt_count, 1))),
+          hint_used: Math.max(0, Math.trunc(_finiteNumberV9Js(obj.hint_used, 0))),
+          rating: Math.max(1, Math.min(4, Math.trunc(_finiteNumberV9Js(obj.rating, 3)))),
+          retrievability: Number(_fmtFixedHalfUpJs(Math.max(0, Math.min(1, _finiteNumberV9Js(obj.retrievability, 0))), 4)),
+          prev_state: _sliceCodePointsJs(String(obj.prev_state !== undefined ? obj.prev_state : obj.state_before || "new").trim(), 24),
+          next_state: _sliceCodePointsJs(String(obj.next_state || "review").trim(), 24),
+          prev_quiz_stage: Math.max(0, Math.min(2, Math.trunc(_finiteNumberV9Js(obj.prev_quiz_stage, 0)))),
+          next_quiz_stage: Math.max(0, Math.min(2, Math.trunc(_finiteNumberV9Js(obj.next_quiz_stage, 0)))),
+          prev_stability: Number(_fmtFixedHalfUpJs(Math.max(0, _finiteNumberV9Js(obj.prev_stability !== undefined ? obj.prev_stability : obj.stability_before, 0)), 4)),
+          next_stability: Number(_fmtFixedHalfUpJs(Math.max(0, _finiteNumberV9Js(obj.next_stability !== undefined ? obj.next_stability : obj.stability_after, 0)), 4)),
+          prev_difficulty: Number(_fmtFixedHalfUpJs(Math.max(0, _finiteNumberV9Js(obj.prev_difficulty !== undefined ? obj.prev_difficulty : obj.difficulty_before, 0)), 4)),
+          next_difficulty: Number(_fmtFixedHalfUpJs(Math.max(0, _finiteNumberV9Js(obj.next_difficulty !== undefined ? obj.next_difficulty : obj.difficulty_after, 0)), 4)),
+          scheduled_days: Number(_fmtFixedHalfUpJs(Math.max(0, _finiteNumberV9Js(obj.scheduled_days, 0)), 4)),
+          reviewed_at_epoch_sec: _parseEpochSecV9Js(obj.reviewed_at_epoch_sec, obj.at || obj.reviewed_at || obj.timestamp),
+          algo_version: Math.trunc(_finiteNumberV9Js(obj.algo_version, 5)),
+        };
+      });
+      const rawWeights = raw.fsrs_weights;
+      let weights = [];
+      if (rawWeights !== undefined && rawWeights !== null) {
+        if (!Array.isArray(rawWeights)) throw new Error("INVALID_FSRS_WEIGHTS");
+        weights = rawWeights.map((w) => Number(_fmtFixedHalfUpJs(_finiteNumberV9Js(w, 0), 6)));
+        if (weights.length > 0 && weights.length !== 19 && weights.length !== 21) {
+          throw new Error("INVALID_FSRS_WEIGHTS_LEN");
+        }
+      }
+      const rawPacks = Array.isArray(raw.unlocked_packs)
+        ? raw.unlocked_packs
+        : Array.isArray(raw.unlocked_pack_ids)
+        ? raw.unlocked_pack_ids
+        : [];
+      const packs = Array.from(
+        new Set(rawPacks.map((p) => _sliceCodePointsJs(String(p || "").trim(), 128)).filter(Boolean))
+      )
+        .sort()
+        .slice(0, 200);
+      const algoVersion = Math.trunc(_finiteNumberV9Js(raw.algo_version, weights.length === 21 ? 6 : 5));
+      return { decks, cards, revlogs, unlocked_packs: packs, fsrs_weights: weights, algo_version: algoVersion };
+    }
+
+    function _canonicalV9ContentStrJs(canonical) {
+      const cardsStr = canonical.cards
+        .map((c) => {
+          const lastRev = c.last_review_epoch_sec === null ? "null" : String(Math.trunc(c.last_review_epoch_sec));
+          return (
+            "{" +
+            `"back_text":${JSON.stringify(c.back_text)},` +
+            `"card_id":${Math.trunc(c.card_id)},` +
+            `"consecutive_successes":${Math.trunc(c.consecutive_successes)},` +
+            `"deck_id":${Math.trunc(c.deck_id)},` +
+            `"difficulty":${_fmtFixedHalfUpJs(c.difficulty, 4)},` +
+            `"due_epoch_sec":${Math.trunc(c.due_epoch_sec)},` +
+            `"extra_context":${JSON.stringify(c.extra_context)},` +
+            `"flag":${Math.trunc(c.flag)},` +
+            `"front_text":${JSON.stringify(c.front_text)},` +
+            `"lapses":${Math.trunc(c.lapses)},` +
+            `"last_review_epoch_sec":${lastRev},` +
+            `"note_type":${JSON.stringify(c.note_type)},` +
+            `"ord":${Math.trunc(c.ord)},` +
+            `"queue":${Math.trunc(c.queue)},` +
+            `"quiz_stage":${Math.trunc(c.quiz_stage)},` +
+            `"reps":${Math.trunc(c.reps)},` +
+            `"scheduled_days":${_fmtFixedHalfUpJs(c.scheduled_days, 4)},` +
+            `"source_excerpt":${JSON.stringify(c.source_excerpt)},` +
+            `"source_filename":${JSON.stringify(c.source_filename)},` +
+            `"source_page":${Math.trunc(c.source_page)},` +
+            `"stability":${_fmtFixedHalfUpJs(c.stability, 4)},` +
+            `"state":${JSON.stringify(c.state)},` +
+            `"tags_csv":${JSON.stringify(c.tags_csv)}` +
+            "}"
+          );
+        })
+        .join(",");
+      const decksStr = canonical.decks
+        .map(
+          (d) =>
+            "{" +
+            `"category":${JSON.stringify(d.category)},` +
+            `"created_at_epoch_sec":${Math.trunc(d.created_at_epoch_sec)},` +
+            `"daily_new_limit":${Math.trunc(d.daily_new_limit)},` +
+            `"daily_review_limit":${Math.trunc(d.daily_review_limit)},` +
+            `"description":${JSON.stringify(d.description)},` +
+            `"desired_retention":${_fmtFixedHalfUpJs(d.desired_retention, 4)},` +
+            `"id":${Math.trunc(d.id)},` +
+            `"name":${JSON.stringify(d.name)},` +
+            `"plan_applied":${Math.trunc(d.plan_applied)},` +
+            `"target_days":${Math.trunc(d.target_days)}` +
+            "}"
+        )
+        .join(",");
+      const weightsStr = canonical.fsrs_weights.map((w) => _fmtFixedHalfUpJs(w, 6)).join(",");
+      const revlogsStr = canonical.revlogs
+        .map(
+          (r) =>
+            "{" +
+            `"algo_version":${Math.trunc(r.algo_version)},` +
+            `"attempt_count":${Math.trunc(r.attempt_count)},` +
+            `"card_id":${Math.trunc(r.card_id)},` +
+            `"elapsed_days":${_fmtFixedHalfUpJs(r.elapsed_days, 4)},` +
+            `"evidence_class":${JSON.stringify(r.evidence_class)},` +
+            `"hint_used":${Math.trunc(r.hint_used)},` +
+            `"interaction_mode":${JSON.stringify(r.interaction_mode)},` +
+            `"next_difficulty":${_fmtFixedHalfUpJs(r.next_difficulty, 4)},` +
+            `"next_quiz_stage":${Math.trunc(r.next_quiz_stage)},` +
+            `"next_stability":${_fmtFixedHalfUpJs(r.next_stability, 4)},` +
+            `"next_state":${JSON.stringify(r.next_state)},` +
+            `"prev_difficulty":${_fmtFixedHalfUpJs(r.prev_difficulty, 4)},` +
+            `"prev_quiz_stage":${Math.trunc(r.prev_quiz_stage)},` +
+            `"prev_stability":${_fmtFixedHalfUpJs(r.prev_stability, 4)},` +
+            `"prev_state":${JSON.stringify(r.prev_state)},` +
+            `"rating":${Math.trunc(r.rating)},` +
+            `"retrievability":${_fmtFixedHalfUpJs(r.retrievability, 4)},` +
+            `"reviewed_at_epoch_sec":${Math.trunc(r.reviewed_at_epoch_sec)},` +
+            `"scheduled_days":${_fmtFixedHalfUpJs(r.scheduled_days, 4)}` +
+            "}"
+        )
+        .join(",");
+      const packsStr = canonical.unlocked_packs.map((p) => JSON.stringify(p)).join(",");
+      return (
+        `{"algo_version":${Math.trunc(canonical.algo_version)},` +
+        `"cards":[${cardsStr}],` +
+        `"decks":[${decksStr}],` +
+        `"fsrs_weights":[${weightsStr}],` +
+        `"revlogs":[${revlogsStr}],` +
+        `"unlocked_packs":[${packsStr}]}`
+      );
+    }
+
+    function _computeBackupV9ChecksumJs(rawSnapshot) {
+      const canonical = _normalizeV9SnapshotJs(rawSnapshot);
+      const canonicalStr = _canonicalV9ContentStrJs(canonical);
+      const checksum = _bytesToHexJs(_sha256BytesJs(_utf8BytesJs(canonicalStr)));
+      return { canonical, canonicalStr, checksum };
+    }
+
+    function _computePythonV80Sha256Js(decks, cards) {
+      const cardTuples = (Array.isArray(cards) ? cards : [])
+        .filter((c) => c && typeof c === "object")
+        .map((c) => {
+          const items = [
+            c.card_id === undefined ? null : c.card_id,
+            c.front_text === undefined ? null : c.front_text,
+            c.back_text === undefined ? null : c.back_text,
+            c.reps === undefined ? null : c.reps,
+          ];
+          return "[" + items.map((v) => JSON.stringify(v)).join(", ") + "]";
+        });
+      const digestSrc = `{"cards": [${cardTuples.join(", ")}], "decks": ${(Array.isArray(decks) ? decks : []).length}}`;
+      return _bytesToHexJs(_sha256BytesJs(_utf8BytesJs(digestSrc)));
+    }
+
     function _computeBackupChecksumJs(decks, cards, history, unlockedPackIds) {
       const canonical = _canonicalJsonForChecksumJs({
         decks: Array.isArray(decks) ? decks : [],
@@ -1152,6 +1457,37 @@
       });
       const digestHex = _bytesToHexJs(_sha256BytesJs(_utf8BytesJs(canonical)));
       return `bd81_${digestHex.slice(0, 32)}`;
+    }
+
+    function exportBackupV9Json() {
+      const db = loadDb();
+      const rawSnapshot = {
+        decks: JSON.parse(JSON.stringify(db.decks || [])),
+        cards: JSON.parse(JSON.stringify(db.cards || [])),
+        revlogs: JSON.parse(JSON.stringify(db.reviewHistory || [])),
+        unlocked_packs: Array.isArray(db.unlockedPackIds) ? db.unlockedPackIds.slice() : ["pack.free.starter_k12"],
+        fsrs_weights: Array.isArray(db.fsrsWeights) ? db.fsrsWeights.slice() : [],
+        algo_version: Number.isFinite(Number(db.algoVersion))
+          ? Math.trunc(Number(db.algoVersion))
+          : Array.isArray(db.fsrsWeights) && db.fsrsWeights.length === 21
+          ? 6
+          : 5,
+      };
+      const { canonical, checksum } = _computeBackupV9ChecksumJs(rawSnapshot);
+      return {
+        ok: true,
+        standalone: true,
+        schema_version: BACKUP_SCHEMA_V9_JS,
+        exported_at_epoch_sec: Math.floor(Date.now() / 1000),
+        checksum_sha256: checksum,
+        revlog_count: canonical.revlogs.length,
+        algo_version: canonical.algo_version,
+        decks: canonical.decks,
+        cards: canonical.cards,
+        revlogs: canonical.revlogs,
+        unlocked_packs: canonical.unlocked_packs,
+        fsrs_weights: canonical.fsrs_weights,
+      };
     }
 
     function exportBackupPayload() {
@@ -1195,8 +1531,14 @@
       };
     }
 
-    function importBackupPayload(backupPayload) {
+    function importBackupPayload(backupPayload, opts) {
       const rawWrapper = backupPayload || {};
+      const allowLegacyOpt = Boolean(
+        (opts && opts.allowLegacy) || rawWrapper.allowLegacy || rawWrapper.allow_legacy_unsigned
+      );
+      const replaceExistingOpt = Boolean(
+        (opts && opts.replaceExisting) || rawWrapper.replaceExisting || rawWrapper.replace_existing
+      );
       const b =
         rawWrapper.backup && typeof rawWrapper.backup === "object" && !Array.isArray(rawWrapper.backup)
           ? rawWrapper.backup
@@ -1213,30 +1555,121 @@
         };
       }
       const schemaVer = String(
-        b.schema_version !== undefined && b.schema_version !== null ? b.schema_version : "8.1"
+        b.schema_version !== undefined && b.schema_version !== null ? b.schema_version : ""
       ).trim();
-      const isExplicitLegacySchema = schemaVer === "5.6" || schemaVer === "7.0" || schemaVer === "legacy";
-      if (schemaVer === "8.0" && (b.checksum === undefined || b.checksum === null || !String(b.checksum).trim())) {
+      const isExplicitLegacySchema = LEGACY_BACKUP_SCHEMAS_JS.has(schemaVer);
+      const isV9Schema = schemaVer === BACKUP_SCHEMA_V9_JS;
+      const isV80Schema = schemaVer === "8.0";
+      const isV81Schema = schemaVer === "8.1";
+      if (!isV9Schema && !isV81Schema && !isV80Schema && !isExplicitLegacySchema) {
         return {
           ok: false,
           standalone: true,
-          error_code: "BACKUP_CHECKSUM_MISMATCH",
-          error: "v8.0 백업 파일에 무결성 체크섬이 누락되었습니다.",
+          error_code: "UNSUPPORTED_BACKUP_SCHEMA",
+          error: `지원되지 않거나 누락된 백업 스키마 버전입니다: ${schemaVer || "missing"}`,
         };
       }
-      const rawChkCandidate = b.checksum !== undefined && b.checksum !== null ? b.checksum : b.backup_checksum;
-      if (
-        !isExplicitLegacySchema &&
-        (rawChkCandidate === undefined || rawChkCandidate === null || !String(rawChkCandidate).trim())
-      ) {
+      const rawRevlogsPreview = Array.isArray(b.revlogs)
+        ? b.revlogs
+        : Array.isArray(b.review_history)
+        ? b.review_history
+        : [];
+      if (rawRevlogsPreview.length > MAX_IMPORT_REVLOGS_JS) {
         return {
           ok: false,
           standalone: true,
-          error_code: "BACKUP_CHECKSUM_MISMATCH",
-          error: "현재 스키마 백업 파일에 필수 무결성 체크섬이 누락되었습니다.",
+          error_code: "BACKUP_PAYLOAD_TOO_LARGE",
+          error: `복습 이력(${rawRevlogsPreview.length}건)이 허용 상한(${MAX_IMPORT_REVLOGS_JS}건)을 초과했습니다.`,
         };
       }
-      if (rawChkCandidate !== undefined && rawChkCandidate !== null) {
+      let v9Canonical = null;
+      if (isV9Schema) {
+        const declaredV9 = String(b.checksum_sha256 || "").trim().toLowerCase();
+        if (!/^[0-9a-f]{64}$/.test(declaredV9)) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "BACKUP_CHECKSUM_MISMATCH",
+            error: "v9.0 백업 파일에 필수 checksum_sha256 무결성 해시가 누락되었거나 형식이 잘못되었습니다.",
+          };
+        }
+        let v9Verified;
+        try {
+          v9Verified = _computeBackupV9ChecksumJs(b);
+        } catch (v9Err) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: String((v9Err && v9Err.message) || "INVALID_BACKUP_SCHEMA"),
+            error: "v9.0 백업 데이터 정규화 검증에 실패했습니다.",
+          };
+        }
+        if (declaredV9 !== v9Verified.checksum) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "BACKUP_CHECKSUM_MISMATCH",
+            error: "v9.0 백업 파일 전체 무결성(SHA-256) 검증에 실패했습니다.",
+          };
+        }
+        if (
+          b.revlog_count !== undefined &&
+          b.revlog_count !== null &&
+          Number(b.revlog_count) !== v9Verified.canonical.revlogs.length
+        ) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "BACKUP_REVLOG_COUNT_MISMATCH",
+            error: "v9.0 백업 파일의 복습 이력 건수가 선언값과 일치하지 않습니다.",
+          };
+        }
+        v9Canonical = v9Verified.canonical;
+      } else if (isExplicitLegacySchema) {
+        if (
+          OPT_IN_LEGACY_SCHEMAS_JS.has(schemaVer) &&
+          !allowLegacyOpt
+        ) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "LEGACY_OPT_IN_REQUIRED",
+            error: `서명 없는 레거시 스키마(${schemaVer})는 명시적 허용(allowLegacy) 시에만 복원할 수 있습니다.`,
+          };
+        }
+        const isV82AndroidLegacy = schemaVer === "8.2" || schemaVer === "braindeck.backup.v8.2";
+        if (
+          b.checksum_sha256 !== undefined ||
+          (!isV82AndroidLegacy && b.revlog_count !== undefined) ||
+          b.revlogs !== undefined ||
+          b.fsrs_weights !== undefined ||
+          b.algo_version !== undefined
+        ) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "BACKUP_SCHEMA_DOWNGRADE_DETECTED",
+            error: "v9.0 백업 구조가 레거시 스키마로 다운그레이드되어 무결성 검증을 차단했습니다.",
+          };
+        }
+      } else {
+        if (isV80Schema && (b.checksum === undefined || b.checksum === null || !String(b.checksum).trim())) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "BACKUP_CHECKSUM_MISMATCH",
+            error: "v8.0 백업 파일에 무결성 체크섬이 누락되었습니다.",
+          };
+        }
+        const rawChkCandidate = b.checksum !== undefined && b.checksum !== null ? b.checksum : b.backup_checksum;
+        if (rawChkCandidate === undefined || rawChkCandidate === null || !String(rawChkCandidate).trim()) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "BACKUP_CHECKSUM_MISMATCH",
+            error: "현재 스키마 백업 파일에 필수 무결성 체크섬이 누락되었습니다.",
+          };
+        }
         const chk = String(rawChkCandidate).trim();
         if (chk.startsWith("bd81_")) {
           const expected81 = _computeBackupChecksumJs(
@@ -1253,7 +1686,7 @@
               error: "백업 파일 전체 무결성(bd81 체크섬) 검증에 실패했습니다.",
             };
           }
-        } else if (chk.startsWith("bd80_") && schemaVer !== "8.1") {
+        } else if (chk.startsWith("bd80_") && !isV81Schema) {
           const expected80 = _computeLegacyBackupChecksumV80Js(b.decks, b.cards, b.review_history || []);
           if (chk !== expected80) {
             return {
@@ -1263,7 +1696,17 @@
               error: "백업 파일 무결성(체크섬) 검증에 실패했습니다.",
             };
           }
-        } else if (!/^[0-9a-f]{64}$/i.test(chk) || schemaVer === "8.1") {
+        } else if (/^[0-9a-f]{64}$/i.test(chk) && isV80Schema) {
+          const expectedPy80 = _computePythonV80Sha256Js(b.decks, b.cards);
+          if (chk.toLowerCase() !== expectedPy80) {
+            return {
+              ok: false,
+              standalone: true,
+              error_code: "BACKUP_CHECKSUM_MISMATCH",
+              error: "v8.0 백업 파일 SHA-256 무결성 검증에 실패했습니다.",
+            };
+          }
+        } else {
           return {
             ok: false,
             standalone: true,
@@ -1272,126 +1715,463 @@
           };
         }
       }
-      const db = loadDb();
+      let restoreSrc;
+      if (isV9Schema) {
+        if (!v9Canonical) {
+          return {
+            ok: false,
+            standalone: true,
+            error_code: "V9_CANONICAL_REQUIRED",
+            error: "v9.0 정규화 검증 스냅샷이 없어 복원을 Fail-Closed 중단했습니다.",
+          };
+        }
+        restoreSrc = v9Canonical;
+      } else {
+        restoreSrc = b;
+      }
+      const db = replaceExistingOpt
+        ? {
+            decks: [],
+            cards: [],
+            reviewHistory: [],
+            unlockedPackIds: [],
+            refundedPackIds: [],
+            nextDeckId: 1,
+            nextCardId: 1,
+            fsrsWeights: [],
+          }
+        : loadDb();
       const deckIdMap = new Map();
       let importedDecks = 0;
-      b.decks.forEach((incDeck) => {
+      restoreSrc.decks.forEach((incDeck) => {
         if (!incDeck || typeof incDeck !== "object") return;
         const incName = String(incDeck.name || "복원된 덱").replace(/\0/g, "").trim().slice(0, 200) || "복원된 덱";
+        const incCategory = String(incDeck.category || "general").trim().slice(0, 64) || "general";
+        const incRetention = Math.max(0.7, Math.min(0.99, Number(incDeck.desired_retention || 0.9)));
+        const incTargetDays = Math.max(1, Math.min(3650, Math.trunc(Number(incDeck.target_days || 30))));
+        const incNewLimit = Math.max(1, Math.min(1000, Math.trunc(Number(incDeck.daily_new_limit || 30))));
+        const incRevLimit = Math.max(1, Math.min(5000, Math.trunc(Number(incDeck.daily_review_limit || 200))));
+        const incPlanApplied = Number(incDeck.plan_applied || 0) ? 1 : 0;
         let existing = db.decks.find((d) => String(d.name).trim() === incName);
         if (!existing) {
           const newDid = Number(db.nextDeckId) || db.decks.length + 1;
           db.nextDeckId = newDid + 1;
+          const incDesc =
+            incDeck.description !== undefined && incDeck.description !== null
+              ? _sliceCodePointsJs(String(incDeck.description).replace(/\0/g, ""), 1000)
+              : "";
+          const incCreatedEpoch = _parseEpochSecV9Js(incDeck.created_at_epoch_sec, incDeck.created_at);
           existing = {
             deck_id: newDid,
             id: newDid,
             name: incName,
-            description: String(incDeck.description || "백업 복원 덱").replace(/\0/g, "").slice(0, 1000),
+            description: incDesc,
+            category: incCategory,
+            desired_retention: incRetention,
+            target_days: incTargetDays,
+            daily_new_limit: incNewLimit,
+            daily_review_limit: incRevLimit,
+            plan_applied: incPlanApplied,
+            created_at_epoch_sec: incCreatedEpoch,
           };
           db.decks.push(existing);
           importedDecks += 1;
+        } else if (incPlanApplied) {
+          existing.category = incCategory;
+          existing.desired_retention = incRetention;
+          existing.target_days = incTargetDays;
+          existing.daily_new_limit = incNewLimit;
+          existing.daily_review_limit = incRevLimit;
+          existing.plan_applied = 1;
         }
         deckIdMap.set(Number(incDeck.deck_id || incDeck.id || 1), Number(existing.deck_id));
       });
 
       let importedCards = 0;
       let updatedCards = 0;
-      b.cards.forEach((incCard) => {
+      const cardIdMap = new Map();
+      const matchedCardIds = new Set();
+      const newlyInsertedCardIds = new Set();
+      const _normCardTagsCsvJs = (cardObj) => {
+        if (typeof cardObj.tags_csv === "string" && cardObj.tags_csv.trim()) {
+          return _sliceCodePointsJs(cardObj.tags_csv.replace(/\0/g, ""), 2048);
+        }
+        if (Array.isArray(cardObj.tags)) {
+          return _sliceCodePointsJs(
+            cardObj.tags.map((t) => String(t || "").replace(/\0/g, "").trim()).filter(Boolean).join(","),
+            2048
+          );
+        }
+        return "";
+      };
+      const existingByIdJs = new Map();
+      const existingByContentJs = new Map();
+      (db.cards || []).forEach((c) => {
+        if (!c || typeof c !== "object") return;
+        const cid = Number(c.card_id);
+        existingByIdJs.set(cid, c);
+        const cOrd = Math.max(1, Math.trunc(Number(c.ord !== undefined ? c.ord : c.ordinal || 1)));
+        const ck = `${Number(c.deck_id)}\u001f${String(c.front_text || "").trim()}\u001f${String(c.back_text || "").trim()}\u001f${cOrd}`;
+        if (!existingByContentJs.has(ck)) existingByContentJs.set(ck, []);
+        existingByContentJs.get(ck).push(c);
+      });
+
+      const preparedCardsJs = [];
+      restoreSrc.cards.forEach((incCard) => {
         if (!incCard || typeof incCard !== "object") return;
-        const ft = String(incCard.front_text !== undefined ? incCard.front_text : incCard.front || "")
-          .replace(/\0/g, "")
-          .trim()
-          .slice(0, MAX_CARD_TEXT_LEN_JS);
-        const bt = String(incCard.back_text !== undefined ? incCard.back_text : incCard.back || "")
-          .replace(/\0/g, "")
-          .trim()
-          .slice(0, MAX_CARD_TEXT_LEN_JS);
-        if (!ft || !bt) return;
-        const mappedDeckId = deckIdMap.get(Number(incCard.deck_id || 1)) || Number(db.decks[0].deck_id);
-        const existingCard = db.cards.find(
-          (c) => Number(c.deck_id) === mappedDeckId && String(c.front_text).trim() === ft && String(c.back_text).trim() === bt
+        const ft = _sliceCodePointsJs(
+          String(incCard.front_text !== undefined ? incCard.front_text : incCard.front || "").replace(/\0/g, "").trim(),
+          MAX_CARD_TEXT_LEN_JS
         );
-        const safeReps = Math.max(0, Math.min(100000, Number(incCard.reps || 0)));
-        const safeLapses = Math.max(0, Math.min(100000, Number(incCard.lapses || 0)));
-        const safeStability = Math.max(0.1, Math.min(36500, Number(incCard.stability || 1.2)));
-        const safeDifficulty = Math.max(1.0, Math.min(10.0, Number(incCard.difficulty || 5.0)));
+        const bt = _sliceCodePointsJs(
+          String(incCard.back_text !== undefined ? incCard.back_text : incCard.back || "").replace(/\0/g, "").trim(),
+          MAX_CARD_TEXT_LEN_JS
+        );
+        if (!ft || !bt) return;
+        const oldCid = Number(incCard.card_id || incCard.id || 0);
+        const safeOrd = Math.max(1, Math.trunc(Number(incCard.ord !== undefined ? incCard.ord : incCard.ordinal || 1)));
+        const mappedDeckId = deckIdMap.get(Number(incCard.deck_id || 1)) || Number(db.decks[0].deck_id);
+        const safeReps = Math.max(0, Math.min(100000, Number(incCard.reps !== undefined ? incCard.reps : 0)));
+        const safeLapses = Math.max(0, Math.min(100000, Number(incCard.lapses !== undefined ? incCard.lapses : 0)));
+        const safeStability = Math.max(0.0, Math.min(36500, Number(incCard.stability !== undefined ? incCard.stability : 0.0)));
+        const safeDifficulty = Math.max(0.0, Math.min(10.0, Number(incCard.difficulty !== undefined ? incCard.difficulty : 0.0)));
+        const safeScheduledDays = Math.max(0.0, Math.min(36500, Number(incCard.scheduled_days !== undefined ? incCard.scheduled_days : 0.0)));
+        const safeQueue = Number.isFinite(Number(incCard.queue)) ? Number(incCard.queue) : 0;
+        const safeQuizStage = Math.max(0, Math.min(2, Math.trunc(Number(incCard.quiz_stage || 0))));
+        const safeConsecSucc = Math.max(0, Math.trunc(Number(incCard.consecutive_successes || 0)));
+        const safeSourcePage =
+          incCard.source_page !== undefined && incCard.source_page !== null
+            ? Math.max(0, Math.trunc(Number(incCard.source_page)))
+            : 1;
+        const safeNoteType = _sliceCodePointsJs(String(incCard.note_type || "basic").trim(), 32) || "basic";
+        const safeExtraCtx = _sliceCodePointsJs(String(incCard.extra_context || "").replace(/\0/g, ""), 2000);
+        const safeSourceFilename = _sliceCodePointsJs(String(incCard.source_filename || "").replace(/\0/g, ""), 256);
+        const safeSourceExcerpt = _sliceCodePointsJs(String(incCard.source_excerpt || "").replace(/\0/g, ""), 500);
+        const safeTagsCsv = _normCardTagsCsvJs(incCard);
         const rawState = String(incCard.state || "new");
         const safeState = ["new", "learning", "review", "relearning", "suspended"].includes(rawState) ? rawState : "new";
+        const resolvedDueEpoch = _parseEpochSecV9Js(incCard.due_epoch_sec, incCard.due_at);
+        const resolvedDueAt = incCard.due_at
+          ? String(incCard.due_at).slice(0, 64)
+          : resolvedDueEpoch > 0
+          ? new Date(resolvedDueEpoch * 1000).toISOString()
+          : "";
+        const resolvedLastRevEpoch =
+          incCard.last_review_epoch_sec !== undefined && incCard.last_review_epoch_sec !== null
+            ? Math.max(0, Math.trunc(Number(incCard.last_review_epoch_sec)))
+            : incCard.last_review_at
+            ? _parseEpochSecV9Js(null, incCard.last_review_at) || null
+            : null;
+        const resolvedLastRevAt = incCard.last_review_at
+          ? String(incCard.last_review_at).slice(0, 64)
+          : resolvedLastRevEpoch !== null && resolvedLastRevEpoch > 0
+          ? new Date(resolvedLastRevEpoch * 1000).toISOString()
+          : null;
+        preparedCardsJs.push({
+          incCard, ft, bt, oldCid, safeOrd, mappedDeckId,
+          ck: `${mappedDeckId}\u001f${ft}\u001f${bt}\u001f${safeOrd}`,
+          safeReps, safeLapses, safeStability, safeDifficulty, safeScheduledDays,
+          safeQueue, safeQuizStage, safeConsecSucc, safeSourcePage, safeNoteType,
+          safeExtraCtx, safeSourceFilename, safeSourceExcerpt, safeTagsCsv,
+          safeState, resolvedDueEpoch, resolvedDueAt, resolvedLastRevEpoch, resolvedLastRevAt,
+        });
+      });
+
+      const _metaEqJs = (pc, ex) =>
+        pc.safeNoteType === (_sliceCodePointsJs(String(ex.note_type || "basic").trim(), 32) || "basic") &&
+        pc.safeTagsCsv === _normCardTagsCsvJs(ex) &&
+        pc.safeExtraCtx === String(ex.extra_context || "") &&
+        pc.safeSourceFilename === String(ex.source_filename || "") &&
+        pc.safeSourcePage === (ex.source_page !== undefined && ex.source_page !== null ? Math.max(0, Math.trunc(Number(ex.source_page))) : 1) &&
+        pc.safeSourceExcerpt === String(ex.source_excerpt || "");
+
+      const _lastRevEpochJs = (cardObj) =>
+        cardObj.last_review_epoch_sec !== undefined && cardObj.last_review_epoch_sec !== null
+          ? Math.max(0, Math.trunc(Number(cardObj.last_review_epoch_sec)))
+          : cardObj.last_review_at
+          ? _parseEpochSecV9Js(null, cardObj.last_review_at)
+          : 0;
+
+      const _stateEqJs = (pc, ex) =>
+        Number(ex.reps || 0) === pc.safeReps &&
+        _fmtFixedHalfUpJs(Number(ex.stability || 0), 4) === _fmtFixedHalfUpJs(pc.safeStability, 4) &&
+        _fmtFixedHalfUpJs(Number(ex.difficulty || 0), 4) === _fmtFixedHalfUpJs(pc.safeDifficulty, 4) &&
+        _lastRevEpochJs(ex) === (pc.resolvedLastRevEpoch || 0);
+
+      const plannedMatchJs = new Map();
+      // Pass 1a: Exact card_id + content + metadata + FSRS state + last_review_epoch
+      preparedCardsJs.forEach((pc, idxP) => {
+        const ex = existingByIdJs.get(pc.oldCid);
+        if (
+          ex &&
+          !matchedCardIds.has(Number(ex.card_id)) &&
+          Number(ex.deck_id) === pc.mappedDeckId &&
+          String(ex.front_text || "").trim() === pc.ft &&
+          String(ex.back_text || "").trim() === pc.bt &&
+          Math.max(1, Math.trunc(Number(ex.ord !== undefined ? ex.ord : ex.ordinal || 1))) === pc.safeOrd &&
+          _metaEqJs(pc, ex) &&
+          _stateEqJs(pc, ex)
+        ) {
+          matchedCardIds.add(Number(ex.card_id));
+          plannedMatchJs.set(idxP, ex);
+        }
+      });
+      // Pass 1b: ID-independent exact content + metadata + FSRS state + last_review_epoch
+      preparedCardsJs.forEach((pc, idxP) => {
+        if (plannedMatchJs.has(idxP)) return;
+        const cands = existingByContentJs.get(pc.ck) || [];
+        const hit = cands.find((ex) => !matchedCardIds.has(Number(ex.card_id)) && _metaEqJs(pc, ex) && _stateEqJs(pc, ex));
+        if (hit) {
+          matchedCardIds.add(Number(hit.card_id));
+          plannedMatchJs.set(idxP, hit);
+        }
+      });
+      // Pass 1c: Exact card_id + content + metadata (same-device card reviewed after backup)
+      preparedCardsJs.forEach((pc, idxP) => {
+        if (plannedMatchJs.has(idxP)) return;
+        const ex = existingByIdJs.get(pc.oldCid);
+        if (
+          ex &&
+          !matchedCardIds.has(Number(ex.card_id)) &&
+          Number(ex.deck_id) === pc.mappedDeckId &&
+          String(ex.front_text || "").trim() === pc.ft &&
+          String(ex.back_text || "").trim() === pc.bt &&
+          Math.max(1, Math.trunc(Number(ex.ord !== undefined ? ex.ord : ex.ordinal || 1))) === pc.safeOrd &&
+          _metaEqJs(pc, ex)
+        ) {
+          matchedCardIds.add(Number(ex.card_id));
+          plannedMatchJs.set(idxP, ex);
+        }
+      });
+      // Pass 1d: ID-independent exact content + metadata
+      preparedCardsJs.forEach((pc, idxP) => {
+        if (plannedMatchJs.has(idxP)) return;
+        const cands = existingByContentJs.get(pc.ck) || [];
+        const hit = cands.find((ex) => !matchedCardIds.has(Number(ex.card_id)) && _metaEqJs(pc, ex));
+        if (hit) {
+          matchedCardIds.add(Number(hit.card_id));
+          plannedMatchJs.set(idxP, hit);
+        }
+      });
+      // Pass 1e: Unambiguous 1-to-1 content match (when both incoming & existing have count===1 for content key)
+      const incContentCountsJs = new Map();
+      preparedCardsJs.forEach((pc) => incContentCountsJs.set(pc.ck, (incContentCountsJs.get(pc.ck) || 0) + 1));
+      preparedCardsJs.forEach((pc, idxP) => {
+        if (plannedMatchJs.has(idxP)) return;
+        const cands = existingByContentJs.get(pc.ck) || [];
+        if (incContentCountsJs.get(pc.ck) === 1 && cands.length === 1 && !matchedCardIds.has(Number(cands[0].card_id))) {
+          matchedCardIds.add(Number(cands[0].card_id));
+          plannedMatchJs.set(idxP, cands[0]);
+        }
+      });
+
+      preparedCardsJs.forEach((pc, idxP) => {
+        const existingCard = plannedMatchJs.get(idxP);
         if (existingCard) {
-          if (safeReps >= Number(existingCard.reps || 0)) {
-            existingCard.reps = safeReps;
-            existingCard.lapses = safeLapses;
-            existingCard.stability = safeStability;
-            existingCard.difficulty = safeDifficulty;
-            existingCard.state = safeState;
-            existingCard.due_at = String(incCard.due_at || existingCard.due_at).slice(0, 64);
+          if (pc.safeReps >= Number(existingCard.reps || 0)) {
+            existingCard.reps = pc.safeReps;
+            existingCard.lapses = pc.safeLapses;
+            existingCard.stability = pc.safeStability;
+            existingCard.difficulty = pc.safeDifficulty;
+            existingCard.scheduled_days = pc.safeScheduledDays;
+            existingCard.queue = pc.safeQueue;
+            existingCard.quiz_stage = pc.safeQuizStage;
+            existingCard.consecutive_successes = pc.safeConsecSucc;
+            existingCard.state = pc.safeState;
+            existingCard.due_epoch_sec = pc.resolvedDueEpoch;
+            existingCard.due_at = pc.resolvedDueAt || existingCard.due_at;
+            existingCard.last_review_epoch_sec = pc.resolvedLastRevEpoch;
+            if (pc.resolvedLastRevAt) existingCard.last_review_at = pc.resolvedLastRevAt;
+            existingCard.flag = Math.max(0, Math.min(7, Number(pc.incCard.flag || 0)));
+            if (pc.safeReps > 0) existingCard.restored_fsrs_anchor = true;
             updatedCards += 1;
           }
+          if (pc.oldCid > 0) cardIdMap.set(pc.oldCid, Number(existingCard.card_id));
         } else {
           const newCid = Number(db.nextCardId) || db.cards.length + 1;
           db.nextCardId = newCid + 1;
-          const targetDeck = db.decks.find((d) => Number(d.deck_id) === mappedDeckId) || db.decks[0];
-          const safeTags = Array.isArray(incCard.tags)
-            ? incCard.tags.map((t) => String(t || "").replace(/\0/g, "").trim().slice(0, 64)).filter(Boolean).slice(0, 32)
+          const targetDeck = db.decks.find((d) => Number(d.deck_id) === pc.mappedDeckId) || db.decks[0];
+          const safeTags = Array.isArray(pc.incCard.tags)
+            ? pc.incCard.tags.map((t) => String(t || "").replace(/\0/g, "").trim().slice(0, 64)).filter(Boolean).slice(0, 32)
+            : pc.safeTagsCsv
+            ? pc.safeTagsCsv.split(",").map((t) => t.trim().slice(0, 64)).filter(Boolean).slice(0, 32)
+            : isV9Schema
+            ? []
             : ["restored"];
           db.cards.push({
             card_id: newCid,
             id: newCid,
-            deck_id: mappedDeckId,
+            deck_id: pc.mappedDeckId,
             deck_name: String(targetDeck.name),
-            front_text: ft,
-            front: ft,
-            back_text: bt,
-            back: bt,
-            note_type: String(incCard.note_type || "basic") === "cloze" ? "cloze" : "basic",
+            ord: pc.safeOrd,
+            front_text: pc.ft,
+            front: pc.ft,
+            back_text: pc.bt,
+            back: pc.bt,
+            extra_context: pc.safeExtraCtx,
+            source_filename: pc.safeSourceFilename,
+            source_page: pc.safeSourcePage,
+            source_excerpt: pc.safeSourceExcerpt,
+            note_type: pc.safeNoteType,
             tags: safeTags,
-            state: safeState,
-            reps: safeReps,
-            lapses: safeLapses,
-            stability: safeStability,
-            difficulty: safeDifficulty,
-            due_at: String(incCard.due_at || new Date().toISOString()).slice(0, 64),
-            flag: Math.max(0, Math.min(7, Number(incCard.flag || 0))),
-            suspended: Boolean(incCard.suspended),
+            tags_csv: pc.safeTagsCsv,
+            state: pc.safeState,
+            queue: pc.safeQueue,
+            quiz_stage: pc.safeQuizStage,
+            consecutive_successes: pc.safeConsecSucc,
+            reps: pc.safeReps,
+            lapses: pc.safeLapses,
+            stability: pc.safeStability,
+            difficulty: pc.safeDifficulty,
+            scheduled_days: pc.safeScheduledDays,
+            due_epoch_sec: pc.resolvedDueEpoch,
+            due_at: pc.resolvedDueAt || (isV9Schema ? "" : new Date().toISOString()),
+            last_review_epoch_sec: pc.resolvedLastRevEpoch,
+            last_review_at: pc.resolvedLastRevAt,
+            restored_fsrs_anchor: pc.safeReps > 0,
+            flag: Math.max(0, Math.min(7, Number(pc.incCard.flag || 0))),
+            suspended: Boolean(pc.incCard.suspended),
           });
+          matchedCardIds.add(newCid);
+          newlyInsertedCardIds.add(newCid);
+          if (pc.oldCid > 0) cardIdMap.set(pc.oldCid, newCid);
           importedCards += 1;
         }
       });
 
-      if (Array.isArray(b.review_history) && b.review_history.length > 0) {
+      const rawRevlogs = Array.isArray(restoreSrc.revlogs)
+        ? restoreSrc.revlogs
+        : Array.isArray(restoreSrc.review_history)
+        ? restoreSrc.review_history
+        : [];
+      if (rawRevlogs.length > 0) {
         const existingHist = Array.isArray(db.reviewHistory) ? db.reviewHistory : [];
-        const seenHist = new Set(existingHist.map((h) => `${h && h.card_id}:${h && (h.at || h.reviewed_at || "")}`));
-        b.review_history.slice(0, 20000).forEach((incH) => {
-          if (!incH || typeof incH !== "object") return;
-          const ts = String(incH.at || incH.reviewed_at || incH.timestamp || "").slice(0, 64);
-          const cid = Number(incH.card_id || 0);
-          const key = `${cid}:${ts}`;
-          if (!seenHist.has(key)) {
-            seenHist.add(key);
-            existingHist.push({
-              card_id: cid,
-              rating: Math.max(1, Math.min(4, Number(incH.rating || 3))),
-              at: ts || new Date().toISOString(),
-            });
+        // Rebind ONLY verified orphan revlogs matching all 7 FSRS/timestamp fields (never blind bulk rebind by old_cid!)
+        const activeCardIdsJs = new Set((db.cards || []).map((c) => Number(c.card_id)));
+        const _revDedupKey = (cidVal, epochSecVal, ratingVal, prevStabVal, nextStabVal) =>
+          `${cidVal}:${epochSecVal}:${ratingVal}:${_fmtFixedHalfUpJs(Number.isFinite(prevStabVal) ? prevStabVal : 0, 4)}:${_fmtFixedHalfUpJs(Number.isFinite(nextStabVal) ? nextStabVal : 0, 4)}`;
+        const _orphanRevKey = (epochSecVal, ratingVal, prevStabVal, nextStabVal, prevDiffVal, nextDiffVal, schedVal) =>
+          `${epochSecVal}:${ratingVal}:${_fmtFixedHalfUpJs(prevStabVal, 4)}:${_fmtFixedHalfUpJs(nextStabVal, 4)}:${_fmtFixedHalfUpJs(prevDiffVal, 4)}:${_fmtFixedHalfUpJs(nextDiffVal, 4)}:${_fmtFixedHalfUpJs(schedVal, 4)}`;
+        const existingHistCounts = new Map();
+        const orphanHistByKey = new Map();
+        existingHist.forEach((h) => {
+          if (!h || typeof h !== "object") return;
+          const hcid = Number(h.card_id || 0);
+          const ep = _parseEpochSecV9Js(h.reviewed_at_epoch_sec, h.at || h.reviewed_at || h.timestamp);
+          const rt = Math.max(1, Math.min(4, Number(h.rating || 3)));
+          const ps = Number.isFinite(Number(h.prev_stability)) ? Number(h.prev_stability) : 0;
+          const ns = Number.isFinite(Number(h.next_stability)) ? Number(h.next_stability) : 0;
+          const k = _revDedupKey(hcid, ep, rt, ps, ns);
+          existingHistCounts.set(k, (existingHistCounts.get(k) || 0) + 1);
+          if (hcid > 0 && !activeCardIdsJs.has(hcid)) {
+            const pd = Number.isFinite(Number(h.prev_difficulty)) ? Number(h.prev_difficulty) : 0;
+            const nd = Number.isFinite(Number(h.next_difficulty)) ? Number(h.next_difficulty) : 0;
+            const sd = Number.isFinite(Number(h.scheduled_days)) ? Number(h.scheduled_days) : 0;
+            const ok = _orphanRevKey(ep, rt, ps, ns, pd, nd, sd);
+            if (!orphanHistByKey.has(ok)) orphanHistByKey.set(ok, []);
+            orphanHistByKey.get(ok).push(h);
           }
         });
-        db.reviewHistory = existingHist.slice(-20000);
+        rawRevlogs.forEach((incH) => {
+          if (!incH || typeof incH !== "object") return;
+          const epochSec = _parseEpochSecV9Js(
+            incH.reviewed_at_epoch_sec,
+            incH.at || incH.reviewed_at || incH.timestamp
+          );
+          const ts = String(
+            incH.at || incH.reviewed_at || incH.timestamp || (epochSec > 0 ? new Date(epochSec * 1000).toISOString() : "")
+          ).slice(0, 64);
+          const rawCid = Number(incH.card_id || 0);
+          const cid = cardIdMap.has(rawCid)
+            ? cardIdMap.get(rawCid)
+            : -Math.max(1, Math.abs(Math.trunc(rawCid)));
+          const rating = Math.max(1, Math.min(4, Number(incH.rating || 3)));
+          const prevStab = Number.isFinite(Number(incH.prev_stability)) ? Number(incH.prev_stability) : 0;
+          const nextStab = Number.isFinite(Number(incH.next_stability)) ? Number(incH.next_stability) : 0;
+          const key = _revDedupKey(cid, epochSec, rating, prevStab, nextStab);
+          const rem = existingHistCounts.get(key) || 0;
+          if (rem > 0) {
+            existingHistCounts.set(key, rem - 1);
+          } else {
+            if (newlyInsertedCardIds.has(cid)) {
+              const pd = Number.isFinite(Number(incH.prev_difficulty)) ? Number(incH.prev_difficulty) : 0;
+              const nd = Number.isFinite(Number(incH.next_difficulty)) ? Number(incH.next_difficulty) : 0;
+              const sd = Number.isFinite(Number(incH.scheduled_days)) ? Number(incH.scheduled_days) : 0;
+              const ok = _orphanRevKey(epochSec, rating, prevStab, nextStab, pd, nd, sd);
+              const orphanList = orphanHistByKey.get(ok);
+              if (orphanList && orphanList.length > 0) {
+                const prefIdx = orphanList.findIndex((row) => Number(row.card_id || 0) === rawCid);
+                const reboundRow = orphanList.splice(prefIdx >= 0 ? prefIdx : 0, 1)[0];
+                reboundRow.card_id = cid;
+                return;
+              }
+            }
+            const entry = {
+              card_id: cid,
+              rating,
+              reviewed_at_epoch_sec: epochSec,
+              at: ts || (isV9Schema ? "" : new Date().toISOString()),
+            };
+            if (incH.interaction_mode !== undefined) entry.interaction_mode = _sliceCodePointsJs(String(incH.interaction_mode), 32);
+            if (incH.evidence_class !== undefined) entry.evidence_class = _sliceCodePointsJs(String(incH.evidence_class), 32);
+            if (Number.isFinite(Number(incH.attempt_count))) entry.attempt_count = Math.max(1, Math.trunc(Number(incH.attempt_count)));
+            if (Number.isFinite(Number(incH.hint_used))) entry.hint_used = Math.max(0, Math.trunc(Number(incH.hint_used)));
+            if (incH.prev_state !== undefined) entry.prev_state = String(incH.prev_state).slice(0, 24);
+            if (incH.next_state !== undefined) entry.next_state = String(incH.next_state).slice(0, 24);
+            if (Number.isFinite(Number(incH.prev_quiz_stage))) entry.prev_quiz_stage = Math.max(0, Math.min(2, Math.trunc(Number(incH.prev_quiz_stage))));
+            if (Number.isFinite(Number(incH.next_quiz_stage))) entry.next_quiz_stage = Math.max(0, Math.min(2, Math.trunc(Number(incH.next_quiz_stage))));
+            if (Number.isFinite(Number(incH.prev_stability))) entry.prev_stability = Number(incH.prev_stability);
+            if (Number.isFinite(Number(incH.next_stability))) entry.next_stability = Number(incH.next_stability);
+            if (Number.isFinite(Number(incH.prev_difficulty))) entry.prev_difficulty = Number(incH.prev_difficulty);
+            if (Number.isFinite(Number(incH.next_difficulty))) entry.next_difficulty = Number(incH.next_difficulty);
+            if (Number.isFinite(Number(incH.scheduled_days))) entry.scheduled_days = Number(incH.scheduled_days);
+            if (Number.isFinite(Number(incH.elapsed_days))) entry.elapsed_days = Number(incH.elapsed_days);
+            if (Number.isFinite(Number(incH.retrievability))) entry.retrievability = Number(incH.retrievability);
+            if (Number.isFinite(Number(incH.algo_version))) entry.algo_version = Number(incH.algo_version);
+            existingHist.push(entry);
+          }
+        });
+        db.reviewHistory = existingHist;
       }
 
-      const rawPacks = Array.isArray(b.unlocked_pack_ids)
-        ? b.unlocked_pack_ids
-        : Array.isArray(b.unlocked_packs)
-        ? b.unlocked_packs
+      if (isV9Schema && Number.isFinite(Number(restoreSrc.algo_version))) {
+        db.algoVersion = Math.trunc(Number(restoreSrc.algo_version));
+      }
+      if (Array.isArray(restoreSrc.fsrs_weights) && (restoreSrc.fsrs_weights.length === 19 || restoreSrc.fsrs_weights.length === 21)) {
+        const cleanW = restoreSrc.fsrs_weights.map((w) => Number(w));
+        if (cleanW.every((w) => Number.isFinite(w))) {
+          db.fsrsWeights = cleanW;
+        }
+      }
+
+      const rawPacks = Array.isArray(restoreSrc.unlocked_packs)
+        ? restoreSrc.unlocked_packs
+        : Array.isArray(restoreSrc.unlocked_pack_ids)
+        ? restoreSrc.unlocked_pack_ids
         : null;
       if (rawPacks) {
         const cleanPacks = rawPacks
           .map((pid) => String(pid || "").trim().slice(0, 128))
           .filter((pid) => pid && pid !== "__proto__" && pid !== "constructor" && pid !== "prototype")
-          .slice(0, 100);
-        const packSet = new Set(["pack.free.starter_k12"].concat(db.unlockedPackIds || []).concat(cleanPacks));
+          .slice(0, 200);
+        const basePacks = Array.isArray(db.unlockedPackIds)
+          ? db.unlockedPackIds
+          : isV9Schema
+          ? []
+          : ["pack.free.starter_k12"];
+        const packSet = new Set(basePacks.concat(cleanPacks));
         db.unlockedPackIds = Array.from(packSet);
       }
-      saveDb(db);
+      const savedOk = saveDb(db, { forbidCompaction: true });
+      const saveStatus = getLastSaveStatus();
+      if (!savedOk || (saveStatus && saveStatus.compacted)) {
+        return {
+          ok: false,
+          standalone: true,
+          error_code: (saveStatus && saveStatus.error_code) || "STORAGE_QUOTA_EXCEEDED",
+          error: "저장소 용량 한도로 인해 무손실 백업 복원을 저장할 수 없습니다.",
+        };
+      }
       return {
         ok: true,
         standalone: true,
@@ -1400,11 +2180,12 @@
         new_cards: importedCards,
         updated_cards: updatedCards,
         total_cards: db.cards.length,
+        total_revlogs: Array.isArray(db.reviewHistory) ? db.reviewHistory.length : 0,
       };
     }
 
-    function importBackupJson(backupPayload) {
-      const res = importBackupPayload(backupPayload);
+    function importBackupJson(backupPayload, opts) {
+      const res = importBackupPayload(backupPayload, opts);
       if (!res || !res.ok) {
         throw new Error((res && res.error_code) || "BACKUP_IMPORT_FAILED");
       }
@@ -1957,8 +2738,10 @@
       decomposeLeechCard,
       exportBackupPayload,
       exportBackupJson,
+      exportBackupV9Json,
       importBackupPayload,
       importBackupJson,
+      _fmtFixedHalfUpJs,
       exportDeckShareToken,
       importDeckShareToken,
       getCommercialDashboard,

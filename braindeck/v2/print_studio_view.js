@@ -55,7 +55,17 @@
   let statusNotice = "";
   let reviewCursor = 0;
 
-  // Restore atomic { docJson, imageSrc } bundle (Fail-Closed on corrupt save: never clobber corrupt storage!).
+  const BlobStore = window.BrainDeckV2BlobStore || null;
+  const OCC_BLOB_KEY = "occ_active";
+  const IDB_REF_PREFIX = "idb:";
+  const SAFE_IMG_SRC_RE = /^data:image\//i;
+  let activeIdbKey = null;
+  let pendingIdbKey = null;
+  let persistSeq = 0;
+  let restoreInFlight = false;
+  let deferredPersist = false;
+
+  // Restore atomic { docJson, imageSrc | imageRef } bundle (Fail-Closed on corrupt save: never clobber corrupt storage!).
   try {
     const rawBundle = window.localStorage.getItem(OCC_BUNDLE_KEY);
     if (rawBundle) {
@@ -67,8 +77,11 @@
         statusNotice = "저장 데이터 손상 (E_CORRUPT_OCCLUSION)";
       } else {
         const doc = printStore.getSnapshot().occlusionDoc;
-        if (typeof parsed.imageSrc === "string" && parsed.imageSrc) {
+        if (typeof parsed.imageSrc === "string" && SAFE_IMG_SRC_RE.test(parsed.imageSrc)) {
           activeImageSrc = parsed.imageSrc;
+        } else if (typeof parsed.imageRef === "string" && parsed.imageRef.startsWith(IDB_REF_PREFIX) && BlobStore && BlobStore.isSupported()) {
+          activeImageSrc = null;
+          pendingIdbKey = parsed.imageRef.slice(IDB_REF_PREFIX.length);
         } else {
           activeImageSrc = doc.cardGuid === DEFAULT_CARD_GUID ? DEFAULT_WORKSHEET_SVG : null;
         }
@@ -126,16 +139,64 @@
     el.occImage.src = pendingImageReset.src;
   }
 
-  function _persistOcc() {
-    if (storageCorrupt) return false;
+  function _writeBundleSync(bundle) {
     try {
-      const payload = JSON.stringify({ docJson: printStore.serializeOcclusion(), imageSrc: activeImageSrc || "" });
-      window.localStorage.setItem(OCC_BUNDLE_KEY, payload);
+      window.localStorage.setItem(OCC_BUNDLE_KEY, JSON.stringify(bundle));
       return true;
     } catch (_e) {
-      statusNotice = "저장 실패 (스토리지 용량/권한 확인)";
       return false;
     }
+  }
+
+  function _persistOcc() {
+    if (storageCorrupt) return false;
+    if (restoreInFlight) {
+      deferredPersist = true;
+      return true;
+    }
+    const mySeq = (persistSeq += 1);
+    const src = activeImageSrc || "";
+    const docJson = printStore.serializeOcclusion();
+    const offload = Boolean(BlobStore && BlobStore.isSupported() && src.length > BlobStore.INLINE_THRESHOLD);
+    if (!offload) {
+      const ok = _writeBundleSync({ docJson, imageSrc: src });
+      if (!ok) {
+        statusNotice = "저장 실패 (스토리지 용량/권한 확인)";
+        return false;
+      }
+      if (activeIdbKey && BlobStore) {
+        const staleKey = activeIdbKey;
+        activeIdbKey = null;
+        Promise.resolve().then(() => BlobStore.deleteImage(staleKey)).catch(() => {});
+      }
+      return true;
+    }
+    const nextKey = `${OCC_BLOB_KEY}:${Date.now()}_${mySeq}`;
+    Promise.resolve()
+      .then(() => BlobStore.putImage(nextKey, src))
+      .catch(() => false)
+      .then((idbOk) => {
+        if (mySeq !== persistSeq || storageCorrupt) {
+          if (idbOk) Promise.resolve().then(() => BlobStore.deleteImage(nextKey)).catch(() => {});
+          return;
+        }
+        if (idbOk) {
+          if (_writeBundleSync({ docJson, imageRef: IDB_REF_PREFIX + nextKey })) {
+            const prevKey = activeIdbKey;
+            activeIdbKey = nextKey;
+            if (prevKey && prevKey !== nextKey) {
+              Promise.resolve().then(() => BlobStore.deleteImage(prevKey)).catch(() => {});
+            }
+            return;
+          }
+          Promise.resolve().then(() => BlobStore.deleteImage(nextKey)).catch(() => {});
+        }
+        if (_writeBundleSync({ docJson, imageSrc: src })) return;
+        _writeBundleSync({ docJson });
+        statusNotice = "이미지 오프라인 캐시 저장 실패 — 다시 첨부 필요";
+        renderPrintStudio();
+      });
+    return true;
   }
 
   if (el.occImage) {
@@ -144,6 +205,8 @@
         const asset = pendingImageReset;
         pendingImageReset = null;
         if (asset.seq !== uploadSeq) return;
+        restoreInFlight = false;
+        deferredPersist = false;
         const w = el.occImage.naturalWidth || 800;
         const h = el.occImage.naturalHeight || 500;
         storageCorrupt = false;
@@ -162,6 +225,30 @@
     });
     if (!storageCorrupt && activeImageSrc) {
       el.occImage.src = activeImageSrc;
+    } else if (!storageCorrupt && pendingIdbKey && BlobStore) {
+      const restoreKey = pendingIdbKey;
+      const restoreUploadSeq = uploadSeq;
+      restoreInFlight = true;
+      Promise.resolve()
+        .then(() => BlobStore.getImage(restoreKey))
+        .catch(() => null)
+        .then((dataUrl) => {
+          restoreInFlight = false;
+          if (uploadSeq !== restoreUploadSeq || pendingImageReset !== null || storageCorrupt) return;
+          if (dataUrl && SAFE_IMG_SRC_RE.test(dataUrl)) {
+            activeIdbKey = restoreKey;
+            activeImageSrc = dataUrl;
+            el.occImage.src = dataUrl;
+          } else {
+            printStore.setImageLoaded(false);
+            statusNotice = "이미지 복원 실패 — 다시 첨부 필요";
+            renderPrintStudio();
+          }
+          if (deferredPersist) {
+            deferredPersist = false;
+            _persistOcc();
+          }
+        });
     } else {
       printStore.setImageLoaded(false);
     }

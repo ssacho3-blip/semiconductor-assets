@@ -245,7 +245,8 @@
       }
     }
 
-    function saveDb(db) {
+    function saveDb(db, opts) {
+      const allowCompaction = Boolean(opts && opts.allowCompaction === true) && !(opts && opts.forbidCompaction);
       const prevMemoryDbRaw = memoryDbRaw;
       let serialized = JSON.stringify(db);
       if (storageObj) {
@@ -254,6 +255,16 @@
           memoryDbRaw = serialized;
           lastSaveStatus = { ok: true, compacted: false, error: null };
         } catch (quotaErr) {
+          if (!allowCompaction) {
+            memoryDbRaw = prevMemoryDbRaw;
+            lastSaveStatus = {
+              ok: false,
+              compacted: false,
+              error_code: "STORAGE_QUOTA_EXCEEDED",
+              error: String((quotaErr && quotaErr.message) || quotaErr || "QUOTA_EXCEEDED"),
+            };
+            return false;
+          }
           try {
             if (Array.isArray(db.reviewHistory) && db.reviewHistory.length > 200) {
               db.reviewHistory = db.reviewHistory.slice(-200).map((h) => {
@@ -1124,20 +1135,31 @@
       );
       const rating = c4.effective_rating;
 
-      const lastEvTs = prevEvents.length > 0 ? Number(prevEvents[prevEvents.length - 1].ts_ms || nowMs) : nowMs;
+      const parsedLastRevMs = card.last_review_at ? Date.parse(String(card.last_review_at)) : NaN;
+      const lastEvTs =
+        prevEvents.length > 0
+          ? Number(prevEvents[prevEvents.length - 1].ts_ms || nowMs)
+          : Number.isFinite(parsedLastRevMs)
+          ? parsedLastRevMs
+          : nowMs;
       const elapsedDaysForStep = Math.max(0.0, (nowMs - lastEvTs) / DAY_MS_V56);
-      const fsrsStepOut = stepFsrs5(
-        {
-          state: card.state || "new",
-          reps: Number(card.reps || 0),
-          lapses: Number(card.lapses || 0),
-          stability: Number(card.stability || 0.0),
-          difficulty: Number(card.difficulty || 0.0),
-        },
-        rating,
-        elapsedDaysForStep,
-        0.90
-      );
+      const stepMem = {
+        state: card.state || "new",
+        reps: Number(card.reps || 0),
+        lapses: Number(card.lapses || 0),
+        stability: Number(card.stability || 0.0),
+        difficulty: Number(card.difficulty || 0.0),
+      };
+      const dbWeights = Array.isArray(db.fsrsWeights) ? db.fsrsWeights : [];
+      const mvmRef =
+        (typeof globalThis !== "undefined" && globalThis.BrainDeckMarketUpgradeVM) ||
+        (typeof require === "function" ? (() => { try { return require("./market_upgrade_vm.js"); } catch (_e) { return null; } })() : null);
+      const fsrsStepOut =
+        dbWeights.length === 21 && mvmRef && typeof mvmRef.stepFsrs6Pure === "function"
+          ? mvmRef.stepFsrs6Pure(stepMem, rating, elapsedDaysForStep, 0.90, dbWeights, elapsedDaysForStep < 1.0)
+          : dbWeights.length === 19
+          ? stepFsrs5(stepMem, rating, elapsedDaysForStep, 0.90, dbWeights)
+          : stepFsrs5(stepMem, rating, elapsedDaysForStep, 0.90);
 
       db.reviewHistory.push({
         card_id: card.card_id,
@@ -1176,12 +1198,25 @@
           idem_key: `idem_${card.card_id}_${nowMs}_${prevEvents.length + 1}`,
         },
       ]);
+      const preserveRestoredMemory =
+        Number(card.reps || 0) > prevEvents.length ||
+        Boolean(card.restored_fsrs_anchor) ||
+        dbWeights.length === 21 ||
+        dbWeights.length === 19;
       const folded = foldReviewEvents(nextEvents);
       card.review_events = nextEvents;
-      card.reps = folded.reps;
-      card.lapses = folded.lapses;
-      card.stability = quantize1e6(folded.s * c4.effective_interval_factor);
-      card.difficulty = folded.d;
+      if (preserveRestoredMemory && fsrsStepOut && fsrsStepOut.memory) {
+        card.reps = Number(fsrsStepOut.memory.reps);
+        card.lapses = Number(fsrsStepOut.memory.lapses);
+        card.stability = quantize1e6(Number(fsrsStepOut.memory.stability) * c4.effective_interval_factor);
+        card.difficulty = Number(fsrsStepOut.memory.difficulty);
+      } else {
+        card.reps = folded.reps;
+        card.lapses = folded.lapses;
+        card.stability = quantize1e6(folded.s * c4.effective_interval_factor);
+        card.difficulty = folded.d;
+      }
+      card.last_review_at = new Date(nowMs).toISOString();
       card.retrievability = fsrsStepOut.retrievability_before;
 
       const prevStateNorm = String(card.state || "new").toLowerCase();

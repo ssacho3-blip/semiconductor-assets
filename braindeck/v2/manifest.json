@@ -1,7 +1,7 @@
 {
   "name": "BrainDeck V2 — 3-Mode 스마트 암기",
   "short_name": "BrainDeck V2",
-  "version": "2.0.0",
+  "version": "2.1.2",
   "description": "어린이·중고등·성인 3모드 셸, 단일 Rust/WASM FSRS-6 코어, 학원 프린트 2트랙 및 오프라인 PWA",
   "start_url": "./index.html",
   "scope": "./",

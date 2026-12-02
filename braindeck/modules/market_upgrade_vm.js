@@ -31,11 +31,11 @@
   const FAMILY_ALL_IN_ONE_PASS_ID = "pass.family.all_in_one";
   const FAMILY_ALL_IN_ONE_PASS_PRICE_KRW = 14900;
   const DEFAULT_FSRS6_WEIGHTS = Object.freeze([
-    0.2172, 1.1771, 3.2602, 16.1507, 7.0114,
-    0.5700, 2.0966, 0.0069, 1.5261, 0.1120,
-    1.0178, 1.8490, 0.1133, 0.3127, 2.2934,
-    0.2191, 3.0004, 0.7536, 0.3332, 0.1437,
-    0.2000,
+    0.2120, 1.2931, 2.3065, 8.2956, 6.4133,
+    0.8334, 3.0194, 0.0010, 1.8722, 0.1666,
+    0.7960, 1.4835, 0.0614, 0.2629, 1.6483,
+    0.6014, 1.8729, 0.5425, 0.0912, 0.0658,
+    0.1542,
   ]);
 
   function clampNum(val, lo, hi) {
@@ -58,12 +58,23 @@
     return Number.isFinite(r) ? clampNum(r, 0.0001, 1.0) : 0.0;
   }
 
+  function roundTiesEvenJs(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 0;
+    const fl = Math.floor(n);
+    const diff = n - fl;
+    if (Math.abs(diff - 0.5) < 1e-12) {
+      return fl % 2 === 0 ? fl : fl + 1;
+    }
+    return Math.round(n);
+  }
+
   function computeNextIntervalV6(stability, desiredRetention = 0.90, maxInterval = 36500, w20 = DEFAULT_FSRS6_WEIGHTS[20]) {
     const s = clampNum(Number(stability || 0.1), 0.1, 36500.0);
     const dr = clampNum(Number(desiredRetention || 0.90), 0.70, 0.99);
     const { decay, factor } = fsrs6DecayAndFactor(w20);
     const raw = (s / factor) * (Math.pow(dr, 1.0 / decay) - 1.0);
-    return Math.max(1, Math.min(Number(maxInterval) || 36500, Math.round(raw)));
+    return Math.max(1, Math.min(Number(maxInterval) || 36500, roundTiesEvenJs(raw)));
   }
 
   function stepFsrs6Pure(memory, rating, elapsedDays = 0.0, desiredRetention = 0.90, weights = DEFAULT_FSRS6_WEIGHTS, sameDay = false, wasmBridge = null) {
