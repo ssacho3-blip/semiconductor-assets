@@ -393,7 +393,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.2.0",
+    version: "2.3.0",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {
@@ -418,10 +418,6 @@
   };
 
   render();
-
-  if (_detectPlatform() !== "android_capacitor" && typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
 
   const rollbackLink = document.getElementById("v2-link-rollback-v1");
   if (rollbackLink) {

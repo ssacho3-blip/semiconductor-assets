@@ -447,3 +447,4 @@ body[data-theme="dark"] .v2-rate-interval { background-color: rgba(255, 255, 255
   .v2-session-panel { padding: 4px 7px; gap: 3px; }
   .v2-footer-links { padding-top: 2px; }
 }
+.v2-update-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

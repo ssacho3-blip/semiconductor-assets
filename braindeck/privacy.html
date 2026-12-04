@@ -23,7 +23,7 @@
   <main>
     <div class="back-bar"><a class="back-link" href="./v2/index.html">← BrainDeck 학습 화면으로 돌아가기</a></div>
     <h1>BrainDeck (브레인덱) 개인정보처리방침</h1>
-    <p class="meta">패키지 ID: <code>com.braindeck.app</code> · 시행일 / 최종 수정일: 2026-12-02</p>
+    <p class="meta">패키지 ID: <code>com.braindeck.app</code> · 시행일 / 최종 수정일: 2026-12-04</p>
 
     <div class="box">
       <strong>핵심 요약:</strong> BrainDeck은 <strong>100% 오프라인·온디바이스 학습 앱</strong>입니다. 회원가입을 요구하지 않으며, 어떠한 개인정보·학습 기록·사진도 외부 서버로 수집하거나 전송하지 않습니다.
@@ -36,6 +36,7 @@
     <ul>
       <li><strong>로컬 전용 저장:</strong> 사용자가 생성한 학습 덱, 카드, 복습 기록(FSRS-6), 프린트 가리기 이미지는 오직 사용자의 기기 내부(<code>localStorage</code>, <code>IndexedDB</code>, 앱 전용 캐시)에만 저장됩니다.</li>
       <li><strong>온디바이스 OCR 및 발음(TTS):</strong> 이미지 텍스트 인식 및 음성 발음 읽기 기능은 기기 내 엔진(Google ML Kit 온디바이스 모델, Android 기본 TTS / 브라우저 Web Speech API)만 사용하며 외부 서버로 업로드하지 않습니다.</li>
+      <li><strong>읽기 전용 정적 번들 자동 업데이트(HTTPS OTA):</strong> 앱은 최신 UI·기능·기본 학습팩을 자동 반영하기 위해 GitHub Pages의 정적 번들 매니페스트(SHA-256 무결성 검증)를 읽기 전용 HTTPS로 확인할 수 있습니다. 이 과정에서 어떠한 개인정보, 기기 식별자, 학습 기록도 외부로 전송하지 않으며, 오프라인 환경에서도 100% 정상 동작합니다.</li>
       <li><strong>사용자 주도 백업·공유 및 기기 간 직접 이전:</strong> JSON 백업 저장/복원(SAF) 및 오프라인 가족 공유 코드(<code>bdshare1:</code>)는 사용자가 직접 실행할 때만 기기 내에서 동작합니다. 기기 교체 시 OS 케이블/로컬 기기 간 직접 이전(<code>device-transfer</code>) 외 외부 클라우드 자동 백업은 비활성화(<code>allowBackup="false"</code>)되어 있습니다.</li>
     </ul>
 
@@ -54,10 +55,11 @@
     <hr />
 
     <h1>Privacy Policy (English Summary)</h1>
-    <p class="meta">Package: <code>com.braindeck.app</code> · Effective / Last Updated: 2026-12-02</p>
+    <p class="meta">Package: <code>com.braindeck.app</code> · Effective / Last Updated: 2026-12-04</p>
     <ul>
       <li><strong>Zero Data Collection:</strong> BrainDeck operates fully offline on-device. We do not collect, transmit, sell, or share any personal information, study history, or user images.</li>
       <li><strong>No Ads or Third-Party Trackers:</strong> The app contains zero advertising SDKs, analytics trackers, or external telemetry endpoints.</li>
+      <li><strong>Read-Only Static Bundle Auto-Update (HTTPS OTA):</strong> To deliver UI, feature, and default study-pack improvements automatically, the app may perform read-only HTTPS checks against pinned GitHub Pages static bundle manifests verified via SHA-256. Zero personal data, device identifiers, or study records are ever transmitted, and the app remains 100% functional offline.</li>
       <li><strong>Local-Only Storage &amp; User-Initiated Backup:</strong> Decks, review schedules, and study images remain strictly in on-device storage (<code>localStorage</code>, <code>IndexedDB</code>, app-private cache) with Android cloud auto-backup disabled (<code>allowBackup="false"</code>). Export/import occurs only when explicitly triggered by the user via system file pickers (SAF).</li>
       <li><strong>Children's Privacy (Families Policy):</strong> Kids Mode isolates study screens behind a parental arithmetic gate, blocks external navigation, and collects zero data from children.</li>
     </ul>

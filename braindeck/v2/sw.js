@@ -1,7 +1,7 @@
 /* BrainDeck V2.0 Official Release — Web-Only Offline Service Worker (Wave W4/W7).
  * Strictly registered ONLY on Web/iOS PWA (NEVER inside native Android Capacitor WebView).
  */
-const CACHE_NAME = "braindeck-v2-shell-v2.2.0-b211";
+const CACHE_NAME = "braindeck-v2-shell-v2.3.0-b212";
 const V2_SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const V2_SHELL_ASSETS = [
   "./blob_store.js",
   "./native_bridge.js",
   "./app.js",
+  "./auto_update_view.js",
   "./print_studio_view.js",
   "./library_view.js",
   "./deck_crud_view.js",
@@ -29,6 +30,7 @@ const V2_SHELL_ASSETS = [
   "./viewmodels/persona_home_viewmodel.js",
   "./viewmodels/fsrs_preview_viewmodel.js",
   "./viewmodels/deck_crud_viewmodel.js",
+  "./viewmodels/auto_update_viewmodel.js",
   "../modules/rust_wasm_core.js",
   "../wasm/braindeck_core.wasm",
   "../icon.svg",
@@ -40,8 +42,13 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) => cache.addAll(V2_SHELL_ASSETS))
-      .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "BRAINDECK_SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -63,6 +70,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.endsWith("/ota_manifest.json") || url.pathname.endsWith("/sw.js")) return;
 
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
