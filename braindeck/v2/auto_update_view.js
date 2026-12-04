@@ -177,14 +177,24 @@
     } catch (_e) {}
   }
 
+  function _setCheckStatusText(text) {
+    const el = document.getElementById("v2-update-status-readout");
+    if (el && typeof text === "string") el.textContent = text;
+  }
+
   function _initAndroidOtaLifecycle() {
     const b = _bridge();
     const status = _readAndroidOtaStatus();
     const badge = document.getElementById("v2-app-version");
+    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.0";
+    const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 213;
+    const badgeText = VM.formatVersionBadge(baseName, baseCode, status);
     if (badge && status && status.source === "ota") {
-      const baseName = (window.__braindeck && window.__braindeck.version) || "2.3.0";
-      const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 212;
-      badge.textContent = VM.formatVersionBadge(baseName, baseCode, status);
+      badge.textContent = badgeText;
+    }
+    if (status) {
+      const srcLabel = status.source === "ota" ? "OTA 자동 적용 중" : "APK 기본 번들";
+      _setCheckStatusText(badgeText + " · " + srcLabel);
     }
     if (window.__braindeck && typeof window.__braindeck.onRender === "function") {
       window.__braindeck.onRender(() => _tryConfirmAndroidBootHealthy());
@@ -192,12 +202,28 @@
     window.setTimeout(() => _tryConfirmAndroidBootHealthy(), 0);
   }
 
-  function _triggerWebUpdateCheck(force) {
-    if (!swRegistration || typeof swRegistration.update !== "function") return;
+  function _triggerWebUpdateCheck(force, userInitiated) {
+    if (!swRegistration || typeof swRegistration.update !== "function") {
+      if (userInitiated) _setCheckStatusText("현재 브라우저에서 오프라인 서비스워커를 지원하지 않습니다.");
+      return;
+    }
     const now = Date.now();
     if (!force && VM.shouldThrottleCheck(lastCheckedMs, now, VM.DEFAULT_CHECK_INTERVAL_MS)) return;
     lastCheckedMs = now;
-    swRegistration.update().catch(() => {});
+    if (userInitiated) _setCheckStatusText(VM.formatUpdateCheckStatus("checking"));
+    swRegistration
+      .update()
+      .then(() => {
+        if (!userInitiated) return;
+        if (swRegistration && (swRegistration.installing || swRegistration.waiting)) {
+          _setCheckStatusText(VM.formatUpdateCheckStatus("ready"));
+        } else {
+          _setCheckStatusText(VM.formatUpdateCheckStatus("up_to_date"));
+        }
+      })
+      .catch(() => {
+        if (userInitiated) _setCheckStatusText(VM.formatUpdateCheckStatus("offline_or_fetch_failed"));
+      });
   }
 
   function _initWebPwaAutoUpdate() {
@@ -256,14 +282,29 @@
     });
   }
 
+  const checkNowBtn = document.getElementById("v2-btn-check-update-now");
+  if (checkNowBtn) {
+    checkNowBtn.addEventListener("click", () => {
+      _setCheckStatusText(VM.formatUpdateCheckStatus("checking"));
+      window.BrainDeckV2AutoUpdate.checkNow();
+    });
+  }
+
   window.__braindeckOtaEvent = function (payload) {
     if (!payload || typeof payload !== "object") return;
-    if (payload.state === "ready") {
+    const st = String(payload.state || "");
+    _setCheckStatusText(
+      VM.formatUpdateCheckStatus(st, {
+        versionName: payload.versionName || "",
+        versionCode: Number(payload.versionCode || 0),
+      })
+    );
+    if (st === "ready") {
       _handleUpdateReady("android_ota", {
         versionName: payload.versionName || "",
         versionCode: Number(payload.versionCode || 0),
       });
-    } else if (payload.state === "apply_failed") {
+    } else if (st === "apply_failed") {
       _recoverFailedApply();
     }
   };
@@ -274,7 +315,7 @@
       if (_isAndroidNative() && b && typeof b.checkOtaUpdateNow === "function") {
         try { return Boolean(b.checkOtaUpdateNow()); } catch (_e) { return false; }
       }
-      _triggerWebUpdateCheck(true);
+      _triggerWebUpdateCheck(true, true);
       return true;
     },
     getPendingUpdate: function () { return pendingUpdateInfo; },

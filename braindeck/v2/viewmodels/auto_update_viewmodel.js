@@ -115,6 +115,23 @@
     };
   }
 
+  function formatUpdateCheckStatus(state, meta) {
+    const s = typeof state === "string" ? state.trim() : "";
+    const m = meta && typeof meta === "object" ? meta : {};
+    const vName = typeof m.versionName === "string" ? m.versionName.trim() : "";
+    const vCode = Number.isInteger(m.versionCode) && m.versionCode > 0 ? m.versionCode : 0;
+    const tag = vName && vCode ? ("v" + vName + " · b" + vCode) : (vName ? ("v" + vName) : "");
+    if (s === "checking") return "업데이트 확인 중…";
+    if (s === "up_to_date") return "이미 최신 버전입니다.";
+    if (s === "ready") return tag ? ("새 버전(" + tag + ") 준비 완료") : "새 버전이 준비되었습니다.";
+    if (s === "throttled") return "잠시 후 다시 확인할 수 있습니다.";
+    if (s === "in_flight") return "이미 업데이트를 확인 중입니다.";
+    if (s === "offline_or_fetch_failed") return "오프라인 상태이거나 서버에 연결할 수 없습니다.";
+    if (s === "apply_failed") return "업데이트 적용에 실패했습니다. 다시 시도해 주세요.";
+    if (s.startsWith("rejected:")) return "보안·호환성 검증으로 보류됨 (" + s.slice(9) + ")";
+    return "자동 업데이트 대기";
+  }
+
   const api = {
     DEFAULT_CHECK_INTERVAL_MS,
     DEFAULT_RELOAD_WINDOW_MS,
@@ -125,6 +142,7 @@
     decideReloadPolicy,
     formatVersionBadge,
     formatUpdateBanner,
+    formatUpdateCheckStatus,
   };
 
   if (typeof module !== "undefined" && module.exports) {

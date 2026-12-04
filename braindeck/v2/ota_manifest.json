@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.3.0",
-  "version_code": 212,
+  "version_name": "2.4.0",
+  "version_code": 213,
   "min_native_shell_code": 212,
-  "bundle_sha256": "7c927a0a98aca1131d36124b4f1d209b1f956f1c6b42e5f3500b2f98cbdf4509",
-  "publisher_signature": "MEUCIQCTkzQSMbn5Rmml4nzdKpl42V6ERMS30utclgxhTj2SqgIgGnDAy+qPO76Z4gSOwr8/PFkequL7FmzUZt9WX/QghAY=",
+  "bundle_sha256": "fe1b45d3edf165cb6a162b9bfc6bc0bf83196e6783acd4c997f7d853366a90fb",
+  "publisher_signature": "MEUCICW0wc0zhz4bmXlCcBsJhAaqZNmOxcPXGqmdiqmtxgYRAiEA8t4ufSk+jGy92cgxVFZjTuAbqiMQ4yK6icsbr53GoqQ=",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,13 +29,13 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "572617ecee76fc5a5d852d0038196e77d5276cc84514e54f4a476699c9e03abc",
+      "sha256": "821c2fc310b80d7ab92d8a439be3c82b9b86623e0704215140aeb43e37b53de0",
       "bytes": 18931
     },
     {
       "path": "v2/auto_update_view.js",
-      "sha256": "923a56a9c8ba38c0fd63925b1d27ff2d724fd70babeb07f7b33786e5d058e8d2",
-      "bytes": 10217
+      "sha256": "143996426c267ef6debf686cac0783f26276f3103c0c1023c6b15155dd164da4",
+      "bytes": 11773
     },
     {
       "path": "v2/blob_store.js",
@@ -84,8 +84,8 @@
     },
     {
       "path": "v2/index.html",
-      "sha256": "6f29b2c5859396b41138f3a0d2a17d5d6cf129a5aa0fb95d35dff40b3ffde64b",
-      "bytes": 20511
+      "sha256": "d33c72eca8878f9630fda8d49c6ea704c565d0f620542e99324f35907ce64ff2",
+      "bytes": 22960
     },
     {
       "path": "v2/library_view.js",
@@ -94,13 +94,18 @@
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "9fb2c6372241e995f7b87711aaf7ab9150fdfcf2eaec1aa76f1d5a1abb247666",
+      "sha256": "6394d4cdfe580ff8406b1821814bc8b32de39456a8fbea029367f9c4a3b1daff",
       "bytes": 567
     },
     {
       "path": "v2/native_bridge.js",
-      "sha256": "386cedd5be8ea708209dceaeb5cbbf1695bf58142922b47bebf76f7bcfb08027",
-      "bytes": 5583
+      "sha256": "fba9a9cf0d8fd39afb743dfc931c0d0cfef92b63ea9d83ea19402210742d8fbd",
+      "bytes": 6337
+    },
+    {
+      "path": "v2/ocr_card_view.js",
+      "sha256": "8d2f91d03226734f016ddd845a53694d3ec4cf5a45288d99303ea73c3e4effee",
+      "bytes": 4641
     },
     {
       "path": "v2/persona_home_view.js",
@@ -111,6 +116,11 @@
       "path": "v2/print_studio_view.js",
       "sha256": "1aef9fc7e07747e5f063303dd7b596779d39c39df2eb560ddab80c3450ed5c1d",
       "bytes": 16997
+    },
+    {
+      "path": "v2/study_analytics_view.js",
+      "sha256": "acd62e51dd93af3d22208aa0d383819448c424044988e58f48e7541e071222a3",
+      "bytes": 4360
     },
     {
       "path": "v2/study_enhancements_view.js",
@@ -124,13 +134,13 @@
     },
     {
       "path": "v2/sw.js",
-      "sha256": "691d22963e138912390a1feab0b33daea4002dff9fdfd9e9847e8107d9a1d0cd",
-      "bytes": 2588
+      "sha256": "29068361afc2cb944e32016af61b0ddf9c0a2895bf874cd162a0044420ba2154",
+      "bytes": 2730
     },
     {
       "path": "v2/viewmodels/auto_update_viewmodel.js",
-      "sha256": "046b05d8c2e0b7aa743206fc81b1630cb14c6d376be5237691f9e2342075a95f",
-      "bytes": 4834
+      "sha256": "4ba5b158e1530b53b577ed4707b408da4fef0b28fbea9c77bbb9a5d420977c6e",
+      "bytes": 6102
     },
     {
       "path": "v2/viewmodels/card_presenter_viewmodel.js",
@@ -153,6 +163,11 @@
       "bytes": 19486
     },
     {
+      "path": "v2/viewmodels/ocr_card_viewmodel.js",
+      "sha256": "4aef2d4839960a88340e90eaa08cdc1f0a807bce84a50f9fbb9aa4121cdcd61c",
+      "bytes": 6106
+    },
+    {
       "path": "v2/viewmodels/persona_home_viewmodel.js",
       "sha256": "cb472985fb763191663e8be0e48e4ecc0effa0f65f96254efe7283acebaa538e",
       "bytes": 5589
@@ -166,6 +181,11 @@
       "path": "v2/viewmodels/shell_viewmodel.js",
       "sha256": "884fd31f422b988258f816394ac2d591210397d45339049df3b4d0d7be2edcea",
       "bytes": 19687
+    },
+    {
+      "path": "v2/viewmodels/study_analytics_viewmodel.js",
+      "sha256": "d78b2e0157523ea8c00c4f78a686733952225094af520bb68c70e16e40526bef",
+      "bytes": 6647
     },
     {
       "path": "wasm/braindeck_core.wasm",

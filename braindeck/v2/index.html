@@ -84,6 +84,16 @@
             </div>
             <div id="v2-tts-chips" class="v2-chip-row"></div>
           </div>
+
+          <div class="v2-setting-row">
+            <div>
+              <span class="v2-setting-title">5. 앱 자동 업데이트 상태</span>
+              <span id="v2-update-status-readout" class="v2-setting-sub">v2.4.0 · b213 자동 업데이트 대기</span>
+            </div>
+            <div class="v2-chip-row">
+              <button type="button" id="v2-btn-check-update-now" class="v2-btn-quiet">지금 업데이트 확인</button>
+            </div>
+          </div>
         </section>
 
         <section id="v2-arena-section" class="v2-arena-card" aria-label="활성 학습 카드">
@@ -204,6 +214,15 @@
             <span id="v2-stats-summary-badge" class="v2-mono-meta">실측 집계</span>
           </div>
           <div id="v2-stats-tiles" class="v2-stats-grid"></div>
+          <div class="v2-section-label v2-label-spaced">최근 7일 연속 학습 · 정답률 (실측)</div>
+          <div id="v2-stats-7day-summary" class="v2-stats-grid"></div>
+          <div id="v2-stats-7day-bars" class="v2-chip-row"></div>
+          <div class="v2-panel-head v2-label-spaced">
+            <div class="v2-section-label v2-label-flush">약점 카드 (오답 집중 복습)</div>
+            <button type="button" id="v2-btn-start-weak-focus" class="v2-btn-primary">약점 카드 없음</button>
+          </div>
+          <p id="v2-weak-cards-empty" class="v2-setting-sub">아직 틀린 카드가 없습니다. 학습 중 '다시/어려움'을 누른 카드가 자동으로 모입니다.</p>
+          <ul id="v2-weak-cards-list" class="v2-preview-list"></ul>
           <div class="v2-section-label v2-label-spaced">덱별 진행 현황</div>
           <div id="v2-stats-decks" class="v2-deck-grid"></div>
         </section>
@@ -239,6 +258,16 @@
               </div>
             </div>
           </div>
+
+          <div class="v2-section-label v2-label-spaced">트랙 C · 사진 온디바이스 OCR 자동 카드 생성 (ML Kit 한국어·영어)</div>
+          <div class="v2-print-actions">
+            <button type="button" id="v2-btn-ocr-scan-photo" class="v2-btn-primary">사진 선택해 OCR 스캔</button>
+            <button type="button" id="v2-btn-ocr-extract" class="v2-btn-quiet">텍스트에서 카드 추출</button>
+            <button type="button" id="v2-btn-ocr-save-deck" class="v2-btn-quiet">OCR 덱으로 저장 후 학습</button>
+            <span id="v2-ocr-status" class="v2-mono-meta">대기</span>
+          </div>
+          <textarea id="v2-ocr-raw-text" class="v2-textarea" rows="3" placeholder="사진 OCR 결과가 여기에 채워지며, 직접 붙여넣어도 됩니다.&#10;예: 1. ephemeral 덧없는&#10;Q. 광합성 장소는? / A. 엽록체"></textarea>
+          <ul id="v2-ocr-preview-list" class="v2-preview-list"></ul>
         </section>
       </main>
 
@@ -295,7 +324,7 @@
       <button type="button" id="v2-btn-parent-gate" class="v2-subtle-link">보호자 확인</button>
       <a id="v2-link-privacy" class="v2-subtle-link" href="../privacy.html">개인정보처리방침</a>
       <a id="v2-link-rollback-v1" class="v2-subtle-link" href="../index.html">v1.1 화면으로 복귀</a>
-      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.3.0 · b212</span>
+      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.4.0 · b213</span>
     </footer>
   </div>
 
@@ -329,6 +358,8 @@
   <script src="./viewmodels/fsrs_preview_viewmodel.js"></script>
   <script src="./viewmodels/deck_crud_viewmodel.js"></script>
   <script src="./viewmodels/auto_update_viewmodel.js"></script>
+  <script src="./viewmodels/study_analytics_viewmodel.js"></script>
+  <script src="./viewmodels/ocr_card_viewmodel.js"></script>
   <script src="./blob_store.js"></script>
   <script src="./native_bridge.js"></script>
   <script src="./app.js"></script>
@@ -336,6 +367,8 @@
   <script src="./print_studio_view.js"></script>
   <script src="./library_view.js"></script>
   <script src="./deck_crud_view.js"></script>
+  <script src="./study_analytics_view.js"></script>
+  <script src="./ocr_card_view.js"></script>
   <script src="./persona_home_view.js"></script>
   <script src="./study_enhancements_view.js"></script>
 </body>

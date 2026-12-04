@@ -152,12 +152,36 @@
     });
   }
 
+  function hasNativeOcr() {
+    const b = _bridge();
+    return Boolean(b && typeof b.scanImageOcr === "function");
+  }
+
+  function scanImageOcr() {
+    const b = _bridge();
+    if (!b || typeof b.scanImageOcr !== "function") {
+      return Promise.resolve({ ok: false, error: "E_NATIVE_OCR_UNAVAILABLE" });
+    }
+    return new Promise((resolve) => {
+      if (pending.scanOcr) _settle("scanOcr", { ok: false, canceled: true });
+      pending.scanOcr = resolve;
+      try {
+        const launched = b.scanImageOcr();
+        if (!launched) _settle("scanOcr", { ok: false, error: "E_BRIDGE_REJECTED" });
+      } catch (_e) {
+        _settle("scanOcr", { ok: false, error: "E_BRIDGE_EXCEPTION" });
+      }
+    });
+  }
+
   window.BrainDeckV2NativeBridge = {
     isAndroidNative,
+    hasNativeOcr,
     speak,
     stopSpeaking,
     copyText,
     exportJsonBackup,
     importJsonBackup,
+    scanImageOcr,
   };
 })();
