@@ -96,7 +96,7 @@
     }
     // Exact boundary: `59.999s` (`nowMs < lockedUntilMs`) is LOCKED; `60.000s` (`nowMs >= lockedUntilMs`) is UNLOCKED.
     if (nowMs < state.lockedUntilMs) {
-      return { locked: true, remainingMs: state.lockedUntilMs - nowMs };
+      return { locked: true, remainingMs: Math.min(LOCKOUT_DURATION_MS, state.lockedUntilMs - nowMs) };
     }
     return { locked: false, remainingMs: 0 };
   }
@@ -178,6 +178,41 @@
     };
   }
 
+  function serializeGateState(state) {
+    const s = state && typeof state === "object" ? state : createGateState(0);
+    return JSON.stringify({
+      v: 1,
+      failedAttempts: Number.isInteger(s.failedAttempts) && s.failedAttempts >= 0 ? s.failedAttempts : 0,
+      lockedUntilMs: typeof s.lockedUntilMs === "number" && Number.isFinite(s.lockedUntilMs) ? s.lockedUntilMs : null,
+      tokenCounter: Number.isInteger(s.tokenCounter) && s.tokenCounter >= 0 ? s.tokenCounter : 0,
+    });
+  }
+
+  function hydrateGateState(rawJson, nowMs) {
+    if (typeof rawJson !== "string" || !rawJson.trim()) return createGateState(0);
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (!parsed || typeof parsed !== "object") return createGateState(0);
+      const tokenCounter = Number.isInteger(parsed.tokenCounter) && parsed.tokenCounter >= 0 ? parsed.tokenCounter : 0;
+      const failedAttempts = Number.isInteger(parsed.failedAttempts) && parsed.failedAttempts >= 0
+        ? Math.min(parsed.failedAttempts, MAX_FAILURES) : 0;
+      const rawLock = typeof parsed.lockedUntilMs === "number" && Number.isFinite(parsed.lockedUntilMs)
+        ? parsed.lockedUntilMs : null;
+      const validNow = typeof nowMs === "number" && Number.isFinite(nowMs);
+      const expired = rawLock !== null && validNow && nowMs >= rawLock;
+      const clampedLock = rawLock !== null && !expired && validNow
+        ? Math.min(rawLock, nowMs + LOCKOUT_DURATION_MS) : (expired ? null : rawLock);
+      return Object.freeze({
+        challenge: createChallenge(tokenCounter),
+        failedAttempts: expired ? 0 : failedAttempts,
+        lockedUntilMs: clampedLock,
+        tokenCounter,
+      });
+    } catch (_e) {
+      return createGateState(0);
+    }
+  }
+
   return Object.freeze({
     MAX_FAILURES,
     LOCKOUT_DURATION_MS,
@@ -185,6 +220,8 @@
     MAX_INPUT_LENGTH,
     createChallenge,
     createGateState,
+    serializeGateState,
+    hydrateGateState,
     normalizeParentalInput,
     isGateLocked,
     verifyParentalAnswer,

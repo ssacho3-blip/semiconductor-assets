@@ -41,9 +41,9 @@
     store.hydrateLibraryState(savedCards);
   }
   const savedSession = _readStorage(VM.STORAGE_KEYS.ACTIVE_SESSION);
-  if (savedSession) {
-    store.hydratePersistedSession(savedSession, Date.now(), _monoNow());
-  }
+  if (savedSession) store.hydratePersistedSession(savedSession, Date.now(), _monoNow());
+  const savedGate = _readStorage(VM.STORAGE_KEYS.GATE_STATE);
+  if (savedGate && typeof store.hydrateGateState === "function") store.hydrateGateState(savedGate, Date.now());
 
   let pendingModeSwitch = null;
   let forceStoreDrawerOpen = false;
@@ -110,12 +110,18 @@
     });
   }
 
+  function _persistSessionOnly() {
+    const ok = _writeStorage(VM.STORAGE_KEYS.ACTIVE_SESSION, store.serializeCurrentSession());
+    if (!ok) _showStatus("저장 공간 부족으로 세션 상태가 저장되지 않았습니다.", true);
+    return ok;
+  }
   function _persistState() {
     const snap = store.getSnapshot(Date.now());
     const ok1 = _writeStorage(VM.STORAGE_KEYS.MODE, snap.mode);
     const ok2 = _writeStorage(VM.STORAGE_KEYS.ACTIVE_SESSION, store.serializeCurrentSession());
     const ok3 = _writeStorage(VM.STORAGE_KEYS.CARDS_STATE, store.serializeLibraryState());
-    if (!ok1 || !ok2 || !ok3) {
+    const ok4 = typeof store.serializeGateState === "function" ? _writeStorage(VM.STORAGE_KEYS.GATE_STATE, store.serializeGateState()) : true;
+    if (!ok1 || !ok2 || !ok3 || !ok4) {
       _showStatus("저장 공간 부족으로 일부 변경사항이 저장되지 않았습니다. JSON 백업을 권장합니다.", true);
       return false;
     }
@@ -283,7 +289,7 @@
       }
       btn.addEventListener("click", () => {
         const effRating = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(rb.rating, Boolean(window.__braindeck && window.__braindeck.hintUsed)) : rb.rating;
-        const res = store.gradeCurrentCard(effRating, Date.now());
+        const res = store.gradeCurrentCard(effRating, Date.now(), new Date().getTimezoneOffset());
         if (!res.ok) _showStatus(`평가 오류: ${res.error_code}`, true);
         else _showStatus(effRating !== rb.rating ? "힌트를 확인해 [좋음] 간격으로 정직하게 기록했습니다." : "", false);
         _persistState();
@@ -348,10 +354,10 @@
   el.btnGateSubmit.addEventListener("click", () => {
     const res = store.submitParentGate(el.gateInput.value, Date.now());
     if (!res.ok) {
-      el.gateFeedback.textContent =
-        res.error_code === "E_GATE_LOCKED"
-          ? `3회 오류로 잠겼습니다 (${Math.ceil(res.remainingMs / 1000)}초 대기)`
-          : `확인 실패 (${res.error_code})`;
+      el.gateFeedback.textContent = res.error_code === "E_GATE_LOCKED"
+        ? `3회 오류로 잠겼습니다 (${Math.ceil(res.remainingMs / 1000)}초 대기)`
+        : `확인 실패 (${res.error_code})`;
+      if (typeof store.serializeGateState === "function") _writeStorage(VM.STORAGE_KEYS.GATE_STATE, store.serializeGateState());
       render();
       return;
     }
@@ -376,7 +382,8 @@
     } else if (["1", "2", "3", "4"].includes(ev.key)) {
       const snap = store.getSnapshot(Date.now());
       if (snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden && snap.modeMeta.ratingButtons.some((b) => String(b.rating) === ev.key)) {
-        store.gradeCurrentCard(Number(ev.key), Date.now());
+        const eff = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(Number(ev.key), Boolean(window.__braindeck && window.__braindeck.hintUsed)) : Number(ev.key);
+        store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset());
         _persistState();
         render();
       }
@@ -387,13 +394,13 @@
     const snap = store.getSnapshot(Date.now());
     if (snap.session.status === "active") {
       store.tickMiniSession(_monoNow());
-      _persistState();
+      _persistSessionOnly();
       render();
     }
   }, 1000);
 
   window.__braindeck = {
-    version: "2.4.0",
+    version: "2.4.1",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {
@@ -422,6 +429,8 @@
   const rollbackLink = document.getElementById("v2-link-rollback-v1");
   if (rollbackLink) {
     rollbackLink.addEventListener("click", (ev) => {
+      const snap = store.getSnapshot(Date.now());
+      if (snap.mode === "kids" && !snap.parentUnlocked) { ev.preventDefault(); _openParentGate(null); return; }
       if (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.launchLegacyV1 === "function") {
         ev.preventDefault();
         window.BrainDeckAndroidBridge.launchLegacyV1();

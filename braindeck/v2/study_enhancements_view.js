@@ -197,7 +197,10 @@
       snap.currentCard.memory,
       window.BrainDeckRustWasmCore,
       snap.modeMeta.ratingButtons,
-      snap.allowFsrsWrite
+      snap.allowFsrsWrite,
+      Date.now(),
+      snap.mode,
+      new Date().getTimezoneOffset()
     );
     row.querySelectorAll("button.v2-rate-btn").forEach((btn) => {
       const lbl = previews[btn.dataset.rating];
@@ -268,7 +271,8 @@
       if (!verdict) return;
       const snap = store.getSnapshot(Date.now());
       if (!snap.answerRevealed) return;
-      store.gradeCurrentCard(verdict.rating, Date.now());
+      const eff = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(verdict.rating, Boolean(window.__braindeck && window.__braindeck.hintUsed)) : verdict.rating;
+      store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset());
       bd.persistState();
       bd.showStatus(`스와이프 채점: ${verdict.label}`, false);
       bd.render();
@@ -280,19 +284,35 @@
       const pStore = bd.printStore;
       if (!pStore) return;
       const ps = pStore.getSnapshot();
-      const boxes = ps.occlusion ? ps.occlusion.boxes : [];
+      const ImageOcc = window.BrainDeckV2ImageOcclusion;
+      const doc = ps && ps.occlusionDoc ? ps.occlusionDoc : null;
+      let boxes = [];
+      if (doc) {
+        try {
+          const committed = ImageOcc && typeof ImageOcc.getCommittedQueueMasks === "function"
+            ? ImageOcc.getCommittedQueueMasks(doc) : null;
+          boxes = Array.isArray(committed)
+            ? committed
+            : (Array.isArray(doc.masks) ? doc.masks.filter((m) => m && m.deletedAtEpochSec === null && !m.isDraft) : []);
+        } catch (_e) {
+          boxes = Array.isArray(doc.masks) ? doc.masks.filter((m) => m && m.deletedAtEpochSec === null && !m.isDraft) : [];
+        }
+      }
       if (!boxes || boxes.length === 0) {
-        bd.showStatus("먼저 프린트 사진 위에 가림막 박스를 1개 이상 만들어 주세요.", true);
+        bd.showStatus("먼저 프린트 사진 위의 가림막 박스를 1개 이상 확정해 주세요.", true);
         return;
       }
       const allLabels = boxes.map((x, j) => x.label || `영역 ${j + 1}`);
       const cards = boxes.map((b, idx) => {
         const ans = allLabels[idx];
         const choices = Array.from(new Set([ans, ...allLabels.filter((x) => x !== ans)])).slice(0, 4);
+        const q = b.quad || b;
+        const pctX = Math.round((Number(q.x) || 0) / 1000);
+        const pctY = Math.round((Number(q.y) || 0) / 1000);
         return {
           cardGuid: `occ_${Date.now()}_${idx + 1}`,
           front: `프린트 가림막 #${idx + 1} · {{c1::${ans}::사진 가림막}}`,
-          back: `${ans} (영역 ${Math.round(b.x / 1000)}%, ${Math.round(b.y / 1000)}%)`,
+          back: `${ans} (영역 ${pctX}%, ${pctY}%)`,
           hint: "이미지 가리기 변환 카드",
           choices,
           correctChoice: ans,

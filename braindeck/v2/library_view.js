@@ -304,6 +304,7 @@
         return;
       }
       res.decks.forEach((d, idx) => store.upsertDeck(d, idx === 0));
+      if (Array.isArray(res.revlogs) && typeof store.mergeReviewHistory === "function") store.mergeReviewHistory(res.revlogs);
       if (bd.persistState()) {
         bd.showStatus(`기존 v1.1 덱 ${res.decks.length}개를 안전하게(읽기 전용) 가져왔습니다!`, false);
       }
@@ -387,7 +388,7 @@
       const pStore = bd.printStore;
       if (!pStore) return;
       const ps = pStore.getSnapshot();
-      const rows = ps.lastTableResult && ps.lastTableResult.ok ? ps.lastTableResult.rows : [];
+      const rows = Array.isArray(ps.importedCards) ? ps.importedCards : [];
       const built = LibVM.buildDeckFromTableRows(`프린트 변환 덱 (${rows.length}장)`, rows, Date.now());
       if (!built.ok) {
         bd.showStatus("먼저 [오프라인 표 변환]으로 카드를 변환해 주세요.", true);

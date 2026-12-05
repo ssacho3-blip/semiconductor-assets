@@ -299,31 +299,45 @@
     const rawDecks = Array.isArray(parsed && parsed.decks) ? parsed.decks : [];
     const rawNotes = Array.isArray(parsed && parsed.notes) ? parsed.notes : [];
     const rawCards = Array.isArray(parsed && parsed.cards) ? parsed.cards : [];
+    const rawRevlogs = Array.isArray(parsed && parsed.revlog) ? parsed.revlog : [];
     if (rawDecks.length === 0 || rawNotes.length === 0) {
-      return { ok: false, error_code: "E_NO_LEGACY_CARDS", decks: [] };
+      return { ok: false, error_code: "E_NO_LEGACY_CARDS", decks: [], revlogs: [], skippedCount: 0 };
     }
     const notesById = new Map();
     rawNotes.forEach((n) => {
       if (n && n.id !== undefined) notesById.set(String(n.id), n);
     });
     const cardsByDeck = new Map();
+    const cardDeckById = new Map();
+    let skippedCount = 0;
     rawCards.forEach((c) => {
-      if (!c || typeof c !== "object") return;
-      const note = notesById.get(String(c.note_id));
-      if (!note) return;
-      const did = String(c.deck_id != null ? c.deck_id : note.deck_id);
+      if (!c || typeof c !== "object") { skippedCount += 1; return; }
+      const noteId = c.noteId !== undefined ? c.noteId : c.note_id;
+      const note = notesById.get(String(noteId));
+      if (!note) { skippedCount += 1; return; }
+      const deckId = c.deckId !== undefined ? c.deckId : (c.deck_id !== undefined ? c.deck_id : (note.deckId !== undefined ? note.deckId : note.deck_id));
+      const front = _cleanText(note.front || note.front_text);
+      const back = _cleanText(note.back || note.back_text);
+      if (deckId === undefined || deckId === null || !front || !back) { skippedCount += 1; return; }
+      const did = String(deckId);
+      const dueSec = Number(c.dueEpochSec !== undefined ? c.dueEpochSec : c.due_epoch_sec);
+      const lastSec = Number(c.lastReviewEpochSec !== undefined ? c.lastReviewEpochSec : c.last_review_epoch_sec);
+      const cardGuid = `v1_card_${c.id}`;
+      cardDeckById.set(String(c.id), { deckId: `v1_deck_${did}`, cardGuid });
       if (!cardsByDeck.has(did)) cardsByDeck.set(did, []);
       cardsByDeck.get(did).push({
-        cardGuid: `v1_card_${c.id}`,
-        front: _cleanText(note.front_text || note.front),
-        back: _cleanText(note.back_text || note.back),
-        hint: _cleanText(note.extra_context || note.hint || "v1.1 이관 카드"),
+        cardGuid,
+        front,
+        back,
+        hint: _cleanText(note.extraContext || note.extra_context || note.hint || "v1.1 이관 카드"),
         memory: {
           state: _normalizeLegacyState(c.state),
           stability: Number(c.stability) || 0,
           difficulty: Number(c.difficulty) || 0,
           reps: Number(c.reps) || 0,
           lapses: Number(c.lapses) || 0,
+          dueMs: Number.isFinite(dueSec) && dueSec > 0 ? Math.round(dueSec * 1000) : 0,
+          lastReviewMs: Number.isFinite(lastSec) && lastSec > 0 ? Math.round(lastSec * 1000) : 0,
         },
       });
     });
@@ -346,10 +360,20 @@
         cards,
       });
     });
+    const revlogs = [];
+    rawRevlogs.forEach((r) => {
+      if (!r || typeof r !== "object") return;
+      const cid = String(r.cardId !== undefined ? r.cardId : r.card_id);
+      const info = cardDeckById.get(cid);
+      const rating = Number(r.rating);
+      const tsSec = Number(r.reviewedAtEpochSec !== undefined ? r.reviewedAtEpochSec : r.reviewed_at_epoch_sec);
+      if (!info || !Number.isInteger(rating) || rating < 1 || rating > 4) return;
+      revlogs.push({ deckId: info.deckId, cardGuid: info.cardGuid, rating, ts: Number.isFinite(tsSec) && tsSec > 0 ? Math.round(tsSec * 1000) : 0 });
+    });
     if (importedDecks.length === 0) {
-      return { ok: false, error_code: "E_NO_LEGACY_CARDS", decks: [] };
+      return { ok: false, error_code: "E_NO_LEGACY_CARDS", decks: [], revlogs: [], skippedCount };
     }
-    return { ok: true, decks: importedDecks };
+    return { ok: true, decks: importedDecks, revlogs, skippedCount };
   }
 
   function computeStudyStats(decks, reviewHistory) {

@@ -63,8 +63,9 @@
     const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(active && active.isContentEditable);
     const gateModal = document.getElementById("v2-parent-gate-modal");
     const modalOpen = Boolean(gateModal && !gateModal.hidden);
-    const crudPanel = document.getElementById("v2-crud-panel");
-    const hasUnsavedDraft = Boolean(crudPanel && !crudPanel.hidden);
+    const decksPanel = document.getElementById("v2-decks-panel");
+    const printPanel = document.getElementById("v2-print-studio");
+    const hasUnsavedDraft = Boolean((decksPanel && !decksPanel.hidden) || (printPanel && !printPanel.hidden));
     return { isTyping, modalOpen, hasUnsavedDraft };
   }
 
@@ -163,17 +164,34 @@
     }
   }
 
+  let bootConfirmRetries = 0;
+  let bootConfirmTimerId = null;
+  const MAX_BOOT_CONFIRM_RETRIES = 20;
+  const BOOT_CONFIRM_RETRY_MS = 150;
+
   function _tryConfirmAndroidBootHealthy() {
     if (bootConfirmedSent) return;
     const app = window.__braindeck;
     const diag = app && app.diag;
     const front = document.getElementById("v2-card-front");
     const token = typeof window.__braindeckBootToken === "string" ? window.__braindeckBootToken : "";
-    if (!app || !app.store || !diag || diag.fsrs6 !== "ok" || !front || !token) return;
+    if (!app || !app.store || !diag || diag.fsrs6 !== "ok" || !front || !token) {
+      if (bootConfirmRetries < MAX_BOOT_CONFIRM_RETRIES && bootConfirmTimerId === null) {
+        bootConfirmRetries += 1;
+        bootConfirmTimerId = window.setTimeout(() => {
+          bootConfirmTimerId = null;
+          _tryConfirmAndroidBootHealthy();
+        }, BOOT_CONFIRM_RETRY_MS);
+      }
+      return;
+    }
     const b = _bridge();
     if (!b || typeof b.confirmOtaBootHealthy !== "function") return;
     try {
-      if (b.confirmOtaBootHealthy(token)) bootConfirmedSent = true;
+      if (b.confirmOtaBootHealthy(token)) {
+        bootConfirmedSent = true;
+        if (bootConfirmTimerId !== null) { window.clearTimeout(bootConfirmTimerId); bootConfirmTimerId = null; }
+      }
     } catch (_e) {}
   }
 
@@ -186,8 +204,8 @@
     const b = _bridge();
     const status = _readAndroidOtaStatus();
     const badge = document.getElementById("v2-app-version");
-    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.0";
-    const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 213;
+    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.1";
+    const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 214;
     const badgeText = VM.formatVersionBadge(baseName, baseCode, status);
     if (badge && status && status.source === "ota") {
       badge.textContent = badgeText;
@@ -199,6 +217,7 @@
     if (window.__braindeck && typeof window.__braindeck.onRender === "function") {
       window.__braindeck.onRender(() => _tryConfirmAndroidBootHealthy());
     }
+    window.__braindeckConfirmBoot = _tryConfirmAndroidBootHealthy;
     window.setTimeout(() => _tryConfirmAndroidBootHealthy(), 0);
   }
 

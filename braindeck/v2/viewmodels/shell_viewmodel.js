@@ -3,26 +3,28 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    const rg = require("../domain/route_guard.js");
-    const pg = require("../domain/parental_gate.js");
-    const ms = require("../domain/mini_session_fsm.js");
-    module.exports = factory(rg, pg, ms);
+    module.exports = factory(
+      require("../domain/route_guard.js"),
+      require("../domain/parental_gate.js"),
+      require("../domain/mini_session_fsm.js"),
+      require("./fsrs_preview_viewmodel.js")
+    );
   } else {
     root.BrainDeckV2ShellViewModel = factory(
       root.BrainDeckV2RouteGuard,
       root.BrainDeckV2ParentalGate,
-      root.BrainDeckV2MiniSession
+      root.BrainDeckV2MiniSession,
+      root.BrainDeckV2FsrsPreviewVM
     );
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (RouteGuard, ParentalGate, MiniSession) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (RouteGuard, ParentalGate, MiniSession, FsrsHelper) {
   "use strict";
 
   const STORAGE_KEYS = Object.freeze({
-    MODE: "bd_v2_shell_mode",
-    ACTIVE_SESSION: "bd_v2_active_session",
-    CARDS_STATE: "bd_v2_cards_state",
-    FEATURE_FLAG: "bd_v2_shell_enabled",
+    MODE: "bd_v2_shell_mode", ACTIVE_SESSION: "bd_v2_active_session",
+    CARDS_STATE: "bd_v2_cards_state", GATE_STATE: "bd_v2_gate_state", FEATURE_FLAG: "bd_v2_shell_enabled",
   });
+  const MAX_REVIEW_HISTORY = 5000;
 
   const MODE_METADATA = Object.freeze({
     kids: Object.freeze({
@@ -154,32 +156,16 @@
           ? Math.min(100, Math.round((sessionState.activeElapsedMs / sessionState.plannedMs) * 100))
           : 0;
       return Object.freeze({
-        mode: routerState.mode,
-        modeMeta,
-        route: routerState.activeRoute,
+        mode: routerState.mode, modeMeta, route: routerState.activeRoute,
         backstackDepth: (routerState.backstacks[routerState.mode] || []).length,
-        allowFsrsWrite: routerState.allowFsrsWrite,
-        parentUnlocked: tokenValid,
-        gateChallengePrompt: gateState.challenge.prompt,
-        gateLocked: lockInfo.locked,
-        gateLockRemainingMs: lockInfo.remainingMs,
-        gateFailedAttempts: gateState.failedAttempts,
-        session: sessionState,
-        sessionClock: MiniSession.formatRemainingClock(sessionState.remainingMs),
-        sessionProgressPct: progressPct,
-        decks,
-        activeDeckId: activeDeck ? activeDeck.id : "",
-        activeDeckTitle: activeDeck ? activeDeck.title : "",
-        cardIndex: cardPos,
-        totalCards: cards.length,
-        currentCard,
-        answerRevealed,
-        selectedChoice,
-        reviewHistory,
-        lastReviewOutcome,
-        fsrsWriteCount,
-        lastError,
-        capabilities,
+        allowFsrsWrite: routerState.allowFsrsWrite, parentUnlocked: tokenValid,
+        gateChallengePrompt: gateState.challenge.prompt, gateLocked: lockInfo.locked,
+        gateLockRemainingMs: lockInfo.remainingMs, gateFailedAttempts: gateState.failedAttempts,
+        session: sessionState, sessionClock: MiniSession.formatRemainingClock(sessionState.remainingMs),
+        sessionProgressPct: progressPct, decks,
+        activeDeckId: activeDeck ? activeDeck.id : "", activeDeckTitle: activeDeck ? activeDeck.title : "",
+        cardIndex: cardPos, totalCards: cards.length, currentCard,
+        answerRevealed, selectedChoice, reviewHistory, lastReviewOutcome, fsrsWriteCount, lastError, capabilities,
       });
     }
 
@@ -246,7 +232,21 @@
     }
 
     function serializeLibraryState() {
-      return JSON.stringify({ version: 2, activeDeckId, decks, reviewHistory: reviewHistory.slice(-500) });
+      return JSON.stringify({ version: 2, activeDeckId, decks, reviewHistory: reviewHistory.slice(-MAX_REVIEW_HISTORY) });
+    }
+
+    function mergeReviewHistory(entries) {
+      if (!Array.isArray(entries) || entries.length === 0) return 0;
+      const seen = new Set(reviewHistory.map((r) => `${r.deckId}|${r.cardGuid}|${r.rating}|${r.ts}`));
+      let added = 0;
+      entries.forEach((r) => {
+        if (!r || !r.cardGuid) return;
+        const key = `${r.deckId || ""}|${r.cardGuid}|${r.rating}|${r.ts || 0}`;
+        if (!seen.has(key)) { seen.add(key); reviewHistory.push({ deckId: String(r.deckId || ""), cardGuid: String(r.cardGuid), rating: Number(r.rating) || 3, ts: Number(r.ts) || 0 }); added += 1; }
+      });
+      if (added > 0) reviewHistory.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      if (reviewHistory.length > MAX_REVIEW_HISTORY) reviewHistory = reviewHistory.slice(-MAX_REVIEW_HISTORY);
+      return added;
     }
 
     function hydrateLibraryState(rawJson) {
@@ -257,19 +257,17 @@
         const valid = parsed.decks.filter((d) => d && d.id && Array.isArray(d.cards) && d.cards.length > 0);
         if (valid.length === 0) return { ok: false };
         decks = valid.map((d) => ({
-          id: String(d.id),
-          title: String(d.title || d.id),
-          category: String(d.category || "일반"),
-          source: String(d.source || "user"), packExpandedVersion: Number(d.packExpandedVersion) || 0,
-          cards: _cloneCards(d.cards),
+          id: String(d.id), title: String(d.title || d.id), category: String(d.category || "일반"),
+          source: String(d.source || "user"), packExpandedVersion: Number(d.packExpandedVersion) || 0, cards: _cloneCards(d.cards),
         }));
         activeDeckId = decks.some((d) => d.id === parsed.activeDeckId) ? parsed.activeDeckId : decks[0].id;
-        reviewHistory = Array.isArray(parsed.reviewHistory) ? parsed.reviewHistory.slice(-500) : [];
+        reviewHistory = Array.isArray(parsed.reviewHistory) ? parsed.reviewHistory.slice(-MAX_REVIEW_HISTORY) : [];
         return { ok: true, deckCount: decks.length };
-      } catch (_e) {
-        return { ok: false };
-      }
+      } catch (_e) { return { ok: false }; }
     }
+
+    function serializeGateState() { return ParentalGate.serializeGateState ? ParentalGate.serializeGateState(gateState) : ""; }
+    function hydrateGateState(rawJson, nowMs) { if (ParentalGate.hydrateGateState) gateState = ParentalGate.hydrateGateState(rawJson, nowMs); return gateState; }
 
     function navigate(route, nowMs, entryKind) {
       const res = RouteGuard.navigateRoute(routerState, route, { nowMs, entryKind: entryKind || "nav", parentGateToken: parentToken });
@@ -367,7 +365,7 @@
       return { ok: true, flag };
     }
 
-    function gradeCurrentCard(rating, nowMs) {
+    function gradeCurrentCard(rating, nowMs, tzOffsetMin) {
       const deck = _getActiveDeck();
       const cards = deck ? deck.cards : [];
       if (cards.length === 0) return { ok: false, error_code: "E_NO_CARDS" };
@@ -380,14 +378,21 @@
           lastError = "E_WASM_NOT_LOADED";
           return { ok: false, error_code: "E_WASM_NOT_LOADED" };
         }
-        outcome = wasmCore.stepFsrs6Wasm(card.memory, rating, 0, 0.9, false);
+        const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+        const timing = FsrsHelper ? FsrsHelper.computeElapsedAndSameDay(card.memory, safeNow, tzOffsetMin) : { elapsedDays: 0, sameDay: false };
+        const retention = FsrsHelper ? FsrsHelper.resolveDesiredRetention(routerState.mode) : 0.9;
+        outcome = wasmCore.stepFsrs6Wasm(card.memory, rating, timing.elapsedDays, retention, timing.sameDay);
         if (!outcome) {
           lastError = "E_FSRS_STEP_FAILED";
           return { ok: false, error_code: "E_FSRS_STEP_FAILED" };
         }
-        cards[idx] = { ...card, memory: { ...outcome.memory } };
+        const nextMem = safeNow > 0
+          ? { ...outcome.memory, lastReviewMs: safeNow, dueMs: FsrsHelper ? FsrsHelper.computeNextDueMs(safeNow, outcome.scheduled_days) : 0 }
+          : { ...outcome.memory };
+        cards[idx] = { ...card, memory: nextMem };
         fsrsWriteCount += 1;
-        reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, ts: nowMs || 0 });
+        reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, ts: safeNow });
+        if (reviewHistory.length > MAX_REVIEW_HISTORY) reviewHistory = reviewHistory.slice(-MAX_REVIEW_HISTORY);
       } else {
         outcome = { rating, engine: "cram-readonly", scheduled_label: "벼락치기(스케줄 무변경)" };
       }
@@ -398,11 +403,13 @@
       }
 
       lastReviewOutcome = outcome;
-      activeCardIndex = (idx + 1) % cards.length;
+      const nextDueIdx = FsrsHelper ? FsrsHelper.selectNextDueCardIndex(cards, idx, nowMs) : -1;
+      const allDueCompleted = nextDueIdx < 0 && typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0;
+      activeCardIndex = nextDueIdx >= 0 ? nextDueIdx : (idx + 1) % cards.length;
       answerRevealed = false;
       selectedChoice = null;
       lastError = null;
-      return { ok: true, outcome, fsrsWritten: routerState.allowFsrsWrite };
+      return { ok: true, outcome, fsrsWritten: routerState.allowFsrsWrite, allDueCompleted };
     }
 
     function buildDiagnostics(nowMs) {
@@ -424,24 +431,11 @@
     }
 
     return Object.freeze({
-      STORAGE_KEYS,
-      getSnapshot,
-      selectDeck,
-      upsertDeck,
-      addQuickCard,
-      serializeLibraryState,
-      hydrateLibraryState,
-      navigate,
-      back,
-      requestModeSwitch,
-      submitParentGate,
-      revokeParentGate,
-      startMiniSession,
-      tickMiniSession,
-      pauseMiniSession,
-      resumeMiniSession,
-      hydratePersistedSession,
-      serializeCurrentSession,
+      STORAGE_KEYS, getSnapshot, selectDeck, upsertDeck, addQuickCard,
+      serializeLibraryState, hydrateLibraryState, mergeReviewHistory,
+      serializeGateState, hydrateGateState, navigate, back, requestModeSwitch,
+      submitParentGate, revokeParentGate, startMiniSession, tickMiniSession,
+      pauseMiniSession, resumeMiniSession, hydratePersistedSession, serializeCurrentSession,
       revealAnswer, setCurrentCardFlag, gradeCurrentCard, buildDiagnostics,
     });
   }
