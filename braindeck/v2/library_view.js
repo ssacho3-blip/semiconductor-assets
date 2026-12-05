@@ -115,7 +115,7 @@
   function renderDeckSelector(snap) {
     const kidsLocked = snap.mode === "kids" && !snap.parentUnlocked;
     if (el.btnOpenPacks) el.btnOpenPacks.hidden = kidsLocked;
-    if (el.btnImportV1) el.btnImportV1.hidden = kidsLocked;
+    if (el.btnImportV1) el.btnImportV1.hidden = true;
     if (!el.deckSelect) return;
     el.deckSelect.innerHTML = "";
     snap.decks.forEach((d) => {

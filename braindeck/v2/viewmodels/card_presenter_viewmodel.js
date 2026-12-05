@@ -90,16 +90,36 @@
     // Strip meaningless bare-category hint
     if (!hint || BARE_CATEGORIES.has(hint) || (cat && _norm(hint) === _norm(cat))) hint = "";
 
-    // Unwrap backwards echo-back: "Front (Actual Answer)" -> "Actual Answer"
+    // Strip noisy editorial marker "(주뜻·핵심)" and trailing grade parentheticals "(초등 1학년 ...)"
+    primary = primary
+      .replace(/\s*\(주뜻·핵심\)\s*/g, "")
+      .replace(/\s*\((?:초등|중학|중등|고등|고교)[^()]*학년[^()]*\)\s*$/, "")
+      .trim();
+
+    // Unwrap backwards echo-back: "Front (Actual Answer)" or "Front: Actual Answer" -> "Actual Answer"
     const nf = _norm(front);
-    if (nf && primary.length > front.length + 3) {
-      const parenTail = primary.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
-      if (parenTail && _norm(parenTail[1]) === nf) {
-        primary = _clip(parenTail[2].trim(), 84);
-      } else if (parenTail && _norm(parenTail[2]) === nf) {
-        primary = parenTail[1].trim();
-      } else if (_norm(primary).startsWith(`${nf} (`) && primary.endsWith(")")) {
-        primary = _clip(primary.slice(front.length + 2, -1).trim(), 84);
+    if (nf && primary.length > front.length + 1) {
+      if (_norm(primary).startsWith(`${nf}:`)) {
+        primary = primary.slice(front.length + 1).trim();
+      } else if (primary.length > front.length + 3) {
+        const parenTail = primary.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
+        if (parenTail && _norm(parenTail[1]) === nf) {
+          primary = _clip(parenTail[2].trim(), 84);
+        } else if (parenTail && _norm(parenTail[2]) === nf) {
+          primary = parenTail[1].trim();
+        } else if (_norm(primary).startsWith(`${nf} (`) && primary.endsWith(")")) {
+          primary = _clip(primary.slice(front.length + 2, -1).trim(), 84);
+        }
+      }
+    }
+
+    // Unwrap compound Hanja breakdown: "학교 (배울 학 · 학교 교)" -> primary "학교", breakdown to meta/note
+    if (/[\u4E00-\u9FFF]/.test(front)) {
+      const hanjaBreak = primary.match(/^([가-힣]{1,8})\s*\(([^()]*·[^()]*)\)\s*$/);
+      if (hanjaBreak) {
+        primary = hanjaBreak[1].trim();
+        if (!meta) meta = hanjaBreak[2].trim();
+        else if (!note) note = hanjaBreak[2].trim();
       }
     }
 
@@ -112,7 +132,7 @@
 
     // Split Idiom / compound "Word — Explanation" cleanly into primary + meta
     const dashIdx = primary.indexOf(" — ");
-    if (dashIdx > 0 && primary.length > 24 && !meta) {
+    if (dashIdx > 0 && !meta) {
       meta = _clip(primary.slice(dashIdx + 3).trim(), 72);
       primary = primary.slice(0, dashIdx).trim();
     }
@@ -131,26 +151,80 @@
     return { front, hint, primary, meta, note };
   }
 
+  function _extractExtraBlock(blockText, front, primary, hint) {
+    const cleanedBlock = _clean(blockText).replace(/^(?:💡\s*(?:해설|팁)\s*:?\s*|📘\s*|해설:\s*|팁:\s*)/, "").trim();
+    if (!cleanedBlock) return { meta: "", note: "", example: "" };
+    if (/^예문:\s*/.test(cleanedBlock)) {
+      return { meta: "", note: "", example: cleanedBlock };
+    }
+    const exM = cleanedBlock.match(/예문:\s*(.+)$/);
+    const parsed = parseStructuredExplain(cleanedBlock, front, primary, hint);
+    const hintHasEx = Boolean(hint && _isExampleSentence(hint));
+    return {
+      meta: parsed.meta,
+      note: parsed.note,
+      example: exM && !hintHasEx ? `예문: ${exM[1].trim()}` : "",
+    };
+  }
+
   function presentCard(card, category) {
     if (!card || typeof card !== "object") return { front: "", hint: "", primary: "", meta: "", note: "" };
     const rawBack = _clean(card.back);
     let primary = rawBack;
     let meta = _clean(card.meta);
     let note = _clean(card.note);
-    if (!meta && !note) {
-      const sepIdx = rawBack.indexOf(" — ");
-      if (sepIdx > 0) {
-        const left = rawBack.slice(0, sepIdx).trim();
-        const right = rawBack.slice(sepIdx + 3).trim();
-        if (LEGACY_META_RE.test(right) || right.length > 48) {
-          const parsed = parseStructuredExplain(right, card.front || "", left, card.hint || "");
-          primary = left;
-          meta = parsed.meta;
-          note = parsed.note || _clip(right, 84);
-        }
+    let hint = _clean(card.hint);
+    const extraBlocks = [];
+
+    // 1. Always split multiline v1.1 / legacy backs ("\n\n💡 해설: ...", "\n📘 예문: ...")
+    if (/[\r\n]/.test(primary)) {
+      const lines = primary.split(/\r?\n+/).map(_clean).filter(Boolean);
+      if (lines.length > 1) {
+        primary = lines[0];
+        for (let i = 1; i < lines.length; i += 1) extraBlocks.push(lines[i]);
       }
     }
-    return dedupeFields({ front: card.front, hint: card.hint, primary, meta, note, category });
+
+    // 2. Split inline emoji/label blocks ("아침 💡 해설: ...", "아침 📘 예문: ...")
+    const inlineBlockM = primary.match(/^(.+?)\s+(?:💡\s*(?:해설|팁)?\s*:?|📘\s*(?:예문)?\s*:?)\s*(.+)$/);
+    if (inlineBlockM && inlineBlockM[1].trim()) {
+      primary = inlineBlockM[1].trim();
+      extraBlocks.push(inlineBlockM[2].trim());
+    }
+
+    // 3. Split legacy "Answer — Metadata" separator BEFORE inline dot/pipe fallback
+    const sepIdx = primary.indexOf(" — ");
+    if (sepIdx > 0) {
+      const left = primary.slice(0, sepIdx).trim();
+      const right = primary.slice(sepIdx + 3).trim();
+      if (LEGACY_META_RE.test(right) || right.length > 48) {
+        primary = left;
+        extraBlocks.push(right);
+      }
+    }
+
+    // 4. Split remaining inline "Answer · 품사:/발음:/예문:/초등..." or "Answer | 해설:..."
+    const inlineMetaSep = primary.match(/^(.+?)\s*(?:·|\|)\s*((?:품사:|발음:|예문:|해설:|공식:|핵심\s*공식|부수:|총획:|활용\s*한자어:|초등\s*\d|중학\s*필수|고교·수능|토익\s*핵심|공인\s*\d+급).+)$/);
+    if (inlineMetaSep && inlineMetaSep[1].trim()) {
+      primary = inlineMetaSep[1].trim();
+      extraBlocks.push(inlineMetaSep[2].trim());
+    }
+
+    // 4. Fold extracted blocks into structured meta / note / example without clobbering clean fields
+    for (const blk of extraBlocks) {
+      const ext = _extractExtraBlock(blk, card.front || "", primary, hint);
+      if (ext.meta && !meta) meta = ext.meta;
+      if (ext.example) {
+        note = note ? `${ext.example} · ${note}` : ext.example;
+      } else if (ext.note) {
+        note = note ? `${note} · ${ext.note}` : ext.note;
+      } else if (!ext.meta) {
+        const plain = _clean(blk).replace(/^(?:💡\s*(?:해설|팁)\s*:?\s*|📘\s*|해설:\s*|팁:\s*)/, "").trim();
+        if (plain && !note) note = _clip(plain, 88);
+      }
+    }
+
+    return dedupeFields({ front: card.front, hint, primary, meta, note, category });
   }
 
   function _isNoiseSegment(seg, allowAsciiIpa) {

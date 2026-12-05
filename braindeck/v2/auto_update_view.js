@@ -204,8 +204,8 @@
     const b = _bridge();
     const status = _readAndroidOtaStatus();
     const badge = document.getElementById("v2-app-version");
-    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.2";
-    const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 215;
+    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.4";
+    const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 217;
     const badgeText = VM.formatVersionBadge(baseName, baseCode, status);
     if (badge && status && status.source === "ota") {
       badge.textContent = badgeText;
@@ -213,6 +213,18 @@
     if (status) {
       const srcLabel = status.source === "ota" ? "OTA 자동 적용 중" : "APK 기본 번들";
       _setCheckStatusText(badgeText + " · " + srcLabel);
+      const activeCode = Number(status.activeVersionCode || 0);
+      if (status.source === "ota" && activeCode > 0) {
+        try {
+          const prevSeen = Number(window.localStorage.getItem("bd_v2_last_seen_ota_code") || "0");
+          if (prevSeen !== activeCode) {
+            window.localStorage.setItem("bd_v2_last_seen_ota_code", String(activeCode));
+            if (window.__braindeck && typeof window.__braindeck.showStatus === "function") {
+              window.__braindeck.showStatus("새 버전(" + badgeText + ")이 자동 적용되었습니다.", false);
+            }
+          }
+        } catch (_e) {}
+      }
       const pendingCode = Number(status.pendingVersionCode || 0);
       const currentCode = Math.max(Number(status.activeVersionCode || 0), baseCode);
       if (pendingCode > currentCode) {
@@ -320,10 +332,11 @@
   window.__braindeckOtaEvent = function (payload) {
     if (!payload || typeof payload !== "object") return;
     const st = String(payload.state || "");
+    const statusNow = st === "up_to_date" ? _readAndroidOtaStatus() : null;
     _setCheckStatusText(
       VM.formatUpdateCheckStatus(st, {
-        versionName: payload.versionName || "",
-        versionCode: Number(payload.versionCode || 0),
+        versionName: payload.versionName || (statusNow && statusNow.activeVersionName) || "",
+        versionCode: Number(payload.versionCode || (statusNow && statusNow.activeVersionCode) || 0),
       })
     );
     if (st === "ready") {

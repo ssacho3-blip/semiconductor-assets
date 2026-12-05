@@ -257,7 +257,7 @@
           const cBtn = document.createElement("button");
           cBtn.type = "button";
           cBtn.className = "v2-choice-btn";
-          cBtn.textContent = choice;
+          cBtn.textContent = PVM ? PVM.presentCard({ front: "", back: choice }).primary : choice;
           if (snap.answerRevealed) {
             if (choice === card.correctChoice) cBtn.dataset.state = "correct";
             else if (choice === snap.selectedChoice) cBtn.dataset.state = "wrong";
@@ -402,7 +402,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.4.3",
+    version: "2.4.4",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

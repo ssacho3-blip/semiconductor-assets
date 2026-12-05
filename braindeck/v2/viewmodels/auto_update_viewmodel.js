@@ -122,11 +122,16 @@
     const vCode = Number.isInteger(m.versionCode) && m.versionCode > 0 ? m.versionCode : 0;
     const tag = vName && vCode ? ("v" + vName + " · b" + vCode) : (vName ? ("v" + vName) : "");
     if (s === "checking") return "업데이트 확인 중…";
-    if (s === "up_to_date") return "이미 최신 버전입니다.";
+    if (s === "up_to_date") return tag ? ("이미 최신 버전입니다 (" + tag + ").") : "이미 최신 버전입니다.";
     if (s === "ready") return tag ? ("새 버전(" + tag + ") 준비 완료") : "새 버전이 준비되었습니다.";
     if (s === "throttled") return "잠시 후 다시 확인할 수 있습니다.";
     if (s === "in_flight") return "이미 업데이트를 확인 중입니다.";
     if (s === "offline_or_fetch_failed") return "오프라인 상태이거나 서버에 연결할 수 없습니다.";
+    if (s === "staging_verify_failed") return "업데이트 파일 검증에 실패했습니다. 네트워크 확인 후 다시 시도해 주세요.";
+    if (s === "slot_swap_failed") return "업데이트 슬롯 전환에 실패했습니다. 앱을 다시 실행해 주세요.";
+    if (s === "malformed_manifest") return "업데이트 매니페스트 형식이 올바르지 않습니다.";
+    if (s === "invalid_url") return "업데이트 서버 주소 검증에 실패했습니다.";
+    if (s === "exception") return "업데이트 확인 중 오류가 발생했습니다. 다시 시도해 주세요.";
     if (s === "apply_failed") return "업데이트 적용에 실패했습니다. 다시 시도해 주세요.";
     if (s.startsWith("rejected:")) return "보안·호환성 검증으로 보류됨 (" + s.slice(9) + ")";
     return "자동 업데이트 대기";

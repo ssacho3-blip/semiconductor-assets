@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.4.3",
-  "version_code": 216,
+  "version_name": "2.4.4",
+  "version_code": 217,
   "min_native_shell_code": 212,
-  "bundle_sha256": "a2177f716a717fadd30bde5485bebed651fe1d29ad5887984e56f9cbc8f9fb96",
-  "publisher_signature": "MEUCIGA0lSMqGjW85O8zythCdOqvpDQzIVtABcQOzNVEf4K7AiEAnVnsS3o6pu2AlZ7gvvX9W5BV4OP/FK5RE4nR0ZMkN7M=",
+  "bundle_sha256": "de1b099092b77e3590136c95ae6f848c41f34f67da2fc1b4c4092df1904f6a55",
+  "publisher_signature": "MEYCIQCSQ1JqxVagaEPPZHGYsPegvMWXYRV6Ob4lcmzr3OF6aAIhAKzasGqM8g+miXqSpcxgAn48h6WMpMQSDG75Il0H7xmg",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,13 +29,13 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "890cf2322b6081b422c620449f1ddb9ea9d21bf701583b7e045ae9a916c8ca75",
-      "bytes": 20861
+      "sha256": "8f2ec25de388a72b9ef3b78f62b289682e9f09821736b802c63e64a3fe100076",
+      "bytes": 20922
     },
     {
       "path": "v2/auto_update_view.js",
-      "sha256": "b844fdc5bdf4088e7c1a0fddcc9ef4e1813e406fb5dce803633fc9829f893a8c",
-      "bytes": 12883
+      "sha256": "dbbdf4aa9aace81b460f1e134f8ad3d74845045f560e80340a1401e810662a68",
+      "bytes": 13682
     },
     {
       "path": "v2/blob_store.js",
@@ -84,17 +84,17 @@
     },
     {
       "path": "v2/index.html",
-      "sha256": "a92261fa2a2067875d6a5428bb64dfac7601121602f92a7e1fb61bd0c0213293",
-      "bytes": 23617
+      "sha256": "9f338b73dec4d76fd3d35c79db99816059f6419696d50bcf97537351bb54153a",
+      "bytes": 23631
     },
     {
       "path": "v2/library_view.js",
-      "sha256": "56c4fa844fed8b8dc8a1e71f390d5a1a7f31ad42155a91f29399b6d3645f9072",
-      "bytes": 18597
+      "sha256": "bbd2b8ea73c0cd767a92b8714d3cc731c0d6185e55fb3bed299e8e6fff078966",
+      "bytes": 18591
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "47f46f378e5d84f2604694127b306cc9fb8d52ca8359dd64ef83902ea157a0a1",
+      "sha256": "d1ed892ab63c571c9f9bbd2354ce182dad5359b3a94beaf70e4426babd930504",
       "bytes": 567
     },
     {
@@ -134,18 +134,18 @@
     },
     {
       "path": "v2/sw.js",
-      "sha256": "c10770246680e3ba1ba5d3b54e4fe2e5a3fbab96dfe0a833944dc8c6c9f8ba91",
+      "sha256": "866cf45390b56fe27b1a3128d169375dc9ffc0251e95b328df95af50d0ec26ba",
       "bytes": 2730
     },
     {
       "path": "v2/viewmodels/auto_update_viewmodel.js",
-      "sha256": "4ba5b158e1530b53b577ed4707b408da4fef0b28fbea9c77bbb9a5d420977c6e",
-      "bytes": 6102
+      "sha256": "1641ac2a33b468f04f34e942d0d0f2629676445936709fa26763568b22c585a2",
+      "bytes": 6766
     },
     {
       "path": "v2/viewmodels/card_presenter_viewmodel.js",
-      "sha256": "1b2a33ec84889f5a4435eee60cd9e1afca2272a16860a80402ea1beaf3409004",
-      "bytes": 12604
+      "sha256": "5f12d610bdecd48ff5b1883a7a6097ae6876a3d0102f5e50cb45f70cabfda892",
+      "bytes": 16035
     },
     {
       "path": "v2/viewmodels/deck_crud_viewmodel.js",
