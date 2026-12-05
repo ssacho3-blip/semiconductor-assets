@@ -98,6 +98,9 @@
     if (el.btnThemeToggle) {
       el.btnThemeToggle.setAttribute("aria-pressed", dark ? "true" : "false");
     }
+    if (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.syncSystemBarsTheme === "function") {
+      try { window.BrainDeckAndroidBridge.syncSystemBarsTheme(dark); } catch (_e) {}
+    }
   }
   const savedTheme = _readStorage("bd_v2_theme");
   const prefersDark = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -400,7 +403,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.4.1",
+    version: "2.4.2",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

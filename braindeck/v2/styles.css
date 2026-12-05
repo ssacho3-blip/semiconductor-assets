@@ -51,7 +51,7 @@ body[data-theme="dark"][data-mode="student"] { --v2-accent: #60a5fa; --v2-accent
 body[data-theme="dark"][data-mode="pro"] { --v2-accent: #fbbf24; --v2-accent-soft: rgba(251, 191, 36, 0.18); --v2-accent-ink: #1c1917; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scroll-padding-bottom: calc(3rem + env(safe-area-inset-bottom, 0px)); }
+html { scroll-padding-top: calc(4.5rem + env(safe-area-inset-top, 0px)); scroll-padding-bottom: calc(3rem + env(safe-area-inset-bottom, 0px)); }
 body {
   margin: 0; background-color: var(--v2-bg); color: var(--v2-text-primary);
   font-family: -apple-system, BlinkMacSystemFont, "Pretendard Variable", "Apple SD Gothic Neo", sans-serif;
@@ -67,7 +67,7 @@ img, video { max-inline-size: 100%; block-size: auto; }
 }
 .v2-shell {
   width: 100%; max-width: 1200px; margin: 0 auto;
-  padding: max(10px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) calc(env(safe-area-inset-right, 0px) + 14px) calc(env(safe-area-inset-bottom, 0px) + 10px) calc(env(safe-area-inset-left, 0px) + 14px);
   min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; gap: 10px;
 }
 .v2-header {
@@ -75,17 +75,12 @@ img, video { max-inline-size: 100%; block-size: auto; }
   padding: 8px 12px; background-color: var(--v2-surface); border: 1.5px solid var(--v2-border);
   border-radius: var(--v2-radius-card); box-shadow: var(--v2-shadow-card);
 }
+.v2-header-top, .v2-header-bar { display: contents; }
 .v2-brand-group, .v2-header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-inline-size: 0; }
-.v2-mode-switcher {
-  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
-  background-color: var(--v2-surface-subtle); border: 1px solid var(--v2-border); border-radius: 11px;
-}
+.v2-mode-switcher { display: inline-flex; align-items: center; gap: 2px; padding: 3px; background-color: var(--v2-surface-subtle); border: 1px solid var(--v2-border); border-radius: 11px; }
 .v2-icon { color: var(--v2-accent); flex-shrink: 0; }
 .v2-brand-name { font-size: clamp(0.875rem, 0.8rem + 0.4vw, 1rem); font-weight: 800; color: var(--v2-text-primary); letter-spacing: -0.02em; }
-.v2-mode-pill {
-  padding: 3px 9px; border-radius: 999px; background-color: var(--v2-accent-soft);
-  border: 1px solid var(--v2-accent); color: var(--v2-accent); font-size: 11.5px; font-weight: 800;
-}
+.v2-mode-pill { padding: 3px 9px; border-radius: 999px; background-color: var(--v2-accent-soft); border: 1px solid var(--v2-accent); color: var(--v2-accent); font-size: 11.5px; font-weight: 800; }
 .v2-mono-meta {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px; color: var(--v2-text-muted); font-variant-numeric: tabular-nums; font-weight: 600;
@@ -112,9 +107,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--v2-text-primary); text-decoration: none;
 }
 .v2-btn-quiet:hover, .v2-chip-btn:hover, .v2-preset-btn:hover { background-color: var(--v2-surface-subtle); border-color: var(--v2-accent); }
-.v2-preset-btn[aria-pressed="true"], .v2-chip-btn[aria-pressed="true"], #v2-btn-theme-toggle[aria-pressed="true"] {
+.v2-preset-btn[aria-pressed="true"], .v2-chip-btn[aria-pressed="true"], #v2-btn-theme-toggle[aria-pressed="true"], #v2-btn-easy-setup[aria-expanded="true"] {
   border-color: var(--v2-accent); background-color: var(--v2-accent-soft); color: var(--v2-accent);
 }
+.v2-btn-setup { border-color: var(--v2-accent); }
+.v2-header-actions .v2-btn-quiet { min-block-size: var(--v2-touch-min); }
 .v2-btn-primary {
   padding: 10px 18px; border: 1.5px solid var(--v2-accent);
   background-color: var(--v2-accent); color: var(--v2-accent-ink); font-weight: 800;
@@ -339,18 +336,10 @@ body[data-theme="dark"] .v2-rate-interval { background-color: rgba(255, 255, 255
 .v2-flag-row { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
 .v2-flag-dot { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--v2-border-strong); background: var(--v2-surface); font-size: 11px; font-weight: 800; cursor: pointer; }
 .v2-flag-dot[aria-pressed="true"] { outline: 2.5px solid var(--v2-text-primary); outline-offset: 1px; }
-.v2-flag-red { background-color: #fee2e2; color: #991b1b; }
-.v2-flag-orange { background-color: #ffedd5; color: #9a3412; }
-.v2-flag-yellow { background-color: #fef9c3; color: #854d0e; }
-.v2-flag-green { background-color: #dcfce7; color: #166534; }
-.v2-flag-blue { background-color: #dbeafe; color: #1e40af; }
-.v2-flag-indigo { background-color: #e0e7ff; color: #3730a3; }
-.v2-flag-purple { background-color: #f3e8ff; color: #6b21a8; }
+.v2-flag-red { background-color: #fee2e2; color: #991b1b; } .v2-flag-orange { background-color: #ffedd5; color: #9a3412; } .v2-flag-yellow { background-color: #fef9c3; color: #854d0e; } .v2-flag-green { background-color: #dcfce7; color: #166534; }
+.v2-flag-blue { background-color: #dbeafe; color: #1e40af; } .v2-flag-indigo { background-color: #e0e7ff; color: #3730a3; } .v2-flag-purple { background-color: #f3e8ff; color: #6b21a8; }
 .v2-swipe-hint { margin: 0; text-align: center; font-size: 11.5px; }
-.v2-footer-links {
-  display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: auto; padding-top: 6px;
-  border-top: 1px solid var(--v2-border); font-size: 12px; flex-wrap: wrap;
-}
+.v2-footer-links { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--v2-border); font-size: 12px; flex-wrap: wrap; }
 .v2-subtle-link { color: var(--v2-text-muted); text-decoration: none; background: transparent; border: 0; padding: 3px 5px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .v2-subtle-link:hover { color: var(--v2-text-primary); text-decoration: underline; }
 /* Container-driven component adaptation (Foldable / Tablet / Phone) */
@@ -372,25 +361,31 @@ body[data-theme="dark"] .v2-rate-interval { background-color: rgba(255, 255, 255
   .v2-rail-panel .v2-deck-grid { max-height: 115px; }
   .v2-kv-list { max-height: 54px; font-size: 10.5px; }
 }
-/* Intermediate Header Bar (Foldable Unfolded / Tablet 700px-1040px) */
+/* Camera-Safe 2-Row Header (Foldable / Tablet / Phone <= 1040px): Row 1 Brand+Mode | Row 2 Nav+Theme+Settings */
 @media (max-width: 1040px) {
-  .v2-header { padding: 6px 10px; gap: 6px; }
+  .v2-header { flex-direction: column; align-items: stretch; padding: 7px 10px; gap: 6px; }
+  .v2-header-top, .v2-header-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-inline-size: 0; }
+  .v2-header .v2-brand-group { flex-wrap: nowrap; }
+  .v2-header .v2-nav-list { flex: 1 1 0; min-inline-size: 0; padding: 2px; }
+  .v2-header .v2-mode-switcher, .v2-header .v2-header-actions { flex: 0 0 auto; }
+  .v2-header-actions { flex-wrap: nowrap; gap: 5px; }
   .v2-mode-pill { display: none; }
-  .v2-nav-list { order: 3; width: 100%; padding: 2px; }
-  .v2-nav-btn { flex: 1 0 auto; min-block-size: 28px; padding: 0 8px; font-size: 12px; }
+  .v2-nav-btn { flex: 1 0 auto; min-block-size: 34px; padding: 0 8px; font-size: 12px; }
+  .v2-header-actions .v2-btn-quiet { min-block-size: 34px; padding: 5px 9px; font-size: 12px; white-space: nowrap; }
 }
-/* Single-Column Phone & Fold Cover (< 700px): Full-Width Stretch + 1-Screen Compact Rhythm */
+/* Single-Column Phone & Fold Cover (< 700px): Full-Width Stretch + Camera-Safe Controls */
 @media (max-width: 699px) {
-  .v2-shell { padding: max(5px, env(safe-area-inset-top, 0px)) max(7px, env(safe-area-inset-right, 0px)) max(5px, env(safe-area-inset-bottom, 0px)) max(7px, env(safe-area-inset-left, 0px)); gap: 5px; }
-  .v2-header { padding: 5px 6px; gap: 4px; }
-  .v2-brand-group { gap: 4px; flex-wrap: nowrap; }
-  .v2-header-actions { gap: 3px; flex-wrap: nowrap; margin-left: auto; }
-  .v2-mode-btn { padding: 3px 5px; font-size: 11px; }
-  .v2-header-actions .v2-btn-quiet { padding: 3px 6px; font-size: 11px; white-space: nowrap; }
+  .v2-shell { padding: calc(env(safe-area-inset-top, 0px) + 8px) calc(env(safe-area-inset-right, 0px) + 8px) calc(env(safe-area-inset-bottom, 0px) + 8px) calc(env(safe-area-inset-left, 0px) + 8px); gap: 6px; }
+  .v2-header { padding: 6px 8px; gap: 6px; }
+  .v2-header .v2-brand-group, .v2-header-actions { gap: 4px; }
+  .v2-mode-btn { padding: 4px 7px; font-size: 11.5px; min-block-size: 30px; }
+  .v2-header-actions .v2-btn-quiet, .v2-nav-btn { min-block-size: 36px; font-size: 12px; }
+  .v2-header-actions .v2-btn-quiet { padding: 5px 8px; }
+  .v2-nav-btn { padding: 0 7px; }
   .v2-body-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 5px; }
   .v2-main, .v2-sidebar { grid-column: 1; grid-row: auto; gap: 5px; }
   .v2-arena-card { padding: 8px 10px; min-block-size: 0; gap: 5px; border-top-width: 3px; }
-  .v2-card-top .v2-btn-quiet { padding: 3px 7px; font-size: 11.5px; }
+  .v2-card-top .v2-btn-quiet { padding: 4px 8px; font-size: 11.5px; }
   .v2-card-hint { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .v2-choices-grid { margin-top: 6px; gap: 5px; }
   .v2-choice-btn { min-block-size: 42px; padding: 5px 7px; font-size: 12.5px; }
@@ -405,8 +400,8 @@ body[data-theme="dark"] .v2-rate-interval { background-color: rgba(255, 255, 255
   .v2-deck-select { padding: 4px 6px; font-size: 12px; }
   .v2-deck-strip-actions { flex-wrap: nowrap; gap: 4px; flex-shrink: 0; }
   .v2-deck-strip-actions .v2-btn-quiet { padding: 4px 6px; font-size: 11px; white-space: nowrap; }
-  .v2-rail-panel { padding: 5px 7px; }
-  .v2-persona-wrap { gap: 4px; }
+  .v2-rail-panel, .v2-session-panel { padding: 5px 7px; }
+  .v2-persona-wrap, .v2-session-panel { gap: 4px; }
   .v2-mission-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .v2-mission-card { padding: 5px 6px; border-left-width: 3px; }
   .v2-mission-card .v2-pack-title { font-size: 11px; line-height: 1.2; }
@@ -417,27 +412,26 @@ body[data-theme="dark"] .v2-rate-interval { background-color: rgba(255, 255, 255
   .v2-rail-panel .v2-deck-grid { max-height: 60px; gap: 4px; }
   .v2-rail-panel .v2-deck-card { flex-direction: row; align-items: center; justify-content: space-between; padding: 4px 7px; }
   .v2-kv-list { max-height: 32px; font-size: 10px; gap: 2px 6px; }
-  .v2-session-panel { padding: 5px 7px; gap: 4px; }
   .v2-clock-figure { font-size: 14px; }
   .v2-session-presets .v2-preset-btn, .v2-session-ctrl-row .v2-btn-quiet { padding: 3px 5px; font-size: 10.5px; }
   .v2-progress-track { height: 4px; }
   .v2-footer-links { gap: 6px; padding-top: 3px; font-size: 10.5px; flex-wrap: nowrap; overflow-x: auto; justify-content: space-between; }
   .v2-subtle-link { font-size: 10.5px; padding: 2px 3px; white-space: nowrap; }
 }
-/* Narrow Fold Cover & Small Phones (<= 380px) */
+/* Narrow Fold Cover & Small Phones (<= 380px): keep controls readable & tappable */
 @media (max-width: 380px) {
   .v2-icon { display: none; }
-  .v2-header { padding: 4px 4px; gap: 2px; }
-  .v2-brand-name { font-size: 10.5px; }
-  .v2-mode-switcher { padding: 1.5px; gap: 1px; }
-  .v2-mode-btn { padding: 2px 3px; font-size: 9.5px; }
-  .v2-header-actions { gap: 2px; }
-  .v2-header-actions .v2-btn-quiet { padding: 2px 4px; font-size: 9.5px; }
+  .v2-header { padding: 5px 6px; gap: 5px; }
+  .v2-brand-name { font-size: 13px; }
+  .v2-mode-switcher { padding: 2px; gap: 1px; }
+  .v2-mode-btn { padding: 3px 5px; font-size: 11px; }
+  .v2-nav-btn { padding: 0 5px; font-size: 11.5px; }
+  .v2-header-actions .v2-btn-quiet { min-block-size: 36px; padding: 5px 6px; font-size: 11.5px; }
 }
-@media (max-width: 330px) { .v2-header-actions { flex-wrap: wrap; } }
+@media (pointer: coarse) and (max-width: 1040px) { .v2-header-actions .v2-btn-quiet, .v2-nav-btn { min-block-size: 40px; } }
 /* Short-Height Viewports (iPhone SE 667px, Fold 7 Landscape 712px) */
 @media (max-height: 740px) {
-  .v2-shell { gap: 4px; padding-top: max(4px, env(safe-area-inset-top, 0px)); padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)); }
+  .v2-shell { gap: 4px; padding-top: calc(env(safe-area-inset-top, 0px) + 6px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
   .v2-arena-card { min-block-size: 0; gap: 4px; padding: 7px 10px; }
   .v2-card-front { margin: 1px 0 3px; }
   .v2-choices-grid { margin-top: 4px; gap: 4px; }

@@ -27,6 +27,7 @@
   const el = {
     homeSection: document.getElementById("v2-persona-home"),
     btnEasySetup: document.getElementById("v2-btn-easy-setup"),
+    btnFooterSetup: document.getElementById("v2-btn-footer-setup"),
     btnCloseEasySetup: document.getElementById("v2-btn-close-easy-setup"),
     easyPanel: document.getElementById("v2-easy-settings-panel"),
     quickSubjects: document.getElementById("v2-quick-subjects"),
@@ -305,6 +306,8 @@
     if (locked) easySetupOpen = false;
     const show = !locked && (easySetupOpen || snap.route === "/pro/settings");
     el.easyPanel.hidden = !show;
+    if (el.btnEasySetup) el.btnEasySetup.setAttribute("aria-expanded", show ? "true" : "false");
+    if (el.btnFooterSetup) el.btnFooterSetup.setAttribute("aria-expanded", show ? "true" : "false");
     if (!show) return;
     const prefs = _readPrefs();
     _renderChipGroup(el.quickSubjects, QUICK_SUBJECTS.map((s) => ({ value: s.id, label: s.label })), "", (packId) => {
@@ -332,21 +335,33 @@
     else el.homeSection.appendChild(_renderProHome(snap));
   }
 
-  if (el.btnEasySetup) {
-    el.btnEasySetup.addEventListener("click", () => {
-      const snap = store.getSnapshot(Date.now());
-      if (snap.mode === "kids" && !snap.parentUnlocked) {
-        if (typeof bd.openParentGate === "function") bd.openParentGate(null);
-        bd.showStatus("보호자 확인 후 과목과 학습 방식을 쉽게 바꿀 수 있어요.", false);
-        return;
-      }
-      easySetupOpen = !easySetupOpen;
-      bd.render();
-    });
+  function _closeEasySetup() {
+    easySetupOpen = false;
+    if (store.getSnapshot(Date.now()).route === "/pro/settings") {
+      const b = store.back(Date.now());
+      if (!b || !b.popped) store.navigate("/pro/home", Date.now(), "nav");
+      bd.persistState();
+    }
+    bd.render();
   }
-  if (el.btnCloseEasySetup) {
-    el.btnCloseEasySetup.addEventListener("click", () => { easySetupOpen = false; bd.render(); });
+  function _toggleEasySetup(moveFocus) {
+    const snap = store.getSnapshot(Date.now());
+    if (snap.mode === "kids" && !snap.parentUnlocked) {
+      if (typeof bd.openParentGate === "function") bd.openParentGate(null);
+      bd.showStatus("보호자 확인 후 과목과 학습 방식을 쉽게 바꿀 수 있어요.", false);
+      return;
+    }
+    if (easySetupOpen || snap.route === "/pro/settings") { _closeEasySetup(); return; }
+    easySetupOpen = true;
+    bd.render();
+    if (moveFocus && el.easyPanel) {
+      if (typeof el.easyPanel.scrollIntoView === "function") el.easyPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (el.btnCloseEasySetup && typeof el.btnCloseEasySetup.focus === "function") el.btnCloseEasySetup.focus();
+    }
   }
+  if (el.btnEasySetup) el.btnEasySetup.addEventListener("click", () => _toggleEasySetup(false));
+  if (el.btnFooterSetup) el.btnFooterSetup.addEventListener("click", () => _toggleEasySetup(true));
+  if (el.btnCloseEasySetup) el.btnCloseEasySetup.addEventListener("click", _closeEasySetup);
 
   function _importShareToken(rawToken) {
     if (!ShareCodec) return;

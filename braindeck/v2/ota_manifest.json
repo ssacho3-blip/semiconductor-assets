@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.4.1",
-  "version_code": 214,
+  "version_name": "2.4.2",
+  "version_code": 215,
   "min_native_shell_code": 212,
-  "bundle_sha256": "576bf6e27a99ebfc64cc6bac80ad22e2fd648c7a3bef8994d21b37e3463d68b2",
-  "publisher_signature": "MEUCIGbeR8GNPUPj4g/Ffhi+K8AL7W82j34WGbUwrzFXTU83AiEAy1SFos1BGkbEnxBbFddJkgBR0Q+DanRkDE3IqfgzQTc=",
+  "bundle_sha256": "f7eba6d8a881864b66b01c4c9267abc134092d6d835baf751f1a717feec34711",
+  "publisher_signature": "MEUCIDfC9yhxb4B0+BTeLVVAOmbRabdhqJ4j0Tgukq6vfEUXAiEAzjCwYFMYmOcTO+otvTpKEVIO5ZCVLrRBp9FW9lnFHCU=",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,13 +29,13 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "df173e386886e98262165f2f1c9984a58db92a137de0127b2481b5d56cf98708",
-      "bytes": 20040
+      "sha256": "349c677ec2116a087d9d68338ecd08d5ed0bd4e62a0daf5bb912984944a79374",
+      "bytes": 20247
     },
     {
       "path": "v2/auto_update_view.js",
-      "sha256": "099451a8807bc69cd150dee1497c337bf48cf34fbfc87d3cd7322ba049b16423",
-      "bytes": 12537
+      "sha256": "b844fdc5bdf4088e7c1a0fddcc9ef4e1813e406fb5dce803633fc9829f893a8c",
+      "bytes": 12883
     },
     {
       "path": "v2/blob_store.js",
@@ -84,8 +84,8 @@
     },
     {
       "path": "v2/index.html",
-      "sha256": "bf6aa768e37c964d3df4d7f26257720a4a7854e9c75a2578837a626619c58652",
-      "bytes": 22960
+      "sha256": "40eb1bebd4a80108816086f02539a81ba83dd42cf7ef8998b0726c7d881468cf",
+      "bytes": 23317
     },
     {
       "path": "v2/library_view.js",
@@ -94,7 +94,7 @@
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "1fc2e20ae6068528f4d625b527d43ad291160ebd3a3d1725e60c7f58d7965579",
+      "sha256": "50dcdcd35acb567d6eb30085e6c79ba04ec1b78f2c4c039ee33e9e70da4ddfb7",
       "bytes": 567
     },
     {
@@ -109,8 +109,8 @@
     },
     {
       "path": "v2/persona_home_view.js",
-      "sha256": "d1e17dfed1494933742badb4168f90c74e91f94a6b9ffb2c4a117cc80ade1515",
-      "bytes": 17859
+      "sha256": "3e992b266c6b83965c71ed8b25b39f1fe5d53efe2279d21926fbf675c9da2894",
+      "bytes": 18879
     },
     {
       "path": "v2/print_studio_view.js",
@@ -129,12 +129,12 @@
     },
     {
       "path": "v2/styles.css",
-      "sha256": "58f5bdcf25d615db9f3d047dc9cd6f3417e073ab345b14d61bf02d2fc33b1205",
-      "bytes": 31802
+      "sha256": "5610143de119d890459d16728382cbcefabbb69c912693c8ee857859d42ee24f",
+      "bytes": 32817
     },
     {
       "path": "v2/sw.js",
-      "sha256": "35a73623b14455568afc9763213d6be1959384f4ea47f5b7267e7027c5936c86",
+      "sha256": "dcff2eeb5fca7412aa855f7cbe7354e6320cef6a94cae9ead59d1bd59cc97c4e",
       "bytes": 2730
     },
     {

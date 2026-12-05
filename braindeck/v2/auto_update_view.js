@@ -204,8 +204,8 @@
     const b = _bridge();
     const status = _readAndroidOtaStatus();
     const badge = document.getElementById("v2-app-version");
-    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.1";
-    const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 214;
+    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.2";
+    const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 215;
     const badgeText = VM.formatVersionBadge(baseName, baseCode, status);
     if (badge && status && status.source === "ota") {
       badge.textContent = badgeText;
@@ -213,6 +213,14 @@
     if (status) {
       const srcLabel = status.source === "ota" ? "OTA 자동 적용 중" : "APK 기본 번들";
       _setCheckStatusText(badgeText + " · " + srcLabel);
+      const pendingCode = Number(status.pendingVersionCode || 0);
+      const currentCode = Math.max(Number(status.activeVersionCode || 0), baseCode);
+      if (pendingCode > currentCode) {
+        _handleUpdateReady("android_ota", {
+          versionName: status.pendingVersionName || "",
+          versionCode: pendingCode,
+        });
+      }
     }
     if (window.__braindeck && typeof window.__braindeck.onRender === "function") {
       window.__braindeck.onRender(() => _tryConfirmAndroidBootHealthy());

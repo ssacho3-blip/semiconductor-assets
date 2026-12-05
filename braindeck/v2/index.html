@@ -16,26 +16,31 @@
 
   <div class="v2-shell">
     <header class="v2-header">
-      <div class="v2-brand-group">
-        <svg class="v2-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2"></rect>
-          <path d="M7 9h10M7 13h6"></path>
-        </svg>
-        <span class="v2-brand-name">BrainDeck</span>
-        <span id="v2-mode-pill" class="v2-mode-pill">어린이</span>
-        <span id="v2-route-readout" class="sr-only">/kids/home</span>
-      </div>
+      <div class="v2-header-top">
+        <div class="v2-brand-group">
+          <svg class="v2-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <path d="M7 9h10M7 13h6"></path>
+          </svg>
+          <span class="v2-brand-name">BrainDeck</span>
+          <span id="v2-mode-pill" class="v2-mode-pill">어린이</span>
+          <span id="v2-route-readout" class="sr-only">/kids/home</span>
+        </div>
 
-      <nav id="v2-nav-list" class="v2-nav-list" aria-label="주요 화면 탐색"></nav>
-
-      <div class="v2-header-actions">
         <div class="v2-mode-switcher" role="group" aria-label="학습 모드 전환">
           <button type="button" class="v2-mode-btn" data-target-mode="kids" aria-pressed="true">어린이</button>
           <button type="button" class="v2-mode-btn" data-target-mode="student" aria-pressed="false">중고등</button>
           <button type="button" class="v2-mode-btn" data-target-mode="pro" aria-pressed="false">성인·프로</button>
         </div>
-        <button type="button" id="v2-btn-theme-toggle" class="v2-btn-quiet" aria-pressed="false" aria-label="다크 모드 전환" title="다크 모드 전환">다크 모드</button>
-        <button type="button" id="v2-btn-easy-setup" class="v2-btn-quiet">설정</button>
+      </div>
+
+      <div class="v2-header-bar">
+        <nav id="v2-nav-list" class="v2-nav-list" aria-label="주요 화면 탐색"></nav>
+
+        <div class="v2-header-actions">
+          <button type="button" id="v2-btn-theme-toggle" class="v2-btn-quiet" aria-pressed="false" aria-label="다크 모드 전환" title="다크 모드 전환">다크 모드</button>
+          <button type="button" id="v2-btn-easy-setup" class="v2-btn-quiet v2-btn-setup" aria-expanded="false" aria-controls="v2-easy-settings-panel">설정</button>
+        </div>
       </div>
     </header>
 
@@ -88,7 +93,7 @@
           <div class="v2-setting-row">
             <div>
               <span class="v2-setting-title">5. 앱 자동 업데이트 상태</span>
-              <span id="v2-update-status-readout" class="v2-setting-sub">v2.4.1 · b214 자동 업데이트 대기</span>
+              <span id="v2-update-status-readout" class="v2-setting-sub">v2.4.2 · b215 자동 업데이트 대기</span>
             </div>
             <div class="v2-chip-row">
               <button type="button" id="v2-btn-check-update-now" class="v2-btn-quiet">지금 업데이트 확인</button>
@@ -321,10 +326,11 @@
 
     <footer class="v2-footer-links">
       <button type="button" id="v2-btn-back" class="v2-subtle-link">← 이전 화면</button>
+      <button type="button" id="v2-btn-footer-setup" class="v2-subtle-link" aria-expanded="false" aria-controls="v2-easy-settings-panel">학습 설정</button>
       <button type="button" id="v2-btn-parent-gate" class="v2-subtle-link">보호자 확인</button>
       <a id="v2-link-privacy" class="v2-subtle-link" href="../privacy.html">개인정보처리방침</a>
       <a id="v2-link-rollback-v1" class="v2-subtle-link" href="../index.html">v1.1 화면으로 복귀</a>
-      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.4.1 · b214</span>
+      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.4.2 · b215</span>
     </footer>
   </div>
 
