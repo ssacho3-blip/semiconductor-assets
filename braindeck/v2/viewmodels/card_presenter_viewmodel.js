@@ -15,8 +15,12 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const BARE_CATEGORIES = new Set(["전체", "영어", "한자", "국어", "한국사·과학", "법·IT", "외국어", "일반", "기본", "내 프린트"]);
+  const BARE_CATEGORIES = new Set(["전체", "영어", "한자", "국어", "한국사·과학", "법·IT", "외국어", "일반", "기본", "내 프린트", "프린트 변환 카드", "이미지 가리기 변환 카드", "v1.1 이관 카드"]);
   const LEGACY_META_RE = /(?:품사:|발음:|부수:|총획:|예문:|활용 한자어:|사자성어:|공인 \d+급|글자 풀이:|읽기:|\| 공식:|\| 해설:|^\[[^\]]+\])/;
+  const GRADE_NOISE_RE = /^(?:(?:초등|중학|중등|고등|고교|수능|토익|중·고교)(?:\s*(?:\d+(?:[·,]\d+)?\s*학년|저학년|중학년|고학년|국어|영어|받아쓰기|필수|핵심|비즈니스|학술|어휘|구별|1,200|1,800))+|공인\s*\d+급|JLPT\s*N[1-5])$/i;
+  const POS_NOISE_RE = /^(?:품사:\s*)?(?:명사|동사|형용사|부사|전치사|접속사|대명사|감탄사|조동사|수사|관사|동사\([123]류\)|[いイなナ]형용사)(?:\s*\([a-z./\s]+\))?$/i;
+  const IPA_UNICODE_CHAR_RE = /[ˈˌːəɪʊɔæɑɛɜʌθðʃʒŋɡɹɾɫ]/;
+  const IPA_ONLY_RE = /^(?:발음:\s*)?\/([a-zˈˌːəɪʊɔæɑɛɜʌθðʃʒŋɡɹɾɫ. -]{1,48})\/$/;
 
   function _clean(v) { return typeof v === "string" ? v.trim() : ""; }
   function _norm(v) {
@@ -99,6 +103,13 @@
       }
     }
 
+    // Unwrap inline Hanja stroke/radical tail from primary ("배울 학 · 16획 · 부수 子")
+    const hanjaTail = primary.match(/^(.+?)\s*·\s*((?:\d+획|부수\s|총획:|공인\s*\d+급).+)$/);
+    if (hanjaTail && hanjaTail[1].trim()) {
+      primary = hanjaTail[1].trim();
+      if (!meta) meta = hanjaTail[2].trim();
+    }
+
     // Split Idiom / compound "Word — Explanation" cleanly into primary + meta
     const dashIdx = primary.indexOf(" — ");
     if (dashIdx > 0 && primary.length > 24 && !meta) {
@@ -142,6 +153,119 @@
     return dedupeFields({ front: card.front, hint: card.hint, primary, meta, note, category });
   }
 
+  function _isNoiseSegment(seg, allowAsciiIpa) {
+    const s = _clean(seg);
+    if (!s || BARE_CATEGORIES.has(s)) return true;
+    if (GRADE_NOISE_RE.test(s) || POS_NOISE_RE.test(s)) return true;
+    const ipaM = s.match(IPA_ONLY_RE);
+    if (ipaM) return allowAsciiIpa || /^발음:/.test(s) || IPA_UNICODE_CHAR_RE.test(ipaM[1]);
+    return false;
+  }
+
+  function _stripNoise(raw, allowAsciiIpa) {
+    const text = _clean(raw);
+    if (!text) return "";
+    const parts = text
+      .split(/\s+·\s+/)
+      .map((seg) =>
+        _clean(seg)
+          .replace(/발음:\s*\/[^/\n]+\//g, "")
+          .replace(/(?:^|\s)\/([^/\n]{1,48})\/(?=\s|$)/g, (m, inner) =>
+            allowAsciiIpa || IPA_UNICODE_CHAR_RE.test(inner) ? " " : m
+          )
+          .replace(/\s+/g, " ")
+          .trim()
+      )
+      .filter((seg) => seg && !_isNoiseSegment(seg, Boolean(allowAsciiIpa)));
+    return parts.join(" · ").trim();
+  }
+
+  function _isExampleSentence(text) {
+    const s = _clean(text);
+    if (!s) return false;
+    if (/^예문:\s*/.test(s)) return true;
+    const head = s.replace(/\s*\([^()]*[가-힣][^()]*\)\s*$/, "").trim();
+    if (/[가-힣]{3,}/.test(head)) return false;
+    const latinWords = head.match(/\b[A-Za-z]{2,}(?:['’-][A-Za-z]+)*\b/g);
+    if (!latinWords || latinWords.length < 3) return false;
+    return /[.!?]$/.test(head) || (/^[A-Z]/.test(head) && latinWords.length >= 4);
+  }
+
+  function _isDupOfAnchor(anchor, candidate) {
+    const nc = _norm(candidate);
+    const na = _norm(anchor);
+    if (!nc) return true;
+    if (!na) return false;
+    return na === nc || (nc.length >= 4 && na.includes(nc));
+  }
+
+  function _isDupNote(existing, candidate) {
+    const nc = _norm(candidate);
+    const ne = _norm(existing);
+    if (!nc) return true;
+    if (!ne) return false;
+    return ne === nc || (nc.length >= 4 && ne.includes(nc)) || (ne.length >= 12 && nc.includes(ne));
+  }
+
+  function buildAnswerDetails(presented) {
+    const p = presented && typeof presented === "object" ? presented : {};
+    const primary = _clean(p.primary);
+    const front = _clean(p.front);
+    const rawHint = _stripNoise(p.hint, false);
+    const rawMeta = _stripNoise(p.meta, true);
+    const rawNote = _stripNoise(p.note, false);
+
+    let example = "";
+    const notes = [];
+    let hasExtraNote = false;
+    const addNote = (val, isExtra) => {
+      const v = _clean(val);
+      if (!v || _isDupOfAnchor(primary, v) || _isDupOfAnchor(front, v) || _isDupOfAnchor(example, v)) return;
+      if (notes.some((existing) => _isDupNote(existing, v))) return;
+      notes.push(v);
+      if (isExtra) hasExtraNote = true;
+    };
+    const consumeField = (fieldText, isNoteField) => {
+      if (!fieldText) return;
+      fieldText.split(/\s+·\s+/).forEach((seg) => {
+        const s = _clean(seg);
+        if (!s) return;
+        if (!example && _isExampleSentence(s)) {
+          const exBody = s.replace(/^예문:\s*/, "").trim();
+          const krTail = exBody.match(/^(.+?[.!?])\s*\(([^()]*[가-힣][^()]*)\)\s*$/);
+          if (krTail) {
+            example = krTail[1].trim();
+            addNote(krTail[2].trim(), false);
+          } else {
+            example = exBody;
+          }
+          return;
+        }
+        const cleanedSeg = s.replace(/^예문:\s*/, "").trim();
+        addNote(cleanedSeg, !(isNoteField && Boolean(example)));
+      });
+    };
+
+    if (rawHint && _isExampleSentence(rawHint)) {
+      consumeField(rawHint, false);
+      consumeField(rawNote, true);
+      consumeField(rawMeta, false);
+    } else {
+      consumeField(rawNote, true);
+      consumeField(rawMeta, false);
+      consumeField(rawHint, false);
+    }
+
+    const note = notes.join(" · ");
+    const hasDetails = Boolean(example || note);
+    let label = "";
+    if (example && hasExtraNote) label = "예문 · 비고 보기";
+    else if (example) label = "예문 보기";
+    else if (note) label = "비고 보기";
+
+    return { hasDetails, label, example, note };
+  }
+
   function formatDailyBadge(cardIndex, totalCards, dailyGoal, deckTitle) {
     const idx = Math.max(0, Number(cardIndex) || 0);
     const total = Math.max(0, Number(totalCards) || 0);
@@ -172,6 +296,7 @@
     dedupeFields,
     presentCard,
     formatCardBack: presentCard,
+    buildAnswerDetails,
     formatDailyBadge,
     gradeWithHint,
   });

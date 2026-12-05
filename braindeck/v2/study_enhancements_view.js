@@ -14,6 +14,7 @@
     arena: document.getElementById("v2-arena-section"),
     cardFront: document.getElementById("v2-card-front"),
     cardHint: document.getElementById("v2-card-hint"),
+    answerDetails: document.getElementById("v2-answer-details"),
     btnHintToggle: document.getElementById("v2-btn-hint-toggle"),
     btnSpeak: document.getElementById("v2-btn-speak"),
     btnTogglePad: document.getElementById("v2-btn-toggle-pad"),
@@ -160,6 +161,7 @@
       lastCardGuid = guid;
       hintOpen = false;
       bd.hintUsed = false;
+      if (el.answerDetails) el.answerDetails.open = false;
       _clearCanvas();
       if (el.typingInput) el.typingInput.value = "";
       if (el.typingFeedback) el.typingFeedback.textContent = "";
@@ -168,7 +170,7 @@
       }
     }
     const hasHint = Boolean(el.cardHint && el.cardHint.textContent && el.cardHint.textContent.trim());
-    if (el.cardHint) el.cardHint.hidden = !(hasHint && (hintOpen || snap.answerRevealed));
+    if (el.cardHint) el.cardHint.hidden = !(hasHint && hintOpen);
     if (el.btnHintToggle) {
       el.btnHintToggle.hidden = !(hasHint && !snap.answerRevealed);
       el.btnHintToggle.textContent = hintOpen ? "힌트 숨기기" : "힌트 보기";
@@ -257,7 +259,7 @@
 
   if (el.arena) {
     el.arena.addEventListener("pointerdown", (ev) => {
-      if (ev.target && ev.target.closest("canvas, input, textarea, select, button")) return;
+      if (ev.target && ev.target.closest("canvas, input, textarea, select, button, details, summary")) return;
       swipeStartX = ev.clientX;
       swipeStartY = ev.clientY;
     });

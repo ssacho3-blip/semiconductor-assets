@@ -37,9 +37,7 @@
   }
 
   const savedCards = _readStorage(VM.STORAGE_KEYS.CARDS_STATE);
-  if (savedCards) {
-    store.hydrateLibraryState(savedCards);
-  }
+  if (savedCards) store.hydrateLibraryState(savedCards);
   const savedSession = _readStorage(VM.STORAGE_KEYS.ACTIVE_SESSION);
   if (savedSession) store.hydratePersistedSession(savedSession, Date.now(), _monoNow());
   const savedGate = _readStorage(VM.STORAGE_KEYS.GATE_STATE);
@@ -71,7 +69,7 @@
     kidsChoices: document.getElementById("v2-kids-choices"),
     answerBox: document.getElementById("v2-card-answer-box"),
     cardBack: document.getElementById("v2-card-back"),
-    cardMeta: document.getElementById("v2-card-meta"), cardNote: document.getElementById("v2-card-note"),
+    cardMeta: document.getElementById("v2-card-meta"), cardNote: document.getElementById("v2-card-note"), answerDetails: document.getElementById("v2-answer-details"), answerDetailsSummary: document.getElementById("v2-answer-details-summary"),
     fsrsMetrics: document.getElementById("v2-fsrs-metrics"),
     btnReveal: document.getElementById("v2-btn-reveal"),
     ratingRow: document.getElementById("v2-rating-row"),
@@ -229,14 +227,15 @@
       el.cardBadge.textContent = badge.text;
       if (badge.tooltip) el.cardBadge.title = badge.tooltip;
       const fmt = PVM ? PVM.presentCard(card) : { front: card.front, hint: card.hint, primary: card.back, meta: "", note: "" };
+      const det = PVM && PVM.buildAnswerDetails ? PVM.buildAnswerDetails(fmt) : { hasDetails: Boolean(fmt.meta || fmt.note), label: "비고 보기", example: fmt.meta, note: fmt.note };
       el.cardFront.textContent = fmt.front || card.front;
       el.cardHint.textContent = fmt.hint;
       el.cardBack.textContent = fmt.primary;
-      if (el.cardMeta) { el.cardMeta.textContent = fmt.meta; el.cardMeta.hidden = !fmt.meta; }
-      if (el.cardNote) { el.cardNote.textContent = fmt.note; el.cardNote.hidden = !fmt.note; }
-      el.answerBox.hidden = !snap.answerRevealed;
-      el.btnReveal.hidden = snap.answerRevealed;
-      el.ratingRow.hidden = !snap.answerRevealed;
+      if (el.cardMeta) { el.cardMeta.textContent = det.example; el.cardMeta.hidden = !det.example; }
+      if (el.cardNote) { el.cardNote.textContent = det.note; el.cardNote.hidden = !det.note; }
+      if (el.answerDetailsSummary && det.label && el.answerDetailsSummary.textContent !== det.label) el.answerDetailsSummary.textContent = det.label;
+      if (el.answerDetails) { el.answerDetails.hidden = !(snap.answerRevealed && det.hasDetails); if (!snap.answerRevealed) el.answerDetails.open = false; }
+      el.answerBox.hidden = !snap.answerRevealed; el.btnReveal.hidden = snap.answerRevealed; el.ratingRow.hidden = !snap.answerRevealed;
 
       if (snap.modeMeta.showRawFsrs && snap.answerRevealed) {
         el.fsrsMetrics.hidden = false;
@@ -403,7 +402,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.4.2",
+    version: "2.4.3",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {
