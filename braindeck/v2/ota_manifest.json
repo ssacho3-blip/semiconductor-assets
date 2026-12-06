@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.4.5",
-  "version_code": 218,
+  "version_name": "2.4.6",
+  "version_code": 219,
   "min_native_shell_code": 212,
-  "bundle_sha256": "b2fef2c3d74f6ae15ca4ebf997866641b96221fdcf74e1892ecd05bb72799a4d",
-  "publisher_signature": "MEYCIQD6igL3+8etLJy86Opyi7FmFSeR3LDyk9C4Vi6o+JNqjwIhAN52bKjYeNpKAhIccQrI1wGlgv96VzRGjWik//0QnxMp",
+  "bundle_sha256": "912f8f129e2e46e947a7d145bcc1e14e02f99c08a1c2e65acf31a0f3668a7d40",
+  "publisher_signature": "MEQCIFtdGdivutACfwn30hI2p180IrDM5L6o1daJanM39eH4AiBGaDaEqY9aVfK6UtDAApy4m0j01iE4ciPece8oOiQ2Gg==",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,7 +29,7 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "9290fc15ba73166e111efaf0190c8ab8851258b077b2d7f741d477d1083fefd8",
+      "sha256": "4c3835d5f5ca395a4e9a00232d680a5e7297e23a063f0d87e5ae0eea8aab1a69",
       "bytes": 20922
     },
     {
@@ -84,8 +84,8 @@
     },
     {
       "path": "v2/index.html",
-      "sha256": "74e6cb021dc17d4df54c5eaaf887d2b2b5cf1781ed28318537ab8818b9b1e874",
-      "bytes": 23631
+      "sha256": "40c0168eb5a5acd19c58715bcc4e5fa444cfdb00cd71e2f0596471a8abc50b1a",
+      "bytes": 23757
     },
     {
       "path": "v2/library_view.js",
@@ -93,8 +93,13 @@
       "bytes": 18591
     },
     {
+      "path": "v2/licenses.html",
+      "sha256": "5b489343bb537c3b6a20d448b268536767ead55dff4819517d79bf24de2ef36d",
+      "bytes": 28082
+    },
+    {
       "path": "v2/manifest.json",
-      "sha256": "a04d413d3a82c3f2d603ef057de26a7266b99edad0233e742b5a2314267a7579",
+      "sha256": "24e275fd5c198e00e7376b2094816c50ec1d076c5dbb17d5223689fca1a9ade9",
       "bytes": 567
     },
     {
@@ -134,8 +139,8 @@
     },
     {
       "path": "v2/sw.js",
-      "sha256": "77ba171ee991470fb376f77a4f607d2a1df10fbe13f8a03c424af61b7923612e",
-      "bytes": 2730
+      "sha256": "0da0974e1bcaa8e0b3678bd7233871894ad01d482776880dae4a64809f51f4e0",
+      "bytes": 2751
     },
     {
       "path": "v2/viewmodels/auto_update_viewmodel.js",
@@ -159,8 +164,8 @@
     },
     {
       "path": "v2/viewmodels/library_viewmodel.js",
-      "sha256": "12a0febf9fe7c4d93af1dd8d4e748ef9e153728c6d9d93196bd0bd088416958f",
-      "bytes": 21205
+      "sha256": "bf5946e7258f1b9b18b691195b58d24fdbe239990864fc30e9b5c9d698b9f7c8",
+      "bytes": 21270
     },
     {
       "path": "v2/viewmodels/ocr_card_viewmodel.js",
