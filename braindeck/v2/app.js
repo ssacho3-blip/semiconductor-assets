@@ -402,7 +402,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.4.4",
+    version: "2.4.5",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {
