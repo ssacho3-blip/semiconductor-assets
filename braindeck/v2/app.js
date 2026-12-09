@@ -414,7 +414,7 @@
     el.sessionProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, cur.sessionProgressPct / 100))})`;
   }, 1000);
   window.__braindeck = {
-    version: "2.6.4",
+    version: "2.6.5",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

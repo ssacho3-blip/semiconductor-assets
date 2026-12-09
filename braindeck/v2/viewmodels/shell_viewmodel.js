@@ -365,6 +365,42 @@
 
     function resetCramPass() { cramSeenGuids = new Set(); cramCompleted = false; activeCardIndex = 0; answerRevealed = false; selectedChoice = null; return { ok: true }; }
 
+    function resetDeckProgress(deckId) {
+      const target = deckId ? decks.find((d) => d.id === deckId) : _getActiveDeck();
+      if (!target) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
+      const guids = new Set(target.cards.map((c) => (c && c.cardGuid ? c.cardGuid : "")).filter(Boolean));
+      target.cards = target.cards.map((c) => ({ ...c, memory: { ...ZERO_MEM } }));
+      decks.forEach((d) => {
+        if (d.id !== target.id && d.source === "weak_focus") {
+          d.cards = d.cards.map((c) => (c && guids.has(c.cardGuid) ? { ...c, memory: { ...ZERO_MEM } } : c));
+        }
+      });
+      const beforeLen = reviewHistory.length;
+      reviewHistory = reviewHistory.filter((h) => {
+        if (!h) return false;
+        if (typeof h.deckId === "string" && h.deckId.length > 0) return h.deckId !== target.id;
+        return !(h.cardGuid && guids.has(h.cardGuid));
+      });
+      if (target.id === activeDeckId) {
+        activeCardIndex = 0; dailyQueueCompleted = false; cramSeenGuids = new Set(); cramCompleted = false;
+        answerRevealed = false; selectedChoice = null;
+      }
+      return { ok: true, deckId: target.id, resetCards: target.cards.length, removedHistory: beforeLen - reviewHistory.length };
+    }
+
+    function resetAllStudyProgress() {
+      let totalCards = 0;
+      decks.forEach((d) => {
+        if (!d || !Array.isArray(d.cards)) return;
+        totalCards += d.cards.length;
+        d.cards = d.cards.map((c) => ({ ...c, memory: { ...ZERO_MEM } }));
+      });
+      reviewHistory = []; fsrsWriteCount = 0; lastReviewOutcome = null;
+      activeCardIndex = 0; dailyQueueCompleted = false; cramSeenGuids = new Set(); cramCompleted = false;
+      answerRevealed = false; selectedChoice = null; sessionState = MiniSession.createIdleSession();
+      return { ok: true, deckCount: decks.length, resetCards: totalCards };
+    }
+
     function applyBacklogDecompression(nowMs, dailyCap, horizonDays) {
       const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
       const cap = Number.isFinite(dailyCap) && dailyCap > 0 ? Math.floor(dailyCap) : 20;
@@ -402,7 +438,7 @@
       STORAGE_KEYS, getSnapshot, selectDeck, upsertDeck, addQuickCard, serializeLibraryState, hydrateLibraryState, mergeReviewHistory,
       serializeGateState, hydrateGateState, navigate, back, requestModeSwitch, submitParentGate, revokeParentGate,
       startMiniSession, tickMiniSession, pauseMiniSession, resumeMiniSession, hydratePersistedSession, serializeCurrentSession,
-      revealAnswer, setCurrentCardFlag, gradeCurrentCard, syncDailyQueue, resetCramPass, applyBacklogDecompression, buildDiagnostics,
+      revealAnswer, setCurrentCardFlag, gradeCurrentCard, syncDailyQueue, resetCramPass, resetDeckProgress, resetAllStudyProgress, applyBacklogDecompression, buildDiagnostics,
     });
   }
 

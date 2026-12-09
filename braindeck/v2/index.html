@@ -96,10 +96,21 @@
           <div class="v2-setting-row">
             <div>
               <span class="v2-setting-title">5. 앱 자동 업데이트 상태</span>
-              <span id="v2-update-status-readout" class="v2-setting-sub">v2.6.4 · b226 자동 업데이트 대기</span>
+              <span id="v2-update-status-readout" class="v2-setting-sub">v2.6.5 · b227 자동 업데이트 대기</span>
             </div>
             <div class="v2-chip-row">
               <button type="button" id="v2-btn-check-update-now" class="v2-btn-quiet">지금 업데이트 확인</button>
+            </div>
+          </div>
+
+          <div class="v2-setting-row">
+            <div>
+              <span class="v2-setting-title">6. 학습 기록 초기화</span>
+              <span class="v2-setting-sub">덱과 카드는 유지하고 학습 진도와 복습 기록만 처음으로 되돌립니다 (2번 눌러 확정)</span>
+            </div>
+            <div class="v2-chip-row">
+              <button type="button" id="v2-btn-reset-deck-progress" class="v2-btn-quiet">현재 덱 초기화</button>
+              <button type="button" id="v2-btn-reset-all-progress" class="v2-btn-quiet v2-btn-danger">전체 학습 초기화</button>
             </div>
           </div>
         </section>
@@ -185,6 +196,7 @@
           <div class="v2-form-row">
             <input id="v2-rename-deck-input" class="v2-text-input" type="text" placeholder="현재 덱 새 이름" aria-label="현재 덱 새 이름" />
             <button type="button" id="v2-btn-rename-deck" class="v2-btn-quiet">덱 이름 변경</button>
+            <button type="button" id="v2-btn-decks-reset-progress" class="v2-btn-quiet">현재 덱 학습 초기화</button>
             <button type="button" id="v2-btn-delete-deck" class="v2-btn-quiet">현재 덱 삭제</button>
           </div>
           <div class="v2-form-row">
@@ -341,7 +353,7 @@
       <a id="v2-link-privacy" class="v2-subtle-link" href="../privacy.html">개인정보처리방침</a>
       <a id="v2-link-licenses" class="v2-subtle-link" href="./licenses.html">오픈소스 라이선스</a>
       <a id="v2-link-rollback-v1" class="v2-subtle-link" href="../index.html" hidden>v1.1 화면으로 복귀</a>
-      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.6.4 · b226</span>
+      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.6.5 · b227</span>
     </footer>
   </div>
 

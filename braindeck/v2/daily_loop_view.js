@@ -25,7 +25,11 @@
     flagRow: document.getElementById("v2-flag-row"),
     deckSelect: document.getElementById("v2-deck-select"),
     homeSection: document.getElementById("v2-persona-home"),
+    btnResetDeck: document.getElementById("v2-btn-reset-deck-progress"),
+    btnResetAll: document.getElementById("v2-btn-reset-all-progress"),
+    btnDecksReset: document.getElementById("v2-btn-decks-reset-progress"),
   };
+  const armTimers = new Map();
 
   function _readLocal(k) { try { return window.localStorage.getItem(k); } catch (_e) { return null; } }
   function _writeLocal(k, v) { try { window.localStorage.setItem(k, String(v)); return true; } catch (_e) { return false; } }
@@ -64,7 +68,67 @@
     _writeLocal(KEY_DAILY_BONUS, JSON.stringify({ day: _todayKey(), byDeck: map }));
     return next;
   }
+  function clearDailyBonus(deckId) {
+    if (!deckId) return;
+    const map = _readBonusMap();
+    if (Object.prototype.hasOwnProperty.call(map, deckId)) {
+      delete map[deckId];
+      _writeLocal(KEY_DAILY_BONUS, JSON.stringify({ day: _todayKey(), byDeck: map }));
+    }
+  }
+  function clearAllDailyBonus() { _writeLocal(KEY_DAILY_BONUS, JSON.stringify({ day: _todayKey(), byDeck: {} })); }
   function _effectiveGoal(deckId) { return _readBaseDailyGoal() + getDailyBonus(deckId); }
+
+  function _disarmButton(btn, defaultLabel) {
+    if (!btn) return;
+    const prev = armTimers.get(btn);
+    if (prev) { window.clearTimeout(prev); armTimers.delete(btn); }
+    btn.removeAttribute("data-armed");
+    if (defaultLabel) btn.textContent = defaultLabel;
+  }
+
+  function _runTwoStepReset(btn, defaultLabel, scopeLabel, onConfirm) {
+    const snap = store.getSnapshot(Date.now());
+    if (snap.mode === "kids" && !snap.parentUnlocked) {
+      if (typeof bd.openParentGate === "function") bd.openParentGate(null);
+      bd.showStatus("어린이 모드에서는 보호자 확인 후 학습을 초기화할 수 있습니다.", false);
+      return;
+    }
+    if (btn && btn.getAttribute("data-armed") === "true") {
+      _disarmButton(btn, defaultLabel);
+      onConfirm(snap);
+      return;
+    }
+    if (btn) {
+      _disarmButton(btn, defaultLabel);
+      btn.setAttribute("data-armed", "true");
+      btn.textContent = "한 번 더 누르면 초기화";
+      armTimers.set(btn, window.setTimeout(() => _disarmButton(btn, defaultLabel), 5000));
+    }
+    bd.showStatus(`실수 방지: 5초 안에 한 번 더 누르면 ${scopeLabel} 초기화됩니다.`, false);
+  }
+
+  function _executeDeckReset(snap) {
+    if (typeof store.resetDeckProgress !== "function") return;
+    const res = store.resetDeckProgress(snap.activeDeckId);
+    if (!res || !res.ok) { bd.showStatus("초기화할 덱을 찾지 못했습니다.", true); return; }
+    clearDailyBonus(snap.activeDeckId);
+    _syncActiveDeckQueue();
+    bd.persistState();
+    bd.showStatus(`"${snap.activeDeckTitle}" 덱 학습 기록(${res.resetCards}장)을 처음 상태로 초기화했습니다.`, false);
+    bd.render();
+  }
+
+  function _executeAllReset() {
+    if (typeof store.resetAllStudyProgress !== "function") return;
+    const res = store.resetAllStudyProgress();
+    if (!res || !res.ok) return;
+    clearAllDailyBonus();
+    _syncActiveDeckQueue();
+    bd.persistState();
+    bd.showStatus(`전체 학습 기록(${res.deckCount}개 덱 · ${res.resetCards}장)을 초기화했습니다. 덱과 카드는 유지됩니다.`, false);
+    bd.render();
+  }
 
   bd.getDailyBonus = getDailyBonus;
   bd.addDailyBonus = addDailyBonus;
@@ -193,7 +257,14 @@
       btnDecks.className = "v2-btn-quiet";
       btnDecks.textContent = "다른 덱 선택";
       btnDecks.addEventListener("click", () => _openOtherDeck(snap));
-      actions.append(btnWeak, btnDecks);
+
+      const btnResetCur = document.createElement("button");
+      btnResetCur.type = "button";
+      btnResetCur.id = "v2-btn-complete-reset";
+      btnResetCur.className = "v2-btn-quiet v2-btn-danger";
+      btnResetCur.textContent = "처음부터 다시 풀기";
+      btnResetCur.addEventListener("click", () => _runTwoStepReset(btnResetCur, "처음부터 다시 풀기", `"${snap.activeDeckTitle}" 학습 기록이`, _executeDeckReset));
+      actions.append(btnWeak, btnDecks, btnResetCur);
     }
     el.completeCard.append(badge, title, meta, actions);
   }
@@ -263,6 +334,16 @@
     }
     if (btns.childElementCount > 0) banner.appendChild(btns);
     wrap.appendChild(banner);
+  }
+
+  if (el.btnResetDeck) {
+    el.btnResetDeck.addEventListener("click", () => _runTwoStepReset(el.btnResetDeck, "현재 덱 초기화", "현재 덱 학습 기록이", _executeDeckReset));
+  }
+  if (el.btnDecksReset) {
+    el.btnDecksReset.addEventListener("click", () => _runTwoStepReset(el.btnDecksReset, "현재 덱 학습 초기화", "현재 덱 학습 기록이", _executeDeckReset));
+  }
+  if (el.btnResetAll) {
+    el.btnResetAll.addEventListener("click", () => _runTwoStepReset(el.btnResetAll, "전체 학습 초기화", "전체 학습 기록이", _executeAllReset));
   }
 
   if (el.deckSelect) {
