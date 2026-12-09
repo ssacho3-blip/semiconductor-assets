@@ -133,6 +133,7 @@
     if (s === "invalid_url") return "업데이트 서버 주소 검증에 실패했습니다.";
     if (s === "exception") return "업데이트 확인 중 오류가 발생했습니다. 다시 시도해 주세요.";
     if (s === "apply_failed") return "업데이트 적용에 실패했습니다. 다시 시도해 주세요.";
+    if (s === "rejected:E_OTA_REQUIRES_NEWER_NATIVE_SHELL") return "새 앱(APK) 설치가 필요합니다";
     if (s.startsWith("rejected:")) return "보안·호환성 검증으로 보류됨 (" + s.slice(9) + ")";
     return "자동 업데이트 대기";
   }

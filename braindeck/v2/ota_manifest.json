@@ -3,9 +3,9 @@
   "channel": "v2-web-bundle-ota",
   "version_name": "2.6.0",
   "version_code": 222,
-  "min_native_shell_code": 222,
-  "bundle_sha256": "f78b3bedc23da6dc79f0f27a92f670be85515de0d9831d49477ba445edfcbc53",
-  "publisher_signature": "MEQCIGGI3/QQY39drzv7bgTjCfeFXpxbRtZYkhhVKjaVSkUGAiAhhCNNQMinLM0ryIInFtj1ASeDCCXZOnipDwzx5Bjf0w==",
+  "min_native_shell_code": 212,
+  "bundle_sha256": "aed17c76b8db7458b0b8242836a94b9fb2d7caf99b415464b992049a55f9841a",
+  "publisher_signature": "MEQCIC0jVKCNBWDXhsJRUsq1Nsii+y9ZqOrB1TtdiyNztPFxAiBeHyxqw2VctELT6pRaMmyQGcKUweMJlWH+I1kWfzOwng==",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -144,8 +144,8 @@
     },
     {
       "path": "v2/viewmodels/auto_update_viewmodel.js",
-      "sha256": "1641ac2a33b468f04f34e942d0d0f2629676445936709fa26763568b22c585a2",
-      "bytes": 6766
+      "sha256": "0f03915a83e2528810d25ff42f0c3f1c0e7bf4c1657ab8a3f373097c0a13e605",
+      "bytes": 6875
     },
     {
       "path": "v2/viewmodels/card_presenter_viewmodel.js",
@@ -197,8 +197,5 @@
       "sha256": "2f8daa7321d15657579e46d1ad0e109afc36906a5c1124018206e76fe66d1df7",
       "bytes": 238450
     }
-  ],
-  "key_id": "primary",
-  "expires_at_epoch_sec": 1893456000,
-  "bundle_sequence": 222
+  ]
 }
