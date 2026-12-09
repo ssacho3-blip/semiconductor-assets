@@ -8,7 +8,10 @@
   const Wasm = window.BrainDeckRustWasmCore;
   if (!VM) return;
 
-  function _readDailyGoal() { try { const p = JSON.parse(_readStorage("bd_v2_study_prefs") || "{}"); return Number(p.dailyGoal) > 0 ? Number(p.dailyGoal) : 20; } catch (_e) { return 20; } }
+  function _readDailyGoal(deckId) {
+    let base = 20; try { const p = JSON.parse(_readStorage("bd_v2_study_prefs") || "{}"); base = Number(p.dailyGoal) > 0 ? Number(p.dailyGoal) : 20; } catch (_e) { base = 20; }
+    return base + (deckId && window.__braindeck && window.__braindeck.getDailyBonus ? window.__braindeck.getDailyBonus(deckId) : 0);
+  }
   function _readStorage(key) { try { return window.localStorage.getItem(key); } catch (_e) { return null; } }
   function _writeStorage(key, val) { try { window.localStorage.setItem(key, String(val)); return true; } catch (_e) { return false; } }
 
@@ -223,9 +226,12 @@
     const card = snap.currentCard;
     if (card) {
       const PVM = window.BrainDeckV2CardPresenterVM;
-      let dailyGoal = 20;
-      try { const rp = window.localStorage.getItem("bd_v2_study_prefs"); if (rp) dailyGoal = Number(JSON.parse(rp).dailyGoal) || 20; } catch (_e) {}
-      const badge = PVM ? PVM.formatDailyBadge(snap.cardIndex, snap.totalCards, dailyGoal, snap.activeDeckTitle) : { text: `${snap.cardIndex + 1} / ${snap.totalCards} · ${snap.activeDeckTitle}`, tooltip: "" };
+      const FVM = window.BrainDeckV2FsrsPreviewVM;
+      const baseGoal = _readDailyGoal();
+      const bonus = window.__braindeck && typeof window.__braindeck.getDailyBonus === "function" ? window.__braindeck.getDailyBonus(snap.activeDeckId) : 0;
+      const activeDeckObj = snap.decks.find((d) => d.id === snap.activeDeckId);
+      const qSummary = FVM && FVM.computeDeckQueueSummary && activeDeckObj ? FVM.computeDeckQueueSummary(activeDeckObj.cards, snap.reviewHistory, Date.now(), new Date().getTimezoneOffset(), baseGoal, snap.activeDeckId, bonus) : null;
+      const badge = PVM ? PVM.formatDailyBadge(snap.cardIndex, snap.totalCards, baseGoal + bonus, snap.activeDeckTitle, qSummary) : { text: `${snap.cardIndex + 1} / ${snap.totalCards} · ${snap.activeDeckTitle}`, tooltip: "" };
       el.cardBadge.textContent = badge.text;
       if (badge.tooltip) el.cardBadge.title = badge.tooltip;
       const fmt = PVM ? PVM.presentCard(card) : { front: card.front, hint: card.hint, primary: card.back, meta: "", note: "" };
@@ -293,7 +299,7 @@
       }
       btn.addEventListener("click", () => {
         const effRating = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(rb.rating, Boolean(window.__braindeck && window.__braindeck.hintUsed)) : rb.rating;
-        const res = store.gradeCurrentCard(effRating, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal() });
+        const res = store.gradeCurrentCard(effRating, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal(snap.activeDeckId) });
         if (!res.ok) _showStatus(`평가 오류: ${res.error_code}`, true);
         else _showStatus(res.allDueCompleted ? "오늘 예정된 복습을 모두 마쳤습니다!" : (effRating !== rb.rating ? "힌트를 확인해 [좋음] 간격으로 정직하게 기록했습니다." : ""), false);
         _persistState(); render();
@@ -392,7 +398,7 @@
       const snap = store.getSnapshot(Date.now());
       if (snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden && snap.modeMeta.ratingButtons.some((b) => String(b.rating) === ev.key)) {
         const eff = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(Number(ev.key), Boolean(window.__braindeck && window.__braindeck.hintUsed)) : Number(ev.key);
-        const res = store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal() });
+        const res = store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal(snap.activeDeckId) });
         if (res.ok && res.allDueCompleted) _showStatus("오늘 예정된 복습을 모두 마쳤습니다!", false);
         _persistState(); render();
       }
@@ -408,7 +414,7 @@
     el.sessionProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, cur.sessionProgressPct / 100))})`;
   }, 1000);
   window.__braindeck = {
-    version: "2.6.3",
+    version: "2.6.4",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

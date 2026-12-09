@@ -5,11 +5,14 @@
   "use strict";
 
   const DAY_MS = 24 * 60 * 60 * 1000;
+  const HOUR_MS = 60 * 60 * 1000;
   const DEFAULT_TZ_OFFSET_MIN = 9 * 60; // KST default when caller omits tzOffsetMin
+  const DEFAULT_ROLLOVER_HOUR = 4; // Unified 04:00 study-day boundary with FSRS scheduler
 
-  function _localDayIndex(epochMs, tzOffsetMin) {
+  function _localDayIndex(epochMs, tzOffsetMin, rolloverHour) {
     const offset = Number.isFinite(tzOffsetMin) ? tzOffsetMin : DEFAULT_TZ_OFFSET_MIN;
-    return Math.floor((epochMs + offset * 60 * 1000) / DAY_MS);
+    const rollHr = Number.isFinite(rolloverHour) ? rolloverHour : DEFAULT_ROLLOVER_HOUR;
+    return Math.floor((epochMs + offset * 60 * 1000 - rollHr * HOUR_MS) / DAY_MS);
   }
 
   function _formatShortMonthDay(dayIndex) {

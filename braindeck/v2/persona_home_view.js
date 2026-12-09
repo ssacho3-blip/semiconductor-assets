@@ -101,7 +101,7 @@
 
   function _renderKidsHome(snap) {
     const hwId = _readLocal(KEY_HOMEWORK) || "";
-    const model = HomeVM.buildKidsHomeModel(snap, hwId);
+    const model = HomeVM.buildKidsHomeModel(snap, hwId, Date.now(), new Date().getTimezoneOffset());
     const wrap = document.createElement("div");
     wrap.className = "v2-persona-wrap";
 

@@ -1,0 +1,289 @@
+/* BrainDeck V2.6.4 — Thin Daily Study Loop Completion & Exam Study Plan View Binder (<= 450 LOC).
+ * Renders: (1) Daily Goal / Queue Completion card (#v2-daily-complete-card) with +10 bonus, weak-focus, deck switch,
+ * (2) Cram 1-pass completion summary, (3) Student/Pro Total Study Plan & 5-day Backlog Decompression banner,
+ * and (4) Automatic initial/deck-switch daily queue sync so reload never loops back to completed cards.
+ */
+(function () {
+  "use strict";
+
+  const PreviewVM = window.BrainDeckV2FsrsPreviewVM;
+  const HomeVM = window.BrainDeckV2PersonaHomeVM;
+  const AnalyticsVM = window.BrainDeckV2StudyAnalyticsVM;
+  const bd = window.__braindeck;
+  if (!PreviewVM || !bd || !bd.store) return;
+
+  const store = bd.store;
+  const KEY_STUDY_PREFS = "bd_v2_study_prefs";
+  const KEY_EXAM_GOAL = "bd_v2_student_exam_goal";
+  const KEY_DAILY_BONUS = "bd_v2_daily_bonus_v1";
+
+  const el = {
+    completeCard: document.getElementById("v2-daily-complete-card"),
+    cardBody: document.querySelector("#v2-arena-section .v2-card-body"),
+    cardFooter: document.querySelector("#v2-arena-section .v2-card-footer"),
+    cardTools: document.querySelector("#v2-arena-section .v2-card-top .v2-brand-group"),
+    flagRow: document.getElementById("v2-flag-row"),
+    deckSelect: document.getElementById("v2-deck-select"),
+    homeSection: document.getElementById("v2-persona-home"),
+  };
+
+  function _readLocal(k) { try { return window.localStorage.getItem(k); } catch (_e) { return null; } }
+  function _writeLocal(k, v) { try { window.localStorage.setItem(k, String(v)); return true; } catch (_e) { return false; } }
+  function _todayKey() { return String(PreviewVM.studyDayIndex(Date.now(), new Date().getTimezoneOffset(), PreviewVM.DEFAULT_ROLLOVER_HOUR)); }
+  function _todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function _readBaseDailyGoal() {
+    try { const p = JSON.parse(_readLocal(KEY_STUDY_PREFS) || "{}"); return Number(p.dailyGoal) > 0 ? Number(p.dailyGoal) : 20; } catch (_e) { return 20; }
+  }
+  function _saveDailyGoal(goal) {
+    try {
+      const prev = JSON.parse(_readLocal(KEY_STUDY_PREFS) || "{}");
+      _writeLocal(KEY_STUDY_PREFS, JSON.stringify({ dailyGoal: 20, studyStyle: "auto", autoTts: false, ...prev, dailyGoal: goal }));
+    } catch (_e) {
+      _writeLocal(KEY_STUDY_PREFS, JSON.stringify({ dailyGoal: goal, studyStyle: "auto", autoTts: false }));
+    }
+  }
+  function _readBonusMap() {
+    try {
+      const parsed = JSON.parse(_readLocal(KEY_DAILY_BONUS) || "{}");
+      if (parsed && parsed.day === _todayKey() && parsed.byDeck && typeof parsed.byDeck === "object") return parsed.byDeck;
+    } catch (_e) {}
+    return {};
+  }
+  function getDailyBonus(deckId) {
+    const map = _readBonusMap();
+    return deckId && Number(map[deckId]) > 0 ? Math.floor(Number(map[deckId])) : 0;
+  }
+  function addDailyBonus(deckId, delta) {
+    if (!deckId) return 0;
+    const map = _readBonusMap();
+    const next = Math.max(0, (Number(map[deckId]) || 0) + (Number(delta) || 10));
+    map[deckId] = next;
+    _writeLocal(KEY_DAILY_BONUS, JSON.stringify({ day: _todayKey(), byDeck: map }));
+    return next;
+  }
+  function _effectiveGoal(deckId) { return _readBaseDailyGoal() + getDailyBonus(deckId); }
+
+  bd.getDailyBonus = getDailyBonus;
+  bd.addDailyBonus = addDailyBonus;
+
+  function _syncActiveDeckQueue() {
+    if (typeof store.syncDailyQueue !== "function") return;
+    const snap = store.getSnapshot(Date.now());
+    store.syncDailyQueue(Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _effectiveGoal(snap.activeDeckId) });
+  }
+
+  function _openWeakOrStats(snap) {
+    const weak = AnalyticsVM ? AnalyticsVM.extractWeakCards(snap.decks, snap.reviewHistory, 20) : [];
+    if (weak.length > 0 && AnalyticsVM && typeof AnalyticsVM.buildWeakFocusDeck === "function") {
+      const built = AnalyticsVM.buildWeakFocusDeck(weak);
+      if (built.ok) {
+        store.upsertDeck(built.deck, true);
+        _syncActiveDeckQueue();
+        bd.persistState();
+        bd.showStatus(`약점 카드 ${built.deck.cards.length}장 집중 복습을 시작합니다!`, false);
+        bd.render();
+        return;
+      }
+    }
+    const route = snap.mode === "kids" ? "/kids/rewards" : snap.mode === "pro" ? "/pro/stats" : "/student/stats";
+    store.navigate(route, Date.now(), "nav");
+    bd.render();
+  }
+
+  function _openOtherDeck(snap) {
+    if (snap.mode === "kids") {
+      if (el.deckSelect && typeof el.deckSelect.focus === "function") el.deckSelect.focus();
+      bd.showStatus("아래 덱 선택 목록에서 다른 과목을 골라보세요!", false);
+      return;
+    }
+    store.navigate(snap.mode === "pro" ? "/pro/decks" : "/student/decks", Date.now(), "nav");
+    bd.render();
+  }
+
+  function _renderCompletionCard(snap) {
+    if (!el.completeCard) return;
+    const activeDeck = snap.decks.find((d) => d.id === snap.activeDeckId);
+    const cards = activeDeck ? activeDeck.cards : [];
+    const tzMin = new Date().getTimezoneOffset();
+    const baseGoal = _readBaseDailyGoal();
+    const bonus = getDailyBonus(snap.activeDeckId);
+    const summary = PreviewVM.computeDeckQueueSummary(cards, snap.reviewHistory, Date.now(), tzMin, baseGoal, snap.activeDeckId, bonus);
+    const showDailyDone = snap.allowFsrsWrite && (snap.dailyQueueCompleted || summary.isCompleted);
+    const showCramDone = !snap.allowFsrsWrite && Boolean(snap.cramCompleted);
+    const showComplete = showDailyDone || showCramDone;
+
+    el.completeCard.hidden = !showComplete;
+    if (el.cardBody) el.cardBody.hidden = showComplete;
+    if (el.cardFooter) el.cardFooter.hidden = showComplete;
+    if (el.cardTools) el.cardTools.hidden = showComplete;
+    if (showComplete && el.flagRow) el.flagRow.hidden = true;
+    if (!showComplete) return;
+
+    el.completeCard.innerHTML = "";
+    const badge = document.createElement("span");
+    badge.className = "v2-answer-tag";
+    badge.textContent = showCramDone ? "벼락치기 1회독 완료" : (snap.mode === "kids" ? "오늘의 학습 완료 ★" : "오늘의 학습 완료");
+
+    const title = document.createElement("h2");
+    title.className = "v2-complete-title";
+    title.textContent = showCramDone
+      ? `${snap.activeDeckTitle} ${snap.totalCards}장 1회독을 마쳤습니다!`
+      : (snap.mode === "kids" ? "참 잘했어요! 오늘 목표를 모두 해냈어요!" : `${snap.activeDeckTitle} 오늘 목표를 완료했습니다!`);
+
+    const meta = document.createElement("p");
+    meta.className = "v2-mono-meta v2-complete-meta";
+    if (showCramDone) {
+      meta.textContent = "벼락치기 모드라 FSRS 복습 일정은 변경되지 않았습니다.";
+    } else {
+      const acc = summary.todayAccuracyPct === null ? "" : ` · 정답률 ${summary.todayAccuracyPct}%`;
+      const remNote = summary.unlearnedCount > 0 ? ` · 남은 미학습 ${summary.unlearnedCount}장` : "";
+      meta.textContent = `오늘 완료 ${summary.completedTodayCount}장${acc} · 내일 예정 복습 ${summary.nextDueCountTomorrow}장${remNote}`;
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "v2-complete-actions";
+    if (showCramDone) {
+      const btnAgain = document.createElement("button");
+      btnAgain.type = "button";
+      btnAgain.id = "v2-btn-cram-restart";
+      btnAgain.className = "v2-btn-primary";
+      btnAgain.textContent = "한 번 더 1회독";
+      btnAgain.addEventListener("click", () => {
+        if (typeof store.resetCramPass === "function") store.resetCramPass();
+        bd.render();
+      });
+      const btnReview = document.createElement("button");
+      btnReview.type = "button";
+      btnReview.className = "v2-btn-quiet";
+      btnReview.textContent = "정규 복습으로 돌아가기";
+      btnReview.addEventListener("click", () => {
+        store.navigate("/student/review", Date.now(), "nav");
+        _syncActiveDeckQueue();
+        bd.render();
+      });
+      actions.append(btnAgain, btnReview);
+    } else {
+      if (summary.unlearnedCount > 0) {
+        const btnMore = document.createElement("button");
+        btnMore.type = "button";
+        btnMore.id = "v2-btn-bonus-10";
+        btnMore.className = "v2-btn-primary";
+        btnMore.textContent = "+10장 더 공부하기";
+        btnMore.addEventListener("click", () => {
+          addDailyBonus(snap.activeDeckId, 10);
+          _syncActiveDeckQueue();
+          bd.showStatus("오늘 목표를 +10장 늘려 학습을 이어갑니다!", false);
+          bd.render();
+        });
+        actions.appendChild(btnMore);
+      }
+      const btnWeak = document.createElement("button");
+      btnWeak.type = "button";
+      btnWeak.id = "v2-btn-complete-weak";
+      btnWeak.className = "v2-btn-quiet";
+      btnWeak.textContent = "약점 카드 복습";
+      btnWeak.addEventListener("click", () => _openWeakOrStats(snap));
+
+      const btnDecks = document.createElement("button");
+      btnDecks.type = "button";
+      btnDecks.id = "v2-btn-complete-decks";
+      btnDecks.className = "v2-btn-quiet";
+      btnDecks.textContent = "다른 덱 선택";
+      btnDecks.addEventListener("click", () => _openOtherDeck(snap));
+      actions.append(btnWeak, btnDecks);
+    }
+    el.completeCard.append(badge, title, meta, actions);
+  }
+
+  function _renderStudyPlanBanner(snap) {
+    if (!HomeVM || typeof HomeVM.computeExamStudyPlan !== "function" || !el.homeSection || el.homeSection.hidden) return;
+    if (snap.route !== "/student/home" && snap.route !== "/pro/home") return;
+    const wrap = el.homeSection.querySelector(".v2-persona-wrap");
+    if (!wrap) return;
+    const existing = document.getElementById("v2-study-plan-banner");
+    if (existing) existing.remove();
+
+    let examGoal = { title: "", dateIso: "" };
+    try { const raw = _readLocal(KEY_EXAM_GOAL); if (raw) examGoal = JSON.parse(raw); } catch (_e) {}
+    const baseGoal = _readBaseDailyGoal();
+    const plan = HomeVM.computeExamStudyPlan(snap, examGoal, _todayIso(), Date.now(), baseGoal);
+    if (!plan.configured && !plan.backlogNeedsDecompression) return;
+
+    const banner = document.createElement("div");
+    banner.id = "v2-study-plan-banner";
+    banner.className = "v2-plan-banner";
+
+    const info = document.createElement("span");
+    info.className = "v2-mono-meta v2-plan-text";
+    if (plan.configured && plan.allCompleted) {
+      info.textContent = `총 학습계획 (${plan.ddayLabel}) · 모든 카드 학습 완료!`;
+    } else if (plan.configured) {
+      const capWarn = plan.uncoveredByCap > 0 ? ` · 미커버 ${plan.uncoveredByCap}장` : "";
+      info.textContent = `총 학습계획 (${plan.ddayLabel}) · 매일 권장 ${plan.recommendedDailyGoal}장 (약 ${plan.estimatedMinutesPerDay}분)${capWarn}`;
+    } else {
+      info.textContent = `밀린 복습 ${plan.overdueCount}장 감지 · 5일 자동 분산 권장`;
+    }
+    banner.appendChild(info);
+
+    const btns = document.createElement("div");
+    btns.className = "v2-plan-actions";
+    if (plan.configured && !plan.allCompleted && plan.recommendedDailyGoal > 0) {
+      const btnApply = document.createElement("button");
+      btnApply.type = "button";
+      btnApply.id = "v2-btn-apply-plan-goal";
+      btnApply.className = "v2-btn-quiet";
+      btnApply.textContent = `권장 ${plan.recommendedDailyGoal}장 적용`;
+      btnApply.addEventListener("click", () => {
+        _saveDailyGoal(plan.recommendedDailyGoal);
+        _syncActiveDeckQueue();
+        bd.showStatus(`오늘 목표를 권장 ${plan.recommendedDailyGoal}장으로 적용했습니다.`, false);
+        bd.render();
+      });
+      btns.appendChild(btnApply);
+    }
+    if (plan.backlogNeedsDecompression && typeof store.applyBacklogDecompression === "function") {
+      const btnDecomp = document.createElement("button");
+      btnDecomp.type = "button";
+      btnDecomp.id = "v2-btn-decompress-backlog";
+      btnDecomp.className = "v2-btn-quiet";
+      btnDecomp.textContent = "5일 자동 분산";
+      btnDecomp.addEventListener("click", () => {
+        const res = store.applyBacklogDecompression(Date.now(), baseGoal, 5);
+        if (res && res.ok) {
+          _syncActiveDeckQueue();
+          bd.persistState();
+          bd.showStatus(`밀린 복습 ${res.deferredCount}장을 향후 ${res.horizonDays}일로 자동 분산했습니다.`, false);
+          bd.render();
+        }
+      });
+      btns.appendChild(btnDecomp);
+    }
+    if (btns.childElementCount > 0) banner.appendChild(btns);
+    wrap.appendChild(banner);
+  }
+
+  if (el.deckSelect) {
+    el.deckSelect.addEventListener("change", () => {
+      _syncActiveDeckQueue();
+      bd.render();
+    });
+  }
+
+  bd.onRender((snap) => {
+    _renderCompletionCard(snap);
+    _renderStudyPlanBanner(snap);
+  });
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) { _syncActiveDeckQueue(); bd.render(); }
+    });
+  }
+
+  // Initial sync on boot so reloading an already-completed deck preserves completion state
+  _syncActiveDeckQueue();
+  bd.render();
+})();

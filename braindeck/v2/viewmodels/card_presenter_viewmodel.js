@@ -340,11 +340,22 @@
     return { hasDetails, label, example, note };
   }
 
-  function formatDailyBadge(cardIndex, totalCards, dailyGoal, deckTitle) {
+  function formatDailyBadge(cardIndex, totalCards, dailyGoal, deckTitle, queueSummary) {
     const idx = Math.max(0, Number(cardIndex) || 0);
     const total = Math.max(0, Number(totalCards) || 0);
     const goal = Number.isInteger(dailyGoal) && dailyGoal > 0 ? dailyGoal : 20;
     const title = _clean(deckTitle);
+    if (queueSummary && typeof queueSummary === "object") {
+      const done = Math.max(0, Number(queueSummary.completedTodayCount) || 0);
+      const effGoal = Math.max(1, Number(queueSummary.effectiveDailyGoal) || goal);
+      const target = total > 0 ? Math.min(total, effGoal) : effGoal;
+      const tip = `오늘 완료 ${done}장 · 복습 ${queueSummary.dueReviewCount || 0} · 재학습 ${queueSummary.learningCount || 0} · 새 카드 ${queueSummary.remainingNewToday || 0}`;
+      if (queueSummary.isCompleted) {
+        return { text: `오늘 ${done} / ${target} 완료 · ${title}`, tooltip: tip };
+      }
+      const step = Math.min(done + 1, Math.max(target, done + 1));
+      return { text: `오늘 ${step} / ${target} · ${title}`, tooltip: tip };
+    }
     if (total > goal) {
       const posInGoal = (idx % goal) + 1;
       return {

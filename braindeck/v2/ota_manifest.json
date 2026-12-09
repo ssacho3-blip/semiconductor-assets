@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.6.3",
-  "version_code": 225,
+  "version_name": "2.6.4",
+  "version_code": 226,
   "min_native_shell_code": 212,
-  "bundle_sha256": "441fdc46132e129dd371d3f231e3bb76626d583e65ab3fc631b40aac52d223ca",
-  "publisher_signature": "MEUCIFNINowjIYlyRLitBjWTTVAKoHhLxdGgULt/zXXlPj18AiEAj/A2Dt0UTrz7wL2KAd4s+6aBjRlR+R49CymVWZvL+AM=",
+  "bundle_sha256": "5b74733c9c0a5abdb6e929f5f468d5cc8a7eef8b9b19a4567406a1f7bf00c465",
+  "publisher_signature": "MEQCIAaZ+ymwW8HVszACe3ykUbbDPQdlAHYsH9X1DOXLRvv3AiA/5Dy35l/DxG1i5dmWiR9jv6NRe3lWeQyhTQ2X5Tl/6A==",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "0ef643ea3d922daa823be1272bd6b0fc84655f83d046ffff17cb62825841193d",
-      "bytes": 24583
+      "sha256": "10541957361ae12b2875ffe9a39f0a871cd510b69f39b01bca6abb0c31dca03b",
+      "bytes": 25181
     },
     {
       "path": "v2/auto_update_view.js",
@@ -41,6 +41,11 @@
       "path": "v2/blob_store.js",
       "sha256": "f3ae85037e03d12ba2d59202ece305920f717485d1cb5cbfcec8b53519e29bf8",
       "bytes": 14198
+    },
+    {
+      "path": "v2/daily_loop_view.js",
+      "sha256": "763da62d971fdf1056f27c737e19b409c663b7e2fb11015b3b9b93b641bbae3e",
+      "bytes": 13207
     },
     {
       "path": "v2/deck_crud_view.js",
@@ -84,8 +89,8 @@
     },
     {
       "path": "v2/index.html",
-      "sha256": "326eca2ecfd819963c0a823b5bfdd9f47a9f9386012e5981a014a1414aedd036",
-      "bytes": 23929
+      "sha256": "bca3d1f4c7968a4075567dcb4c9f1ee5af5090c61202603e6fdb37ccd98c935a",
+      "bytes": 24058
     },
     {
       "path": "v2/library_view.js",
@@ -99,7 +104,7 @@
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "3d9b23c731f6402510c8740a77f475eab70230b7e505073b4ccb55bc1d7f2af9",
+      "sha256": "3d87adc2dc1752e1b819d699fcf30d8c5caf0c5f4ed2586f796d1ccdfe02ae4f",
       "bytes": 567
     },
     {
@@ -114,8 +119,8 @@
     },
     {
       "path": "v2/persona_home_view.js",
-      "sha256": "140bb89d5da56779f502d2af7f9f328a200e3e24572a2e185c71e70150c26b0d",
-      "bytes": 18567
+      "sha256": "7e0f16f9ef690035ea441c47232164e77fd01624ce6282de0fe697fe3cb60d79",
+      "bytes": 18611
     },
     {
       "path": "v2/print_studio_view.js",
@@ -134,13 +139,13 @@
     },
     {
       "path": "v2/styles.css",
-      "sha256": "722637908b850fa831c2baef3f75b2868f366b0b86e0ddbbda8a4b2c11ff2b77",
-      "bytes": 38594
+      "sha256": "337dc2bb0e8051205d67d80166acf475278bf629ce32a426cf44b752520a3ae6",
+      "bytes": 39389
     },
     {
       "path": "v2/sw.js",
-      "sha256": "11f3af86f591d11a7d09b6537baa29680c307e55435298d61a85ba0616d57759",
-      "bytes": 3328
+      "sha256": "a03baa1232444648d4ae8fb49c55d7beaab37ec6f9d436b4f7d00b6159b873a3",
+      "bytes": 3354
     },
     {
       "path": "v2/viewmodels/auto_update_viewmodel.js",
@@ -149,8 +154,8 @@
     },
     {
       "path": "v2/viewmodels/card_presenter_viewmodel.js",
-      "sha256": "5f12d610bdecd48ff5b1883a7a6097ae6876a3d0102f5e50cb45f70cabfda892",
-      "bytes": 16035
+      "sha256": "aa55098b3ddba0bb935f185bfae0f4cc247ecc2d323770cce8e10243a4fc47b8",
+      "bytes": 16820
     },
     {
       "path": "v2/viewmodels/deck_crud_viewmodel.js",
@@ -159,8 +164,8 @@
     },
     {
       "path": "v2/viewmodels/fsrs_preview_viewmodel.js",
-      "sha256": "4ac284b715f54db1e8a1a38916f18af3673b27eb3173fac8d279482db504327b",
-      "bytes": 6733
+      "sha256": "9df7db3805bbdff391a7f63f27cbf81c2868ec10c6dcaabb5570c9ba10d7769f",
+      "bytes": 11465
     },
     {
       "path": "v2/viewmodels/library_viewmodel.js",
@@ -174,8 +179,8 @@
     },
     {
       "path": "v2/viewmodels/persona_home_viewmodel.js",
-      "sha256": "4668cadf185331ca1bba607f98056e017081e3bd92c863c27f8cec618135049a",
-      "bytes": 11770
+      "sha256": "f991cba0ba21ed31115b97d49e74e7756bc7e41ec7eb8c608a66d52560e08147",
+      "bytes": 12380
     },
     {
       "path": "v2/viewmodels/print_studio_viewmodel.js",
@@ -184,13 +189,13 @@
     },
     {
       "path": "v2/viewmodels/shell_viewmodel.js",
-      "sha256": "ef7a52680251dc72d0b5f8924179e71e804d1d6bcd962f8d31b61809bade14b0",
-      "bytes": 23186
+      "sha256": "c82640b120c7069f13186697fbf8f1cb6f58d614266768562e2015800d1e6a58",
+      "bytes": 26552
     },
     {
       "path": "v2/viewmodels/study_analytics_viewmodel.js",
-      "sha256": "d78b2e0157523ea8c00c4f78a686733952225094af520bb68c70e16e40526bef",
-      "bytes": 6647
+      "sha256": "de4b6e54afc4f41b3c183699fb1322584a653656d669a8d96933b59e56a7fb4d",
+      "bytes": 6894
     },
     {
       "path": "wasm/braindeck_core.wasm",

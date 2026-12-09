@@ -30,7 +30,12 @@
     return { configured: true, label, daysLeft: diffDays };
   }
 
-  function buildKidsHomeModel(snap, homeworkDeckId) {
+  function _studyDayIdx(epochMs, tzOffsetMin) {
+    const offsetMs = (typeof tzOffsetMin === "number" && Number.isFinite(tzOffsetMin) ? tzOffsetMin : 0) * 60000;
+    return Math.floor((epochMs - offsetMs - 4 * 3600000) / 86400000);
+  }
+
+  function buildKidsHomeModel(snap, homeworkDeckId, nowMs, tzOffsetMin) {
     const decks = Array.isArray(snap && snap.decks) ? snap.decks : [];
     const history = Array.isArray(snap && snap.reviewHistory) ? snap.reviewHistory : [];
     const hwDeck = homeworkDeckId ? decks.find((d) => d.id === homeworkDeckId) : null;
@@ -65,13 +70,20 @@
     ];
 
     const completedCount = history.length;
-    const filledStamps = completedCount === 0 ? 0 : ((completedCount - 1) % STAMP_SLOTS) + 1;
+    const hasNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0;
+    let todayCount = completedCount;
+    if (hasNow) {
+      const todayKey = _studyDayIdx(nowMs, tzOffsetMin);
+      todayCount = history.filter((h) => h && typeof h.ts === "number" && h.ts > 0 && _studyDayIdx(h.ts, tzOffsetMin) === todayKey).length;
+    }
+    const filledStamps = todayCount === 0 ? 0 : ((todayCount - 1) % STAMP_SLOTS) + 1;
     const rewardCount = snap && snap.session ? Number(snap.session.rewardCount) || 0 : 0;
 
     return Object.freeze({
       missions,
       stampSlots: STAMP_SLOTS,
       filledStamps,
+      todayCount,
       completedCount,
       rewardCount,
     });

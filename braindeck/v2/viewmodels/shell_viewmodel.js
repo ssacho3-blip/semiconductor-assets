@@ -128,6 +128,8 @@
     let lastError = null;
     let fsrsWriteCount = 0;
     let dailyQueueCompleted = false;
+    let cramSeenGuids = new Set();
+    let cramCompleted = false;
 
     function _getActiveDeck() {
       const found = decks.find((d) => d.id === activeDeckId);
@@ -156,7 +158,7 @@
         session: sessionState, sessionClock: MiniSession.formatRemainingClock(sessionState.remainingMs),
         sessionProgressPct: progressPct, decks,
         activeDeckId: activeDeck ? activeDeck.id : "", activeDeckTitle: activeDeck ? activeDeck.title : "",
-        cardIndex: cardPos, totalCards: cards.length, currentCard, dailyQueueCompleted,
+        cardIndex: cardPos, totalCards: cards.length, currentCard, dailyQueueCompleted, cramReviewedCount: cramSeenGuids.size, cramCompleted,
         answerRevealed, selectedChoice, reviewHistory, lastReviewOutcome, fsrsWriteCount, lastError, capabilities,
       });
     }
@@ -165,9 +167,8 @@
       const found = decks.find((d) => d.id === deckId);
       if (!found) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
       activeDeckId = found.id;
-      activeCardIndex = 0; dailyQueueCompleted = false;
-      answerRevealed = false;
-      selectedChoice = null;
+      activeCardIndex = 0; dailyQueueCompleted = false; cramSeenGuids = new Set(); cramCompleted = false;
+      answerRevealed = false; selectedChoice = null;
       return { ok: true, deckId: found.id };
     }
 
@@ -262,92 +263,18 @@
     function serializeGateState() { return ParentalGate.serializeGateState ? ParentalGate.serializeGateState(gateState) : ""; }
     function hydrateGateState(rawJson, nowMs) { if (ParentalGate.hydrateGateState) gateState = ParentalGate.hydrateGateState(rawJson, nowMs); return gateState; }
 
-    function navigate(route, nowMs, entryKind) {
-      const res = RouteGuard.navigateRoute(routerState, route, { nowMs, entryKind: entryKind || "nav", parentGateToken: parentToken });
-      routerState = res.state;
-      lastError = res.ok ? null : res.error_code;
-      return res;
-    }
-
-    function back(nowMs) {
-      const res = RouteGuard.popBackstack(routerState, { nowMs, parentGateToken: parentToken });
-      routerState = res.state;
-      lastError = res.ok ? null : res.error_code;
-      return res;
-    }
-
-    function requestModeSwitch(targetMode, nowMs) {
-      const res = RouteGuard.switchMode(routerState, targetMode, { nowMs, parentGateToken: parentToken });
-      routerState = res.state;
-      lastError = res.ok ? null : res.error_code;
-      return res;
-    }
-
-    function submitParentGate(rawInput, nowMs, tokenTtlMs) {
-      const res = ParentalGate.verifyParentalAnswer(gateState, rawInput, nowMs, { tokenTtlMs });
-      gateState = res.state;
-      if (res.ok) {
-        parentToken = res.token;
-        lastError = null;
-      } else {
-        lastError = res.error_code;
-      }
-      return res;
-    }
-
-    function revokeParentGate() {
-      parentToken = null;
-    }
-
-    function startMiniSession(durationMs, nowMs, deckId, monotonicNowMs) {
-      const res = MiniSession.startSession(sessionState, {
-        mode: routerState.mode,
-        deckId: deckId || activeDeckId || "starter",
-        durationMs,
-        nowMs,
-        monotonicNowMs,
-      });
-      sessionState = res.state;
-      lastError = res.ok ? null : res.error_code;
-      return res;
-    }
-
-    function tickMiniSession(monotonicNowMs) {
-      if (sessionState.status === "idle") return { ok: true, state: sessionState };
-      const res = MiniSession.tickSession(sessionState, monotonicNowMs);
-      sessionState = res.state;
-      return res;
-    }
-
-    function pauseMiniSession(monotonicNowMs) {
-      const res = MiniSession.pauseSession(sessionState, monotonicNowMs);
-      sessionState = res.state;
-      lastError = res.ok ? null : res.error_code;
-      return res;
-    }
-
-    function resumeMiniSession(wallNowMs, monotonicNowMs) {
-      const res = MiniSession.resumeSession(sessionState, wallNowMs, monotonicNowMs);
-      sessionState = res.state;
-      lastError = res.ok ? null : res.error_code;
-      return res;
-    }
-
-    function hydratePersistedSession(rawJson, wallNowMs, monotonicNowMs) {
-      const res = MiniSession.hydrateSession(rawJson, wallNowMs, monotonicNowMs);
-      sessionState = res.state;
-      lastError = res.ok ? null : res.error_code;
-      return res;
-    }
-
-    function serializeCurrentSession() {
-      return MiniSession.serializeSession(sessionState);
-    }
-
-    function revealAnswer(choiceText) {
-      if (typeof choiceText === "string") selectedChoice = choiceText;
-      answerRevealed = true;
-    }
+    function navigate(route, nowMs, entryKind) { const res = RouteGuard.navigateRoute(routerState, route, { nowMs, entryKind: entryKind || "nav", parentGateToken: parentToken }); routerState = res.state; lastError = res.ok ? null : res.error_code; return res; }
+    function back(nowMs) { const res = RouteGuard.popBackstack(routerState, { nowMs, parentGateToken: parentToken }); routerState = res.state; lastError = res.ok ? null : res.error_code; return res; }
+    function requestModeSwitch(targetMode, nowMs) { const res = RouteGuard.switchMode(routerState, targetMode, { nowMs, parentGateToken: parentToken }); routerState = res.state; lastError = res.ok ? null : res.error_code; return res; }
+    function submitParentGate(rawInput, nowMs, tokenTtlMs) { const res = ParentalGate.verifyParentalAnswer(gateState, rawInput, nowMs, { tokenTtlMs }); gateState = res.state; if (res.ok) { parentToken = res.token; lastError = null; } else { lastError = res.error_code; } return res; }
+    function revokeParentGate() { parentToken = null; }
+    function startMiniSession(durationMs, nowMs, deckId, monotonicNowMs) { const res = MiniSession.startSession(sessionState, { mode: routerState.mode, deckId: deckId || activeDeckId || "starter", durationMs, nowMs, monotonicNowMs }); sessionState = res.state; lastError = res.ok ? null : res.error_code; return res; }
+    function tickMiniSession(monotonicNowMs) { if (sessionState.status === "idle") return { ok: true, state: sessionState }; const res = MiniSession.tickSession(sessionState, monotonicNowMs); sessionState = res.state; return res; }
+    function pauseMiniSession(monotonicNowMs) { const res = MiniSession.pauseSession(sessionState, monotonicNowMs); sessionState = res.state; lastError = res.ok ? null : res.error_code; return res; }
+    function resumeMiniSession(wallNowMs, monotonicNowMs) { const res = MiniSession.resumeSession(sessionState, wallNowMs, monotonicNowMs); sessionState = res.state; lastError = res.ok ? null : res.error_code; return res; }
+    function hydratePersistedSession(rawJson, wallNowMs, monotonicNowMs) { const res = MiniSession.hydrateSession(rawJson, wallNowMs, monotonicNowMs); sessionState = res.state; lastError = res.ok ? null : res.error_code; return res; }
+    function serializeCurrentSession() { return MiniSession.serializeSession(sessionState); }
+    function revealAnswer(choiceText) { if (typeof choiceText === "string") selectedChoice = choiceText; answerRevealed = true; }
 
     function setCurrentCardFlag(flag) {
       if (!Number.isInteger(flag) || flag < 0 || flag > 7) return { ok: false, error_code: "E_INVALID_FLAG" };
@@ -399,18 +326,68 @@
       }
 
       lastReviewOutcome = outcome;
+      if (!routerState.allowFsrsWrite) {
+        cramSeenGuids.add(card.cardGuid || `idx_${idx}`);
+        cramCompleted = cramSeenGuids.size >= cards.length;
+        activeCardIndex = (idx + 1) % cards.length;
+        answerRevealed = false; selectedChoice = null; lastError = null;
+        return { ok: true, outcome, fsrsWritten: false, allDueCompleted: false, cramCompleted };
+      }
       const dailyGoal = queueOpts && Number.isFinite(queueOpts.dailyGoal) && queueOpts.dailyGoal > 0 ? queueOpts.dailyGoal : 0;
       const hasDailyCounter = Boolean(FsrsHelper && typeof FsrsHelper.countReviewedToday === "function");
       const hasDueSelector = Boolean(FsrsHelper && typeof FsrsHelper.selectNextDueCardIndex === "function") && (dailyGoal <= 0 || hasDailyCounter);
-      const reviewedToday = dailyGoal > 0 && hasDailyCounter ? FsrsHelper.countReviewedToday(reviewHistory, nowMs, tzOffsetMin) : 0;
+      const deckGuids = new Set(cards.map((c) => (c && c.cardGuid ? c.cardGuid : "")).filter(Boolean));
+      const reviewedToday = dailyGoal > 0 && hasDailyCounter ? FsrsHelper.countReviewedToday(reviewHistory, nowMs, tzOffsetMin, 4, deck.id, true, deckGuids) : 0;
       const nextDueIdx = hasDueSelector ? FsrsHelper.selectNextDueCardIndex(cards, idx, nowMs, dailyGoal > 0 ? { dailyGoal, reviewedTodayCount: reviewedToday } : null) : -1;
       const allDueCompleted = hasDueSelector && nextDueIdx < 0 && typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0;
       dailyQueueCompleted = allDueCompleted;
       activeCardIndex = nextDueIdx >= 0 ? nextDueIdx : (idx + 1) % cards.length;
-      answerRevealed = false;
-      selectedChoice = null;
-      lastError = null;
-      return { ok: true, outcome, fsrsWritten: routerState.allowFsrsWrite, allDueCompleted };
+      answerRevealed = false; selectedChoice = null; lastError = null;
+      return { ok: true, outcome, fsrsWritten: true, allDueCompleted };
+    }
+
+    function syncDailyQueue(nowMs, tzOffsetMin, queueOpts) {
+      const deck = _getActiveDeck();
+      const cards = deck ? deck.cards : [];
+      if (cards.length === 0 || !routerState.allowFsrsWrite || !FsrsHelper || typeof FsrsHelper.selectNextDueCardIndex !== "function") {
+        dailyQueueCompleted = false; return { ok: true, dailyQueueCompleted: false };
+      }
+      const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+      if (safeNow <= 0) return { ok: true, dailyQueueCompleted };
+      const dailyGoal = queueOpts && Number.isFinite(queueOpts.dailyGoal) && queueOpts.dailyGoal > 0 ? queueOpts.dailyGoal : 0;
+      const deckGuids = new Set(cards.map((c) => (c && c.cardGuid ? c.cardGuid : "")).filter(Boolean));
+      const reviewedToday = dailyGoal > 0 ? FsrsHelper.countReviewedToday(reviewHistory, safeNow, tzOffsetMin, 4, deck.id, true, deckGuids) : 0;
+      const nextIdx = FsrsHelper.selectNextDueCardIndex(cards, -1, safeNow, dailyGoal > 0 ? { dailyGoal, reviewedTodayCount: reviewedToday } : null);
+      dailyQueueCompleted = nextIdx < 0;
+      if (nextIdx >= 0) { activeCardIndex = nextIdx; answerRevealed = false; selectedChoice = null; }
+      return { ok: true, dailyQueueCompleted, activeCardIndex };
+    }
+
+    function resetCramPass() { cramSeenGuids = new Set(); cramCompleted = false; activeCardIndex = 0; answerRevealed = false; selectedChoice = null; return { ok: true }; }
+
+    function applyBacklogDecompression(nowMs, dailyCap, horizonDays) {
+      const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+      const cap = Number.isFinite(dailyCap) && dailyCap > 0 ? Math.floor(dailyCap) : 20;
+      const reqHorizon = Number.isFinite(horizonDays) && horizonDays > 0 ? Math.min(30, Math.floor(horizonDays)) : 5;
+      if (safeNow <= 0) return { ok: false, error_code: "E_INVALID_TIME", deferredCount: 0 };
+      const DAY_MS = 86_400_000;
+      const overdue = [];
+      decks.forEach((d) => {
+        if (!d || d.source === "weak_focus") return;
+        d.cards.forEach((c, ci) => {
+          const m = c && c.memory ? c.memory : {};
+          const due = Number(m.dueMs) || 0;
+          if (m.state === "review" && (Number(m.reps) || 0) > 0 && due > 0 && due <= safeNow) overdue.push({ deck: d, ci, cardGuid: c.cardGuid, urgency: ((safeNow - due) / DAY_MS) / Math.max(0.5, Number(m.stability) || 1), due });
+        });
+      });
+      overdue.sort((a, b) => (b.urgency !== a.urgency ? b.urgency - a.urgency : a.due - b.due));
+      const deferred = overdue.slice(cap);
+      const effHorizon = Math.min(30, Math.max(reqHorizon, Math.ceil(deferred.length / cap)));
+      deferred.forEach((item, idx) => {
+        const dayOffset = Math.min(effHorizon, Math.floor(idx / cap) + 1);
+        item.deck.cards[item.ci] = { ...item.deck.cards[item.ci], memory: { ...item.deck.cards[item.ci].memory, dueMs: safeNow + dayOffset * DAY_MS } };
+      });
+      return { ok: true, totalOverdue: overdue.length, todayCount: Math.min(cap, overdue.length), deferredCount: deferred.length, horizonDays: effHorizon };
     }
 
     function buildDiagnostics(nowMs) {
@@ -418,26 +395,14 @@
       const routerOk = RouteGuard.isValidMode(routerState.mode) && RouteGuard.ALL_KNOWN_ROUTES.includes(routerState.activeRoute);
       const gateOk = Boolean(gateState && gateState.challenge && Number.isInteger(gateState.challenge.expected));
       const sessionOk = Boolean(sessionState && typeof sessionState.status === "string");
-      return Object.freeze({
-        schema: "braindeck.v2.diag.s2",
-        fsrs6: wasmOk ? "ok" : "unavailable",
-        router: routerOk ? "ok" : "error",
-        parental_gate: gateOk ? "ok" : "error",
-        session: sessionOk ? "ok" : "error",
-        mode: routerState.mode,
-        route: routerState.activeRoute,
-        capabilities,
-        timestampMs: typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : 0,
-      });
+      return Object.freeze({ schema: "braindeck.v2.diag.s2", fsrs6: wasmOk ? "ok" : "unavailable", router: routerOk ? "ok" : "error", parental_gate: gateOk ? "ok" : "error", session: sessionOk ? "ok" : "error", mode: routerState.mode, route: routerState.activeRoute, capabilities, timestampMs: typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : 0 });
     }
 
     return Object.freeze({
-      STORAGE_KEYS, getSnapshot, selectDeck, upsertDeck, addQuickCard,
-      serializeLibraryState, hydrateLibraryState, mergeReviewHistory,
-      serializeGateState, hydrateGateState, navigate, back, requestModeSwitch,
-      submitParentGate, revokeParentGate, startMiniSession, tickMiniSession,
-      pauseMiniSession, resumeMiniSession, hydratePersistedSession, serializeCurrentSession,
-      revealAnswer, setCurrentCardFlag, gradeCurrentCard, buildDiagnostics,
+      STORAGE_KEYS, getSnapshot, selectDeck, upsertDeck, addQuickCard, serializeLibraryState, hydrateLibraryState, mergeReviewHistory,
+      serializeGateState, hydrateGateState, navigate, back, requestModeSwitch, submitParentGate, revokeParentGate,
+      startMiniSession, tickMiniSession, pauseMiniSession, resumeMiniSession, hydratePersistedSession, serializeCurrentSession,
+      revealAnswer, setCurrentCardFlag, gradeCurrentCard, syncDailyQueue, resetCramPass, applyBacklogDecompression, buildDiagnostics,
     });
   }
 
