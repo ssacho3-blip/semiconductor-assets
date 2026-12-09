@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.6.0",
-  "version_code": 222,
+  "version_name": "2.6.1",
+  "version_code": 223,
   "min_native_shell_code": 212,
-  "bundle_sha256": "aed17c76b8db7458b0b8242836a94b9fb2d7caf99b415464b992049a55f9841a",
-  "publisher_signature": "MEQCIC0jVKCNBWDXhsJRUsq1Nsii+y9ZqOrB1TtdiyNztPFxAiBeHyxqw2VctELT6pRaMmyQGcKUweMJlWH+I1kWfzOwng==",
+  "bundle_sha256": "f12fcef2f2caee85dfcf75a382ddbb6913ff6a8364c47f6013f4da71d3602a64",
+  "publisher_signature": "MEYCIQCxX8prv3ktGt27AKa1P98vR7ujbZH8IR51sYm82+FGvAIhAMUx5djnMO/yphQ0LmF11CjTTCOKh321OrRVJFgU5+Lj",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "a1149f10889f1b03d83f55e17c7755ed3d6b9136f65c9678d2232858e6148251",
-      "bytes": 22809
+      "sha256": "32584e5d1362731dd40d509831d7091ed6fc867bfbac4d3ccdacc809038ba536",
+      "bytes": 23035
     },
     {
       "path": "v2/auto_update_view.js",
@@ -84,7 +84,7 @@
     },
     {
       "path": "v2/index.html",
-      "sha256": "1d02a2e0f8f23c93c9f30989175082f16f55dcde833899c362c86e3b3e57c2fe",
+      "sha256": "1d60f24d9a8a71bbfd612e0df795ca14dfd2d1b0d06ab26d545c1acf069d4aa5",
       "bytes": 23757
     },
     {
@@ -99,7 +99,7 @@
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "9fa5d3d8fd92d664bbc076247bf41f1d2f3b9c5c7fbb3c8d558c25f12895d637",
+      "sha256": "f76552ca21d7e8959aed01d9d862d0f22ecb4d16c3a9f96a5ee760144314cc06",
       "bytes": 567
     },
     {
@@ -134,12 +134,12 @@
     },
     {
       "path": "v2/styles.css",
-      "sha256": "142b19e85a5712ae7f87b6cfed25da555f33b8e07817de8bfb517edc663bba65",
-      "bytes": 37447
+      "sha256": "4a2ea94df29b878f629e96464be17d06d09e5a3ca3aaabb71cb11b6246c3621e",
+      "bytes": 37464
     },
     {
       "path": "v2/sw.js",
-      "sha256": "9396fe7ee770c298f2d3fa016bcb641c8e17ed54e3320a1072addfa642e61758",
+      "sha256": "988837abf040b6395311b875037424a5b6bc220e1d5ee4eefe7538eeac46afb1",
       "bytes": 3328
     },
     {

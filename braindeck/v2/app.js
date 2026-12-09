@@ -57,7 +57,7 @@
   const savedGate = _readStorage(VM.STORAGE_KEYS.GATE_STATE);
   if (savedGate && typeof store.hydrateGateState === "function") store.hydrateGateState(savedGate, Date.now());
 
-  let pendingModeSwitch = null;
+  let pendingModeSwitch = null, statusTimer = null;
   let forceStoreDrawerOpen = false;
   const renderListeners = [];
 
@@ -139,9 +139,9 @@
   }
 
   function _showStatus(msg, isError) {
-    if (!el.statusBar) return;
+    if (!el.statusBar) return; if (statusTimer) { clearTimeout(statusTimer); statusTimer = null; }
     if (!msg) { el.statusBar.hidden = true; el.statusBar.textContent = ""; return; }
-    el.statusBar.hidden = false; el.statusBar.dataset.tone = isError ? "error" : "info"; el.statusBar.textContent = msg;
+    el.statusBar.hidden = false; el.statusBar.dataset.tone = isError ? "error" : "info"; el.statusBar.textContent = `${msg} ✕`; el.statusBar.onclick = () => _showStatus("", false); if (!isError) statusTimer = setTimeout(() => _showStatus("", false), 4500);
   }
 
   function _openParentGate(targetMode) {
@@ -404,7 +404,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.6.0",
+    version: "2.6.1",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

@@ -126,7 +126,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   position: fixed; inset-inline: 12px; inset-block-end: calc(env(safe-area-inset-bottom, 0px) + 38px);
   max-inline-size: 520px; margin-inline: auto; z-index: 35; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
 }
-#v2-status-bar { pointer-events: none; }
+#v2-status-bar { cursor: pointer; pointer-events: auto; }
 #v2-update-banner { z-index: 36; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .v2-nav-list {
   display: inline-flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding: 3px;
