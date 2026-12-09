@@ -74,7 +74,7 @@
     const snapNow = store.getSnapshot(Date.now());
     const existingDeck = snapNow.decks.find((d) => d.id === existingId);
     if (existingDeck && !_isTruncatedBrainPack(existingDeck)) {
-      store.selectDeck(existingId);
+      store.selectDeck(existingId, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(existingId) : undefined);
       const targetRoute = snapNow.mode === "kids" ? "/kids/review" : snapNow.mode === "student" ? "/student/review" : "/pro/review";
       if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), existingId, performance.now());
       store.navigate(targetRoute, Date.now(), "nav");
@@ -145,7 +145,7 @@
       btn.className = d.id === snap.activeDeckId ? "v2-btn-primary" : "v2-btn-quiet";
       btn.textContent = d.id === snap.activeDeckId ? "현재 학습 중" : "이 덱 학습하기";
       btn.addEventListener("click", () => {
-        store.selectDeck(d.id);
+        store.selectDeck(d.id, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(d.id) : undefined);
         const target = snap.mode === "student" ? "/student/review" : "/pro/review";
         store.navigate(target, Date.now(), "nav");
         bd.persistState();
@@ -207,7 +207,8 @@
       btn.textContent = isInstalled ? "설치됨 · 다시 열기" : "덱 설치 및 학습";
       btn.addEventListener("click", () => {
         if (isInstalled) {
-          store.selectDeck(`pack_${pack.id}`);
+          const pid = `pack_${pack.id}`;
+          store.selectDeck(pid, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(pid) : undefined);
           const cur = store.getSnapshot(Date.now());
           const targetRoute = cur.mode === "kids" ? "/kids/review" : cur.mode === "student" ? "/student/review" : "/pro/review";
           store.navigate(targetRoute, Date.now(), "nav");
@@ -266,7 +267,8 @@
 
   if (el.deckSelect) {
     el.deckSelect.addEventListener("change", () => {
-      store.selectDeck(el.deckSelect.value);
+      const did = el.deckSelect.value;
+      store.selectDeck(did, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(did) : undefined);
       bd.persistState();
       bd.render();
     });

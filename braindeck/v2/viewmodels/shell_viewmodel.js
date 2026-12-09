@@ -3,11 +3,11 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("../domain/route_guard.js"), require("../domain/parental_gate.js"), require("../domain/mini_session_fsm.js"), require("./fsrs_preview_viewmodel.js"), require("../domain/study_interactions.js"));
+    module.exports = factory(require("../domain/route_guard.js"), require("../domain/parental_gate.js"), require("../domain/mini_session_fsm.js"), require("./fsrs_preview_viewmodel.js"), require("../domain/study_interactions.js"), require("../domain/srs_scheduler.js"));
   } else {
-    root.BrainDeckV2ShellViewModel = factory(root.BrainDeckV2RouteGuard, root.BrainDeckV2ParentalGate, root.BrainDeckV2MiniSession, root.BrainDeckV2FsrsPreviewVM, root.BrainDeckV2StudyInteractions);
+    root.BrainDeckV2ShellViewModel = factory(root.BrainDeckV2RouteGuard, root.BrainDeckV2ParentalGate, root.BrainDeckV2MiniSession, root.BrainDeckV2FsrsPreviewVM, root.BrainDeckV2StudyInteractions, root.BrainDeckV2SrsScheduler);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (RouteGuard, ParentalGate, MiniSession, FsrsHelper, StudyInteractions) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (RouteGuard, ParentalGate, MiniSession, FsrsHelper, StudyInteractions, SrsScheduler) {
   "use strict";
 
   const STORAGE_KEYS = Object.freeze({
@@ -19,53 +19,20 @@
   const MODE_METADATA = Object.freeze({
     kids: Object.freeze({
       id: "kids", label: "어린이", subtitle: "초등 집중 암기", accentToken: "kids",
-      ratingButtons: Object.freeze([
-        { rating: 1, label: "다시 보기", keyHint: "1" },
-        { rating: 2, label: "조금 헷갈림", keyHint: "2" },
-        { rating: 3, label: "알고 있음", keyHint: "3" },
-      ]),
-      navItems: Object.freeze([
-        { route: "/kids/home", label: "오늘 학습" },
-        { route: "/kids/review", label: "카드 풀이" },
-        { route: "/kids/rewards", label: "완료 기록" },
-      ]),
+      ratingButtons: Object.freeze([{ rating: 1, label: "다시 보기", keyHint: "1" }, { rating: 2, label: "조금 헷갈림", keyHint: "2" }, { rating: 3, label: "알고 있음", keyHint: "3" }]),
+      navItems: Object.freeze([{ route: "/kids/home", label: "오늘 학습" }, { route: "/kids/review", label: "카드 풀이" }, { route: "/kids/rewards", label: "완료 기록" }]),
       showRawFsrs: false, showSettingsChrome: false,
     }),
     student: Object.freeze({
       id: "student", label: "중고등", subtitle: "내신 · 수능 집중", accentToken: "student",
-      ratingButtons: Object.freeze([
-        { rating: 1, label: "다시", keyHint: "1" },
-        { rating: 2, label: "어려움", keyHint: "2" },
-        { rating: 3, label: "알맞음", keyHint: "3" },
-        { rating: 4, label: "쉬움", keyHint: "4" },
-      ]),
-      navItems: Object.freeze([
-        { route: "/student/home", label: "홈" },
-        { route: "/student/review", label: "복습" },
-        { route: "/student/decks", label: "내 덱 · 팩" },
-        { route: "/student/cram", label: "벼락치기" },
-        { route: "/student/print", label: "프린트" },
-        { route: "/student/stats", label: "통계" },
-      ]),
+      ratingButtons: Object.freeze([{ rating: 1, label: "다시", keyHint: "1" }, { rating: 2, label: "어려움", keyHint: "2" }, { rating: 3, label: "알맞음", keyHint: "3" }, { rating: 4, label: "쉬움", keyHint: "4" }]),
+      navItems: Object.freeze([{ route: "/student/home", label: "홈" }, { route: "/student/review", label: "복습" }, { route: "/student/decks", label: "내 덱 · 팩" }, { route: "/student/cram", label: "벼락치기" }, { route: "/student/print", label: "프린트" }, { route: "/student/stats", label: "통계" }]),
       showRawFsrs: false, showSettingsChrome: false,
     }),
     pro: Object.freeze({
       id: "pro", label: "성인·프로", subtitle: "자격증 · 어학 · FSRS", accentToken: "pro",
-      ratingButtons: Object.freeze([
-        { rating: 1, label: "Again", keyHint: "1" },
-        { rating: 2, label: "Hard", keyHint: "2" },
-        { rating: 3, label: "Good", keyHint: "3" },
-        { rating: 4, label: "Easy", keyHint: "4" },
-      ]),
-      navItems: Object.freeze([
-        { route: "/pro/home", label: "개요" },
-        { route: "/pro/review", label: "복습" },
-        { route: "/pro/decks", label: "내 덱" },
-        { route: "/pro/store", label: "팩 스토어" },
-        { route: "/pro/print", label: "프린트" },
-        { route: "/pro/stats", label: "지표" },
-        { route: "/pro/settings", label: "설정" },
-      ]),
+      ratingButtons: Object.freeze([{ rating: 1, label: "Again", keyHint: "1" }, { rating: 2, label: "Hard", keyHint: "2" }, { rating: 3, label: "Good", keyHint: "3" }, { rating: 4, label: "Easy", keyHint: "4" }]),
+      navItems: Object.freeze([{ route: "/pro/home", label: "개요" }, { route: "/pro/review", label: "복습" }, { route: "/pro/decks", label: "내 덱" }, { route: "/pro/store", label: "팩 스토어" }, { route: "/pro/print", label: "프린트" }, { route: "/pro/stats", label: "지표" }, { route: "/pro/settings", label: "설정" }]),
       showRawFsrs: true, showSettingsChrome: true,
     }),
   });
@@ -130,10 +97,21 @@
     let dailyQueueCompleted = false;
     let cramSeenGuids = new Set();
     let cramCompleted = false;
+    let lastUndo = null;
 
-    function _getActiveDeck() {
-      const found = decks.find((d) => d.id === activeDeckId);
-      return found || decks[0];
+    function _getActiveDeck() { return decks.find((d) => d.id === activeDeckId) || decks[0]; }
+    function _resolveDeckOpts(deck, queueOpts) {
+      const q = queueOpts && typeof queueOpts === "object" ? queueOpts : {};
+      const hasDeckOpts = Boolean(deck && deck.options && typeof deck.options === "object");
+      const base = hasDeckOpts ? deck.options : {};
+      const merged = {
+        ...base,
+        ...(Number.isFinite(q.newCardsPerDay) && q.newCardsPerDay > 0 ? { newCardsPerDay: q.newCardsPerDay } : (Number.isFinite(q.dailyGoal) && q.dailyGoal > 0 && !hasDeckOpts ? { newCardsPerDay: q.dailyGoal } : {})),
+        ...(Number.isFinite(q.maxReviewsPerDay) && q.maxReviewsPerDay > 0 ? { maxReviewsPerDay: q.maxReviewsPerDay } : {}),
+        ...(Array.isArray(q.learningStepsMin) ? { learningStepsMin: q.learningStepsMin } : (!hasDeckOpts ? { learningStepsMin: [] } : {})),
+        ...(typeof q.enableFuzzing === "boolean" ? { enableFuzzing: q.enableFuzzing } : (!hasDeckOpts ? { enableFuzzing: false } : {})),
+      };
+      return SrsScheduler ? SrsScheduler.normalizeDeckOptions(merged) : merged;
     }
 
     function getSnapshot(nowMs) {
@@ -145,10 +123,7 @@
       const cards = activeDeck ? activeDeck.cards : [];
       const cardPos = cards.length > 0 ? activeCardIndex % cards.length : 0;
       const currentCard = cards.length > 0 ? cards[cardPos] : null;
-      const progressPct =
-        sessionState.plannedMs > 0
-          ? Math.min(100, Math.round((sessionState.activeElapsedMs / sessionState.plannedMs) * 100))
-          : 0;
+      const progressPct = sessionState.plannedMs > 0 ? Math.min(100, Math.round((sessionState.activeElapsedMs / sessionState.plannedMs) * 100)) : 0;
       return Object.freeze({
         mode: routerState.mode, modeMeta, route: routerState.activeRoute,
         backstackDepth: (routerState.backstacks[routerState.mode] || []).length,
@@ -158,18 +133,43 @@
         session: sessionState, sessionClock: MiniSession.formatRemainingClock(sessionState.remainingMs),
         sessionProgressPct: progressPct, decks,
         activeDeckId: activeDeck ? activeDeck.id : "", activeDeckTitle: activeDeck ? activeDeck.title : "",
+        activeDeckOptions: activeDeck && activeDeck.options ? activeDeck.options : null,
         cardIndex: cardPos, totalCards: cards.length, currentCard, dailyQueueCompleted, cramReviewedCount: cramSeenGuids.size, cramCompleted,
-        answerRevealed, selectedChoice, reviewHistory, lastReviewOutcome, fsrsWriteCount, lastError, capabilities,
+        canUndo: Boolean(lastUndo), answerRevealed, selectedChoice, reviewHistory, lastReviewOutcome, fsrsWriteCount, lastError, capabilities,
       });
     }
 
-    function selectDeck(deckId) {
+    function selectDeck(deckId, nowMs, tzOffsetMin, queueOpts) {
+      const prev = _getActiveDeck();
+      if (prev && prev.cards && prev.cards.length > 0) {
+        const curCard = prev.cards[activeCardIndex % prev.cards.length];
+        if (curCard && curCard.cardGuid) prev.lastCardGuid = curCard.cardGuid;
+      }
       const found = decks.find((d) => d.id === deckId);
       if (!found) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
       activeDeckId = found.id;
       activeCardIndex = 0; dailyQueueCompleted = false; cramSeenGuids = new Set(); cramCompleted = false;
-      answerRevealed = false; selectedChoice = null;
+      answerRevealed = false; selectedChoice = null; lastUndo = null;
+      if (typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0) syncDailyQueue(nowMs, tzOffsetMin, queueOpts);
       return { ok: true, deckId: found.id };
+    }
+
+    function updateDeckOptions(deckId, patch) {
+      const target = deckId ? decks.find((d) => d.id === deckId) : _getActiveDeck();
+      if (!target) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
+      const cur = target.options && typeof target.options === "object" ? target.options : {};
+      target.options = SrsScheduler ? SrsScheduler.normalizeDeckOptions({ ...cur, ...(patch || {}) }) : { ...cur, ...(patch || {}) };
+      return { ok: true, deckId: target.id, options: target.options };
+    }
+
+    function setCardSuspended(cardGuid, suspended) {
+      const deck = _getActiveDeck();
+      if (!deck || !cardGuid) return { ok: false, error_code: "E_CARD_NOT_FOUND" };
+      const ci = deck.cards.findIndex((c) => c && c.cardGuid === cardGuid);
+      if (ci < 0) return { ok: false, error_code: "E_CARD_NOT_FOUND" };
+      const flag = Boolean(suspended);
+      deck.cards[ci] = { ...deck.cards[ci], suspended: flag };
+      return { ok: true, cardGuid, suspended: flag };
     }
 
     function upsertDeck(deck, activate) {
@@ -177,30 +177,29 @@
         return { ok: false, error_code: "E_INVALID_DECK" };
       }
       const cleanDeck = {
-        id: String(deck.id),
-        title: String(deck.title || deck.id),
-        category: String(deck.category || "일반"),
+        id: String(deck.id), title: String(deck.title || deck.id), category: String(deck.category || "일반"),
         source: String(deck.source || "user"), packExpandedVersion: Number(deck.packExpandedVersion) || 0,
+        ...(deck.options && typeof deck.options === "object" ? { options: SrsScheduler ? SrsScheduler.normalizeDeckOptions(deck.options) : { ...deck.options } } : {}),
+        ...(typeof deck.lastCardGuid === "string" && deck.lastCardGuid ? { lastCardGuid: deck.lastCardGuid } : {}),
         cards: _cloneCards(deck.cards),
       };
       const existingIdx = decks.findIndex((d) => d.id === cleanDeck.id);
       if (existingIdx >= 0) {
-        const prevCards = decks[existingIdx].cards;
-        const prevMem = new Map(prevCards.map((c) => [c.cardGuid, c.memory]));
+        const prevDeck = decks[existingIdx];
+        if (!cleanDeck.options && prevDeck.options) cleanDeck.options = prevDeck.options;
+        if (!cleanDeck.lastCardGuid && prevDeck.lastCardGuid) cleanDeck.lastCardGuid = prevDeck.lastCardGuid;
+        const prevCards = prevDeck.cards;
+        const prevMem = new Map(prevCards.map((c) => [c.cardGuid, c]));
         cleanDeck.cards = cleanDeck.cards.map((c) => {
           const saved = prevMem.get(c.cardGuid);
-          return saved && Number(saved.reps) > 0 ? { ...c, memory: { ...saved } } : c;
+          return saved && ((saved.memory && Number(saved.memory.reps) > 0) || saved.suspended)
+            ? { ...c, memory: { ...saved.memory }, ...(saved.suspended ? { suspended: true } : {}) } : c;
         });
         const nextIds = new Set(cleanDeck.cards.map((c) => c.cardGuid));
         prevCards.forEach((c) => { if (String(c.cardGuid).startsWith("custom_") && !nextIds.has(c.cardGuid)) cleanDeck.cards.push(c); });
         decks[existingIdx] = cleanDeck;
       } else { decks.push(cleanDeck); }
-      if (activate !== false) {
-        activeDeckId = cleanDeck.id;
-        activeCardIndex = 0; dailyQueueCompleted = false;
-        answerRevealed = false;
-        selectedChoice = null;
-      }
+      if (activate !== false) { activeDeckId = cleanDeck.id; activeCardIndex = 0; dailyQueueCompleted = false; answerRevealed = false; selectedChoice = null; }
       return { ok: true, deckId: cleanDeck.id, count: cleanDeck.cards.length };
     }
 
@@ -252,7 +251,10 @@
         if (valid.length === 0) return { ok: false };
         decks = valid.map((d) => ({
           id: String(d.id), title: String(d.title || d.id), category: String(d.category || "일반"),
-          source: String(d.source || "user"), packExpandedVersion: Number(d.packExpandedVersion) || 0, cards: _cloneCards(d.cards),
+          source: String(d.source || "user"), packExpandedVersion: Number(d.packExpandedVersion) || 0,
+          ...(d.options && typeof d.options === "object" ? { options: SrsScheduler ? SrsScheduler.normalizeDeckOptions(d.options) : { ...d.options } } : {}),
+          ...(typeof d.lastCardGuid === "string" && d.lastCardGuid ? { lastCardGuid: d.lastCardGuid } : {}),
+          cards: _cloneCards(d.cards),
         }));
         activeDeckId = decks.some((d) => d.id === parsed.activeDeckId) ? parsed.activeDeckId : decks[0].id;
         reviewHistory = Array.isArray(parsed.reviewHistory) ? parsed.reviewHistory.slice(-MAX_REVIEW_HISTORY) : [];
@@ -293,31 +295,38 @@
       const card = cards[idx];
       let outcome = null;
 
+      const prevCardCopy = { ...card, memory: { ...card.memory } };
+      const mirrorCopies = [];
+      const wasNew = !card.memory || card.memory.state === "new" || (Number(card.memory.reps) || 0) <= 0;
+      const effOpts = _resolveDeckOpts(deck, queueOpts);
+
       if (routerState.allowFsrsWrite) {
         if (!wasmCore || typeof wasmCore.stepFsrs6Wasm !== "function" || !wasmCore.isWasmLoaded()) {
-          lastError = "E_WASM_NOT_LOADED";
-          return { ok: false, error_code: "E_WASM_NOT_LOADED" };
+          lastError = "E_WASM_NOT_LOADED"; return { ok: false, error_code: "E_WASM_NOT_LOADED" };
         }
         const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
         const timing = FsrsHelper ? FsrsHelper.computeElapsedAndSameDay(card.memory, safeNow, tzOffsetMin) : { elapsedDays: 0, sameDay: false };
-        const retention = FsrsHelper ? FsrsHelper.resolveDesiredRetention(routerState.mode) : 0.9;
+        const retention = effOpts && typeof effOpts.desiredRetention === "number" ? effOpts.desiredRetention : (FsrsHelper ? FsrsHelper.resolveDesiredRetention(routerState.mode) : 0.9);
         outcome = wasmCore.stepFsrs6Wasm(card.memory, rating, timing.elapsedDays, retention, timing.sameDay);
-        if (!outcome) {
-          lastError = "E_FSRS_STEP_FAILED";
-          return { ok: false, error_code: "E_FSRS_STEP_FAILED" };
+        if (!outcome) { lastError = "E_FSRS_STEP_FAILED"; return { ok: false, error_code: "E_FSRS_STEP_FAILED" }; }
+        let nextMem;
+        if (SrsScheduler && safeNow > 0 && (effOpts.learningStepsMin.length > 0 || effOpts.enableFuzzing)) {
+          const sched = SrsScheduler.computeNextCardSchedule(card.memory, outcome, rating, safeNow, effOpts, card.cardGuid || `idx_${idx}`);
+          nextMem = sched.memory;
+        } else {
+          nextMem = safeNow > 0 ? { ...outcome.memory, lastReviewMs: safeNow, dueMs: FsrsHelper ? FsrsHelper.computeNextDueMs(safeNow, outcome.scheduled_days) : 0 } : { ...outcome.memory };
         }
-        const nextMem = safeNow > 0
-          ? { ...outcome.memory, lastReviewMs: safeNow, dueMs: FsrsHelper ? FsrsHelper.computeNextDueMs(safeNow, outcome.scheduled_days) : 0 }
-          : { ...outcome.memory };
         cards[idx] = { ...card, memory: nextMem };
         if (typeof card.cardGuid === "string" && card.cardGuid.trim().length > 0) {
-          decks.forEach((d) => { if (d.id !== deck.id) d.cards.forEach((c, ci) => { if (c && c.cardGuid === card.cardGuid) d.cards[ci] = { ...c, memory: { ...nextMem } }; }); });
+          decks.forEach((d) => { if (d.id !== deck.id) d.cards.forEach((c, ci) => { if (c && c.cardGuid === card.cardGuid) { mirrorCopies.push({ deck: d, ci, prev: { ...c, memory: { ...c.memory } } }); d.cards[ci] = { ...c, memory: { ...nextMem } }; } }); });
         }
+        lastUndo = { deckId: deck.id, idx, prevCardCopy, mirrorCopies, prevHistLen: reviewHistory.length, prevFsrsWrites: fsrsWriteCount, prevDailyDone: dailyQueueCompleted, prevCramGuids: new Set(cramSeenGuids), prevCramDone: cramCompleted, prevOutcome: lastReviewOutcome };
         fsrsWriteCount += 1;
-        reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, ts: safeNow });
+        reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, wasNew, ts: safeNow });
         if (reviewHistory.length > MAX_REVIEW_HISTORY) reviewHistory = reviewHistory.slice(-MAX_REVIEW_HISTORY);
       } else {
         outcome = { rating, engine: "cram-readonly", scheduled_label: "벼락치기(스케줄 무변경)" };
+        lastUndo = { deckId: deck.id, idx, prevCardCopy, mirrorCopies, prevHistLen: reviewHistory.length, prevFsrsWrites: fsrsWriteCount, prevDailyDone: dailyQueueCompleted, prevCramGuids: new Set(cramSeenGuids), prevCramDone: cramCompleted, prevOutcome: lastReviewOutcome };
       }
 
       if (sessionState.status === "active" || sessionState.status === "completed") {
@@ -333,33 +342,47 @@
         answerRevealed = false; selectedChoice = null; lastError = null;
         return { ok: true, outcome, fsrsWritten: false, allDueCompleted: false, cramCompleted };
       }
-      const dailyGoal = queueOpts && Number.isFinite(queueOpts.dailyGoal) && queueOpts.dailyGoal > 0 ? queueOpts.dailyGoal : 0;
-      const hasDailyCounter = Boolean(FsrsHelper && typeof FsrsHelper.countReviewedToday === "function");
-      const hasDueSelector = Boolean(FsrsHelper && typeof FsrsHelper.selectNextDueCardIndex === "function") && (dailyGoal <= 0 || hasDailyCounter);
-      const deckGuids = new Set(cards.map((c) => (c && c.cardGuid ? c.cardGuid : "")).filter(Boolean));
-      const reviewedToday = dailyGoal > 0 && hasDailyCounter ? FsrsHelper.countReviewedToday(reviewHistory, nowMs, tzOffsetMin, 4, deck.id, true, deckGuids) : 0;
-      const nextDueIdx = hasDueSelector ? FsrsHelper.selectNextDueCardIndex(cards, idx, nowMs, dailyGoal > 0 ? { dailyGoal, reviewedTodayCount: reviewedToday } : null) : -1;
-      const allDueCompleted = hasDueSelector && nextDueIdx < 0 && typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0;
+      const q = queueOpts && typeof queueOpts === "object" ? queueOpts : {};
+      let nextDueIdx = -1;
+      const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+      if (SrsScheduler && safeNow > 0) {
+        const q3 = SrsScheduler.computeThreeColorQueue(cards, reviewHistory, safeNow, tzOffsetMin, effOpts, deck.id, { extraNewQuota: q.extraNewQuota || 0, reviewAheadDays: q.reviewAheadDays || 0 });
+        nextDueIdx = SrsScheduler.selectNextSrsCardIndex(cards, idx, safeNow, { allowNew: q3.newRemaining > 0, allowReview: q3.reviewRemaining > 0, reviewAheadDays: q.reviewAheadDays || 0 });
+      }
+      const allDueCompleted = Boolean(SrsScheduler && safeNow > 0 && nextDueIdx < 0);
       dailyQueueCompleted = allDueCompleted;
       activeCardIndex = nextDueIdx >= 0 ? nextDueIdx : (idx + 1) % cards.length;
+      if (cards[activeCardIndex] && cards[activeCardIndex].cardGuid) deck.lastCardGuid = cards[activeCardIndex].cardGuid;
       answerRevealed = false; selectedChoice = null; lastError = null;
       return { ok: true, outcome, fsrsWritten: true, allDueCompleted };
+    }
+
+    function undoLastGrade() {
+      if (!lastUndo) return { ok: false, error_code: "E_NOTHING_TO_UNDO" };
+      const u = lastUndo; lastUndo = null;
+      const deck = decks.find((d) => d.id === u.deckId);
+      if (!deck || !deck.cards[u.idx]) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
+      deck.cards[u.idx] = u.prevCardCopy;
+      u.mirrorCopies.forEach((m) => { if (m.deck && m.deck.cards[m.ci]) m.deck.cards[m.ci] = m.prev; });
+      if (reviewHistory.length > u.prevHistLen) reviewHistory = reviewHistory.slice(0, u.prevHistLen);
+      fsrsWriteCount = u.prevFsrsWrites; dailyQueueCompleted = u.prevDailyDone;
+      cramSeenGuids = u.prevCramGuids; cramCompleted = u.prevCramDone; lastReviewOutcome = u.prevOutcome;
+      activeDeckId = deck.id; activeCardIndex = u.idx; deck.lastCardGuid = u.prevCardCopy.cardGuid || ""; answerRevealed = false; selectedChoice = null;
+      return { ok: true, cardGuid: u.prevCardCopy.cardGuid };
     }
 
     function syncDailyQueue(nowMs, tzOffsetMin, queueOpts) {
       const deck = _getActiveDeck();
       const cards = deck ? deck.cards : [];
-      if (cards.length === 0 || !routerState.allowFsrsWrite || !FsrsHelper || typeof FsrsHelper.selectNextDueCardIndex !== "function") {
-        dailyQueueCompleted = false; return { ok: true, dailyQueueCompleted: false };
-      }
+      if (cards.length === 0 || !routerState.allowFsrsWrite || !SrsScheduler) { dailyQueueCompleted = false; return { ok: true, dailyQueueCompleted: false }; }
       const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
       if (safeNow <= 0) return { ok: true, dailyQueueCompleted };
-      const dailyGoal = queueOpts && Number.isFinite(queueOpts.dailyGoal) && queueOpts.dailyGoal > 0 ? queueOpts.dailyGoal : 0;
-      const deckGuids = new Set(cards.map((c) => (c && c.cardGuid ? c.cardGuid : "")).filter(Boolean));
-      const reviewedToday = dailyGoal > 0 ? FsrsHelper.countReviewedToday(reviewHistory, safeNow, tzOffsetMin, 4, deck.id, true, deckGuids) : 0;
-      const nextIdx = FsrsHelper.selectNextDueCardIndex(cards, -1, safeNow, dailyGoal > 0 ? { dailyGoal, reviewedTodayCount: reviewedToday } : null);
+      const q = queueOpts && typeof queueOpts === "object" ? queueOpts : {};
+      const effOpts = _resolveDeckOpts(deck, q);
+      const q3 = SrsScheduler.computeThreeColorQueue(cards, reviewHistory, safeNow, tzOffsetMin, effOpts, deck.id, { extraNewQuota: q.extraNewQuota || 0, reviewAheadDays: q.reviewAheadDays || 0 });
+      const nextIdx = SrsScheduler.selectNextSrsCardIndex(cards, -1, safeNow, { allowNew: q3.newRemaining > 0, allowReview: q3.reviewRemaining > 0, reviewAheadDays: q.reviewAheadDays || 0, preferredGuid: deck.lastCardGuid || "" });
       dailyQueueCompleted = nextIdx < 0;
-      if (nextIdx >= 0) { activeCardIndex = nextIdx; answerRevealed = false; selectedChoice = null; }
+      if (nextIdx >= 0) { activeCardIndex = nextIdx; deck.lastCardGuid = cards[nextIdx].cardGuid || ""; answerRevealed = false; selectedChoice = null; }
       return { ok: true, dailyQueueCompleted, activeCardIndex };
     }
 
@@ -369,61 +392,33 @@
       const target = deckId ? decks.find((d) => d.id === deckId) : _getActiveDeck();
       if (!target) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
       const guids = new Set(target.cards.map((c) => (c && c.cardGuid ? c.cardGuid : "")).filter(Boolean));
-      target.cards = target.cards.map((c) => ({ ...c, memory: { ...ZERO_MEM } }));
-      decks.forEach((d) => {
-        if (d.id !== target.id && d.source === "weak_focus") {
-          d.cards = d.cards.map((c) => (c && guids.has(c.cardGuid) ? { ...c, memory: { ...ZERO_MEM } } : c));
-        }
-      });
+      target.cards = target.cards.map((c) => ({ ...c, suspended: false, memory: { ...ZERO_MEM } }));
+      delete target.lastCardGuid;
+      decks.forEach((d) => { if (d.id !== target.id && d.source === "weak_focus") d.cards = d.cards.map((c) => (c && guids.has(c.cardGuid) ? { ...c, memory: { ...ZERO_MEM } } : c)); });
       const beforeLen = reviewHistory.length;
-      reviewHistory = reviewHistory.filter((h) => {
-        if (!h) return false;
-        if (typeof h.deckId === "string" && h.deckId.length > 0) return h.deckId !== target.id;
-        return !(h.cardGuid && guids.has(h.cardGuid));
-      });
-      if (target.id === activeDeckId) {
-        activeCardIndex = 0; dailyQueueCompleted = false; cramSeenGuids = new Set(); cramCompleted = false;
-        answerRevealed = false; selectedChoice = null;
-      }
+      reviewHistory = reviewHistory.filter((h) => h && (typeof h.deckId === "string" && h.deckId.length > 0 ? h.deckId !== target.id : !(h.cardGuid && guids.has(h.cardGuid))));
+      if (target.id === activeDeckId) { activeCardIndex = 0; dailyQueueCompleted = false; cramSeenGuids = new Set(); cramCompleted = false; lastUndo = null; answerRevealed = false; selectedChoice = null; }
       return { ok: true, deckId: target.id, resetCards: target.cards.length, removedHistory: beforeLen - reviewHistory.length };
     }
 
     function resetAllStudyProgress() {
       let totalCards = 0;
-      decks.forEach((d) => {
-        if (!d || !Array.isArray(d.cards)) return;
-        totalCards += d.cards.length;
-        d.cards = d.cards.map((c) => ({ ...c, memory: { ...ZERO_MEM } }));
-      });
-      reviewHistory = []; fsrsWriteCount = 0; lastReviewOutcome = null;
+      decks.forEach((d) => { if (!d || !Array.isArray(d.cards)) return; totalCards += d.cards.length; d.cards = d.cards.map((c) => ({ ...c, suspended: false, memory: { ...ZERO_MEM } })); delete d.lastCardGuid; });
+      reviewHistory = []; fsrsWriteCount = 0; lastReviewOutcome = null; lastUndo = null;
       activeCardIndex = 0; dailyQueueCompleted = false; cramSeenGuids = new Set(); cramCompleted = false;
       answerRevealed = false; selectedChoice = null; sessionState = MiniSession.createIdleSession();
       return { ok: true, deckCount: decks.length, resetCards: totalCards };
     }
 
     function applyBacklogDecompression(nowMs, dailyCap, horizonDays) {
-      const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
-      const cap = Number.isFinite(dailyCap) && dailyCap > 0 ? Math.floor(dailyCap) : 20;
-      const reqHorizon = Number.isFinite(horizonDays) && horizonDays > 0 ? Math.min(30, Math.floor(horizonDays)) : 5;
-      if (safeNow <= 0) return { ok: false, error_code: "E_INVALID_TIME", deferredCount: 0 };
-      const DAY_MS = 86_400_000;
-      const overdue = [];
-      decks.forEach((d) => {
-        if (!d || d.source === "weak_focus") return;
-        d.cards.forEach((c, ci) => {
-          const m = c && c.memory ? c.memory : {};
-          const due = Number(m.dueMs) || 0;
-          if (m.state === "review" && (Number(m.reps) || 0) > 0 && due > 0 && due <= safeNow) overdue.push({ deck: d, ci, cardGuid: c.cardGuid, urgency: ((safeNow - due) / DAY_MS) / Math.max(0.5, Number(m.stability) || 1), due });
-        });
+      if (!SrsScheduler || typeof SrsScheduler.planBacklogReschedule !== "function") return { ok: false, error_code: "E_NO_SCHEDULER", deferredCount: 0 };
+      const res = SrsScheduler.planBacklogReschedule(decks, nowMs, dailyCap, horizonDays);
+      if (!res.ok) return res;
+      res.updates.forEach((u) => {
+        const d = decks.find((x) => x.id === u.deckId);
+        if (d && d.cards[u.ci]) d.cards[u.ci] = { ...d.cards[u.ci], memory: { ...d.cards[u.ci].memory, dueMs: u.targetDueMs } };
       });
-      overdue.sort((a, b) => (b.urgency !== a.urgency ? b.urgency - a.urgency : a.due - b.due));
-      const deferred = overdue.slice(cap);
-      const effHorizon = Math.min(30, Math.max(reqHorizon, Math.ceil(deferred.length / cap)));
-      deferred.forEach((item, idx) => {
-        const dayOffset = Math.min(effHorizon, Math.floor(idx / cap) + 1);
-        item.deck.cards[item.ci] = { ...item.deck.cards[item.ci], memory: { ...item.deck.cards[item.ci].memory, dueMs: safeNow + dayOffset * DAY_MS } };
-      });
-      return { ok: true, totalOverdue: overdue.length, todayCount: Math.min(cap, overdue.length), deferredCount: deferred.length, horizonDays: effHorizon };
+      return { ok: true, totalOverdue: res.totalOverdue, todayCount: res.todayCount, deferredCount: res.deferredCount, horizonDays: res.horizonDays };
     }
 
     function buildDiagnostics(nowMs) {
@@ -438,7 +433,7 @@
       STORAGE_KEYS, getSnapshot, selectDeck, upsertDeck, addQuickCard, serializeLibraryState, hydrateLibraryState, mergeReviewHistory,
       serializeGateState, hydrateGateState, navigate, back, requestModeSwitch, submitParentGate, revokeParentGate,
       startMiniSession, tickMiniSession, pauseMiniSession, resumeMiniSession, hydratePersistedSession, serializeCurrentSession,
-      revealAnswer, setCurrentCardFlag, gradeCurrentCard, syncDailyQueue, resetCramPass, resetDeckProgress, resetAllStudyProgress, applyBacklogDecompression, buildDiagnostics,
+      revealAnswer, setCurrentCardFlag, setCardSuspended, updateDeckOptions, gradeCurrentCard, undoLastGrade, syncDailyQueue, resetCramPass, resetDeckProgress, resetAllStudyProgress, applyBacklogDecompression, buildDiagnostics,
     });
   }
 

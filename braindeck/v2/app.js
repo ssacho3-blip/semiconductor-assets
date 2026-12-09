@@ -50,7 +50,7 @@
       const pick = BlobStore.selectNewerState(savedCards, savedCardsTs, rec);
       if (pick.source === "idb" && pick.value && store.hydrateLibraryState(pick.value).ok) {
         if (_writeStorage(VM.STORAGE_KEYS.CARDS_STATE, pick.value)) _writeStorage(CARDS_TS_KEY, pick.updatedAtMs);
-        render();
+        if (window.__braindeck && window.__braindeck.syncQueue) window.__braindeck.syncQueue(); render();
       }
     });
     if (typeof BlobStore.onExternalRevision === "function") BlobStore.onExternalRevision(() => { BlobStore.getStateRecord(VM.STORAGE_KEYS.CARDS_STATE).then((rec) => { if (rec && rec.value && store.hydrateLibraryState(rec.value).ok) render(); }); });
@@ -299,7 +299,7 @@
       }
       btn.addEventListener("click", () => {
         const effRating = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(rb.rating, Boolean(window.__braindeck && window.__braindeck.hintUsed)) : rb.rating;
-        const res = store.gradeCurrentCard(effRating, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal(snap.activeDeckId) });
+        const res = store.gradeCurrentCard(effRating, Date.now(), new Date().getTimezoneOffset(), window.__braindeck && window.__braindeck.getQueueOpts ? window.__braindeck.getQueueOpts(snap.activeDeckId) : { dailyGoal: _readDailyGoal(snap.activeDeckId) });
         if (!res.ok) _showStatus(`평가 오류: ${res.error_code}`, true);
         else _showStatus(res.allDueCompleted ? "오늘 예정된 복습을 모두 마쳤습니다!" : (effRating !== rb.rating ? "힌트를 확인해 [좋음] 간격으로 정직하게 기록했습니다." : ""), false);
         _persistState(); render();
@@ -398,7 +398,7 @@
       const snap = store.getSnapshot(Date.now());
       if (snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden && snap.modeMeta.ratingButtons.some((b) => String(b.rating) === ev.key)) {
         const eff = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(Number(ev.key), Boolean(window.__braindeck && window.__braindeck.hintUsed)) : Number(ev.key);
-        const res = store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal(snap.activeDeckId) });
+        const res = store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset(), window.__braindeck && window.__braindeck.getQueueOpts ? window.__braindeck.getQueueOpts(snap.activeDeckId) : { dailyGoal: _readDailyGoal(snap.activeDeckId) });
         if (res.ok && res.allDueCompleted) _showStatus("오늘 예정된 복습을 모두 마쳤습니다!", false);
         _persistState(); render();
       }
@@ -414,7 +414,7 @@
     el.sessionProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, cur.sessionProgressPct / 100))})`;
   }, 1000);
   window.__braindeck = {
-    version: "2.6.5",
+    version: "2.7.0",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

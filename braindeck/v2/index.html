@@ -96,10 +96,23 @@
           <div class="v2-setting-row">
             <div>
               <span class="v2-setting-title">5. 앱 자동 업데이트 상태</span>
-              <span id="v2-update-status-readout" class="v2-setting-sub">v2.6.5 · b227 자동 업데이트 대기</span>
+              <span id="v2-update-status-readout" class="v2-setting-sub">v2.7.0 · b228 자동 업데이트 대기</span>
             </div>
             <div class="v2-chip-row">
               <button type="button" id="v2-btn-check-update-now" class="v2-btn-quiet">지금 업데이트 확인</button>
+            </div>
+          </div>
+
+          <div class="v2-setting-row">
+            <div>
+              <span id="v2-deck-opt-title" class="v2-setting-title">현재 덱 전용 설정</span>
+              <span class="v2-setting-sub">덱마다 하루 새 카드 수·복습 한도·학습 단계(1분→10분)·기억률을 따로 기억합니다</span>
+            </div>
+            <div class="v2-deck-opt-groups">
+              <div id="v2-deck-opt-new-chips" class="v2-chip-row" aria-label="덱별 하루 새 카드 한도"></div>
+              <div id="v2-deck-opt-rev-chips" class="v2-chip-row" aria-label="덱별 하루 최대 복습"></div>
+              <div id="v2-deck-opt-steps-chips" class="v2-chip-row" aria-label="덱별 학습 단계"></div>
+              <div id="v2-deck-opt-ret-chips" class="v2-chip-row" aria-label="덱별 목표 기억률"></div>
             </div>
           </div>
 
@@ -120,12 +133,15 @@
             <span id="v2-card-index-badge" class="v2-card-badge">1 / 6</span>
             <span id="v2-cram-indicator" class="v2-cram-badge" hidden>벼락치기 · FSRS 스케줄 무변경</span>
             <div class="v2-brand-group">
+              <button type="button" id="v2-btn-undo-grade" class="v2-btn-quiet" hidden title="직전 평가 실행 취소 (Ctrl+Z)">↩ 취소</button>
               <button type="button" id="v2-btn-hint-toggle" class="v2-btn-quiet" hidden>힌트 보기</button>
               <button type="button" id="v2-btn-speak" class="v2-btn-quiet">발음 듣기</button>
               <button type="button" id="v2-btn-toggle-pad" class="v2-btn-quiet">필기장</button>
               <span id="v2-engine-readout" class="v2-mono-meta">엔진 준비 중</span>
             </div>
           </div>
+          <div id="v2-queue-counters" class="v2-queue-counters" aria-label="오늘 남은 카드 3색 큐" hidden></div>
+          <div id="v2-leech-alert" class="v2-leech-alert" role="status" hidden></div>
 
           <div id="v2-flag-row" class="v2-flag-row" aria-label="카드 7색 플래그" hidden></div>
           <div id="v2-daily-complete-card" class="v2-complete-card" hidden></div>
@@ -353,7 +369,7 @@
       <a id="v2-link-privacy" class="v2-subtle-link" href="../privacy.html">개인정보처리방침</a>
       <a id="v2-link-licenses" class="v2-subtle-link" href="./licenses.html">오픈소스 라이선스</a>
       <a id="v2-link-rollback-v1" class="v2-subtle-link" href="../index.html" hidden>v1.1 화면으로 복귀</a>
-      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.6.5 · b227</span>
+      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.7.0 · b228</span>
     </footer>
   </div>
 
@@ -379,6 +395,7 @@
   <script src="./domain/image_occlusion.js"></script>
   <script src="./domain/study_interactions.js"></script>
   <script src="./domain/share_codec.js"></script>
+  <script src="./domain/srs_scheduler.js"></script>
   <script src="./viewmodels/fsrs_preview_viewmodel.js"></script>
   <script src="./viewmodels/shell_viewmodel.js"></script>
   <script src="./viewmodels/print_studio_viewmodel.js"></script>
@@ -401,5 +418,6 @@
   <script src="./persona_home_view.js"></script>
   <script src="./study_enhancements_view.js"></script>
   <script src="./daily_loop_view.js"></script>
+  <script src="./deck_options_and_undo_view.js"></script>
 </body>
 </html>

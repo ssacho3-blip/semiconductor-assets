@@ -7,6 +7,7 @@
   "use strict";
 
   const PreviewVM = window.BrainDeckV2FsrsPreviewVM;
+  const Srs = window.BrainDeckV2SrsScheduler;
   const HomeVM = window.BrainDeckV2PersonaHomeVM;
   const AnalyticsVM = window.BrainDeckV2StudyAnalyticsVM;
   const bd = window.__braindeck;
@@ -16,6 +17,7 @@
   const KEY_STUDY_PREFS = "bd_v2_study_prefs";
   const KEY_EXAM_GOAL = "bd_v2_student_exam_goal";
   const KEY_DAILY_BONUS = "bd_v2_daily_bonus_v1";
+  const aheadDaysByDeck = new Map();
 
   const el = {
     completeCard: document.getElementById("v2-daily-complete-card"),
@@ -130,14 +132,35 @@
     bd.render();
   }
 
+  function getReviewAheadDays(deckId) { return (deckId && aheadDaysByDeck.get(deckId)) || 0; }
+  function getQueueOpts(deckId) {
+    const snap = store.getSnapshot(Date.now());
+    const deck = snap.decks.find((d) => d.id === (deckId || snap.activeDeckId));
+    const baseGoal = _readBaseDailyGoal();
+    const bonus = getDailyBonus(deck ? deck.id : deckId);
+    const ahead = getReviewAheadDays(deck ? deck.id : deckId);
+    const hasDeckOpts = Boolean(deck && deck.options && typeof deck.options === "object");
+    const defaultSteps = snap.mode === "kids" ? [] : [1, 10];
+    return {
+      dailyGoal: baseGoal + bonus,
+      newCardsPerDay: hasDeckOpts && deck.options.newCardsPerDay ? deck.options.newCardsPerDay : baseGoal,
+      extraNewQuota: bonus,
+      reviewAheadDays: ahead,
+      learningStepsMin: hasDeckOpts && Array.isArray(deck.options.learningStepsMin) ? deck.options.learningStepsMin : defaultSteps,
+      enableFuzzing: hasDeckOpts && typeof deck.options.enableFuzzing === "boolean" ? deck.options.enableFuzzing : true,
+    };
+  }
+
   bd.getDailyBonus = getDailyBonus;
   bd.addDailyBonus = addDailyBonus;
+  bd.getQueueOpts = getQueueOpts;
 
   function _syncActiveDeckQueue() {
     if (typeof store.syncDailyQueue !== "function") return;
     const snap = store.getSnapshot(Date.now());
-    store.syncDailyQueue(Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _effectiveGoal(snap.activeDeckId) });
+    store.syncDailyQueue(Date.now(), new Date().getTimezoneOffset(), getQueueOpts(snap.activeDeckId));
   }
+  bd.syncQueue = _syncActiveDeckQueue;
 
   function _openWeakOrStats(snap) {
     const weak = AnalyticsVM ? AnalyticsVM.extractWeakCards(snap.decks, snap.reviewHistory, 20) : [];
@@ -174,7 +197,10 @@
     const tzMin = new Date().getTimezoneOffset();
     const baseGoal = _readBaseDailyGoal();
     const bonus = getDailyBonus(snap.activeDeckId);
-    const summary = PreviewVM.computeDeckQueueSummary(cards, snap.reviewHistory, Date.now(), tzMin, baseGoal, snap.activeDeckId, bonus);
+    const qOpts = getQueueOpts(snap.activeDeckId);
+    const summary = Srs
+      ? Srs.computeThreeColorQueue(cards, snap.reviewHistory, Date.now(), tzMin, { ...(activeDeck && activeDeck.options ? activeDeck.options : {}), newCardsPerDay: qOpts.newCardsPerDay }, snap.activeDeckId, { extraNewQuota: bonus, reviewAheadDays: qOpts.reviewAheadDays })
+      : PreviewVM.computeDeckQueueSummary(cards, snap.reviewHistory, Date.now(), tzMin, baseGoal, snap.activeDeckId, bonus);
     const showDailyDone = snap.allowFsrsWrite && (snap.dailyQueueCompleted || summary.isCompleted);
     const showCramDone = !snap.allowFsrsWrite && Boolean(snap.cramCompleted);
     const showComplete = showDailyDone || showCramDone;
@@ -203,8 +229,10 @@
       meta.textContent = "벼락치기 모드라 FSRS 복습 일정은 변경되지 않았습니다.";
     } else {
       const acc = summary.todayAccuracyPct === null ? "" : ` · 정답률 ${summary.todayAccuracyPct}%`;
-      const remNote = summary.unlearnedCount > 0 ? ` · 남은 미학습 ${summary.unlearnedCount}장` : "";
-      meta.textContent = `오늘 완료 ${summary.completedTodayCount}장${acc} · 내일 예정 복습 ${summary.nextDueCountTomorrow}장${remNote}`;
+      const fc = Array.isArray(summary.forecast7Days) ? summary.forecast7Days : [summary.nextDueCountTomorrow || 0, 0, 0];
+      const forecastTxt = `예보: 내일 ${fc[0]}장 · 모레 ${fc[1]}장 · +3일 ${fc[2]}장`;
+      const remNote = summary.unlearnedCount > 0 ? ` · 남은 새 카드 ${summary.unlearnedCount}장` : "";
+      meta.textContent = `오늘 완료 ${summary.completedTodayCount}장${acc}${remNote} | ${forecastTxt}`;
     }
 
     const actions = document.createElement("div");
@@ -235,14 +263,47 @@
         btnMore.type = "button";
         btnMore.id = "v2-btn-bonus-10";
         btnMore.className = "v2-btn-primary";
-        btnMore.textContent = "+10장 더 공부하기";
+        btnMore.textContent = "새 카드 +10장 더 배우기";
         btnMore.addEventListener("click", () => {
           addDailyBonus(snap.activeDeckId, 10);
           _syncActiveDeckQueue();
-          bd.showStatus("오늘 목표를 +10장 늘려 학습을 이어갑니다!", false);
+          bd.showStatus("이 덱의 오늘 새 카드 한도를 +10장 늘렸습니다!", false);
           bd.render();
         });
         actions.appendChild(btnMore);
+      }
+      if ((summary.nextDueCountTomorrow || 0) > 0) {
+        const btnAhead = document.createElement("button");
+        btnAhead.type = "button";
+        btnAhead.id = "v2-btn-review-ahead";
+        btnAhead.className = "v2-btn-quiet";
+        btnAhead.textContent = `내일 복습 미리 풀기 (${summary.nextDueCountTomorrow}장)`;
+        btnAhead.addEventListener("click", () => {
+          aheadDaysByDeck.set(snap.activeDeckId, getReviewAheadDays(snap.activeDeckId) + 1);
+          _syncActiveDeckQueue();
+          bd.showStatus("내일 예정된 복습 카드를 미리 당겨왔습니다!", false);
+          bd.render();
+        });
+        actions.appendChild(btnAhead);
+      }
+      const wrongGuids = Array.isArray(summary.todayWrongGuids) ? summary.todayWrongGuids : [];
+      if (wrongGuids.length > 0 && Srs && typeof Srs.buildTodayWrongDeck === "function") {
+        const btnWrong = document.createElement("button");
+        btnWrong.type = "button";
+        btnWrong.id = "v2-btn-today-wrong";
+        btnWrong.className = "v2-btn-quiet";
+        btnWrong.textContent = `오늘 틀린 카드 복습 (${wrongGuids.length}장)`;
+        btnWrong.addEventListener("click", () => {
+          const built = Srs.buildTodayWrongDeck(cards, wrongGuids, snap.activeDeckTitle);
+          if (built.ok) {
+            store.upsertDeck(built.deck, true);
+            _syncActiveDeckQueue();
+            bd.persistState();
+            bd.showStatus(`오늘 헷갈렸던 ${built.deck.cards.length}장만 모아 복습합니다!`, false);
+            bd.render();
+          }
+        });
+        actions.appendChild(btnWrong);
       }
       const btnWeak = document.createElement("button");
       btnWeak.type = "button";

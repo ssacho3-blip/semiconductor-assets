@@ -83,7 +83,7 @@
     if (mission.packId && typeof bd.installPackById === "function") {
       bd.installPackById(mission.packId, { durationMs: mission.durationMs }).then((ok) => {
         if (!ok) {
-          store.selectDeck(mission.deckId);
+          store.selectDeck(mission.deckId, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(mission.deckId) : undefined);
           store.startMiniSession(mission.durationMs, Date.now(), mission.deckId, performance.now());
           store.navigate("/kids/review", Date.now(), "nav");
           bd.persistState();
@@ -92,7 +92,7 @@
       });
       return;
     }
-    store.selectDeck(mission.deckId);
+    store.selectDeck(mission.deckId, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(mission.deckId) : undefined);
     store.startMiniSession(mission.durationMs, Date.now(), mission.deckId, performance.now());
     store.navigate("/kids/review", Date.now(), "nav");
     bd.persistState();
@@ -254,7 +254,7 @@
       b.className = r.isActive ? "v2-btn-primary" : "v2-btn-quiet";
       b.textContent = r.isActive ? "활성 덱" : "열기";
       b.addEventListener("click", () => {
-        store.selectDeck(r.id);
+        store.selectDeck(r.id, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(r.id) : undefined);
         store.navigate("/pro/review", Date.now(), "nav");
         bd.persistState();
         bd.render();

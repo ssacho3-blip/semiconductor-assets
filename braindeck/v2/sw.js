@@ -1,7 +1,7 @@
 /* BrainDeck V2.0 Official Release — Web-Only Offline Service Worker (Wave W4/W7).
  * Strictly registered ONLY on Web/iOS PWA (NEVER inside native Android Capacitor WebView).
  */
-const CACHE_NAME = "braindeck-v2-shell-v2.6.5-b227";
+const CACHE_NAME = "braindeck-v2-shell-v2.7.0-b228";
 const V2_SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -20,6 +20,7 @@ const V2_SHELL_ASSETS = [
   "./persona_home_view.js",
   "./study_enhancements_view.js",
   "./daily_loop_view.js",
+  "./deck_options_and_undo_view.js",
   "./domain/route_guard.js",
   "./domain/parental_gate.js",
   "./domain/mini_session_fsm.js",
@@ -27,6 +28,7 @@ const V2_SHELL_ASSETS = [
   "./domain/image_occlusion.js",
   "./domain/study_interactions.js",
   "./domain/share_codec.js",
+  "./domain/srs_scheduler.js",
   "./viewmodels/shell_viewmodel.js",
   "./viewmodels/print_studio_viewmodel.js",
   "./viewmodels/card_presenter_viewmodel.js",
