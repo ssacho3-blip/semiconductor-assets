@@ -5,10 +5,11 @@
 (function () {
   "use strict";
 
+  const mount = window.BrainDeckV2MountView;
   const AnalyticsVM = window.BrainDeckV2StudyAnalyticsVM;
-  const bd = window.__braindeck;
-  if (!AnalyticsVM || !bd || !bd.store) return;
+  if (typeof mount !== "function" || !AnalyticsVM) return;
 
+  mount((bd) => {
   const store = bd.store;
   const el = {
     statsPanel: document.getElementById("v2-stats-panel"),
@@ -97,14 +98,14 @@
         bd.showStatus("집중 복습할 약점 카드가 아직 없습니다.", true);
         return;
       }
-      store.upsertDeck(built.deck, true);
-      const snap = store.getSnapshot(Date.now());
+      store.dispatch({ type: "DECK/UPSERT", deck: built.deck, activate: true });
+      const snap = store.getSnapshot();
       const targetRoute = snap.mode === "kids"
         ? "/kids/review"
         : snap.mode === "pro"
           ? "/pro/review"
           : "/student/review";
-      store.navigate(targetRoute, Date.now(), "nav");
+      store.dispatch({ type: "NAV/GO", route: targetRoute, entryKind: "nav" });
       bd.persistState();
       bd.showStatus(`약점 집중 복습 덱(${built.deck.cards.length}장)을 열었습니다!`, false);
       bd.render();
@@ -112,5 +113,6 @@
   }
 
   bd.onRender((snap) => renderAnalytics(snap));
-  renderAnalytics(store.getSnapshot(Date.now()));
+  renderAnalytics(store.getSnapshot());
+  });
 })();

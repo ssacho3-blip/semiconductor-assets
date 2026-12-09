@@ -1,14 +1,16 @@
-/* BrainDeck V2 — Pure MVVM 3-Mode Persona Home ViewModel (ZERO DOM, ZERO I/O).
- * Produces distinct home models for Kids (Missions + 10-Stamp Board), Student (Exam D-Day + Print/Cram),
+// @ts-check
+/* BrainDeck V2.8 — Pure MVVM 3-Mode Persona Home ViewModel (ZERO DOM, ZERO I/O).
+ * Produces distinct home models for Kids (Missions + Non-Vanishing 10-Stamp Board), Student (Exam D-Day + Print/Cram),
  * and Pro (Per-Deck Due/New/Flagged Overview) with Zero Fabricated Status.
  */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.BrainDeckV2PersonaHomeVM = factory();
-  }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  const policyMod = typeof module === "object" && module.exports
+    ? require("../domain/study_policy.js")
+    : (root ? root.BrainDeckV2StudyPolicy : null);
+  const api = factory(policyMod);
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.BrainDeckV2PersonaHomeVM = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (StudyPolicy) {
   "use strict";
 
   const STAMP_SLOTS = 10;
@@ -35,37 +37,50 @@
     return Math.floor((epochMs - offsetMs - 4 * 3600000) / 86400000);
   }
 
+  /* @legacy-signature */
   function buildKidsHomeModel(snap, homeworkDeckId, nowMs, tzOffsetMin) {
     const decks = Array.isArray(snap && snap.decks) ? snap.decks : [];
     const history = Array.isArray(snap && snap.reviewHistory) ? snap.reviewHistory : [];
     const hwDeck = homeworkDeckId ? decks.find((d) => d.id === homeworkDeckId) : null;
     const engDeck = decks.find((d) => d.id === "pack_eng_elem34" || d.category === "영어") || decks[0];
     const hanjaDeck = decks.find((d) => d.id === "pack_hanja_8geup" || d.category === "한자") || decks[0];
+    const doneIds = new Set(
+      snap && snap.dayOutcome && Array.isArray(snap.dayOutcome.completedMissionIdsToday)
+        ? snap.dayOutcome.completedMissionIdsToday : []
+    );
+    const pEng = StudyPolicy ? StudyPolicy.MISSION_PRESETS.mission_eng : { durationMs: 600000, title: "오늘 영어 10분" };
+    const pHanja = StudyPolicy ? StudyPolicy.MISSION_PRESETS.mission_hanja : { durationMs: 300000, title: "오늘 한자 5분" };
+    const pHw = StudyPolicy ? StudyPolicy.MISSION_PRESETS.mission_homework : { durationMs: 600000, title: "부모님 숙제" };
 
     const missions = [
       {
         id: "mission_eng",
-        title: "오늘 영어 10분",
-        subtitle: engDeck && engDeck.id !== "starter" ? `${engDeck.title} · ${engDeck.cards.length}장` : "초등 필수 영단어 · 1탭 바로 시작",
-        durationMs: 600000,
+        title: pEng.title,
+        subtitle: engDeck && engDeck.id !== "starter"
+          ? `${engDeck.title} · ${engDeck.cards.length}장` : "초등 필수 영단어 · 1탭 바로 시작",
+        durationMs: pEng.durationMs,
         deckId: engDeck ? engDeck.id : "starter",
         packId: "eng_elem34",
+        completed: doneIds.has("mission_eng"),
       },
       {
         id: "mission_hanja",
-        title: "오늘 한자 5분",
-        subtitle: hanjaDeck && hanjaDeck.id !== "starter" ? `${hanjaDeck.title} · ${hanjaDeck.cards.length}장` : "공인 급수한자 8급 · 1탭 바로 시작",
-        durationMs: 180000,
+        title: pHanja.title,
+        subtitle: hanjaDeck && hanjaDeck.id !== "starter"
+          ? `${hanjaDeck.title} · ${hanjaDeck.cards.length}장` : "공인 급수한자 8급 · 1탭 바로 시작",
+        durationMs: pHanja.durationMs,
         deckId: hanjaDeck ? hanjaDeck.id : "starter",
         packId: "hanja_8geup",
+        completed: doneIds.has("mission_hanja"),
       },
       {
         id: "mission_homework",
-        title: hwDeck ? `부모님 숙제 · ${hwDeck.title}` : "부모님 숙제",
+        title: hwDeck ? `부모님 숙제 · ${hwDeck.title}` : pHw.title,
         subtitle: hwDeck ? `${hwDeck.cards.length}장 · 바로 시작` : "부모님이 숙제를 배정하면 열려요",
-        durationMs: 600000,
+        durationMs: pHw.durationMs,
         deckId: hwDeck ? hwDeck.id : null,
         packId: null,
+        completed: doneIds.has("mission_homework"),
       },
     ];
 
@@ -74,15 +89,24 @@
     let todayCount = completedCount;
     if (hasNow) {
       const todayKey = _studyDayIdx(nowMs, tzOffsetMin);
-      todayCount = history.filter((h) => h && typeof h.ts === "number" && h.ts > 0 && _studyDayIdx(h.ts, tzOffsetMin) === todayKey).length;
+      todayCount = history.filter(
+        (h) => h && typeof h.ts === "number" && h.ts > 0 && _studyDayIdx(h.ts, tzOffsetMin) === todayKey
+      ).length;
     }
-    const filledStamps = todayCount === 0 ? 0 : ((todayCount - 1) % STAMP_SLOTS) + 1;
+    const stamps = snap && snap.dayOutcome && snap.dayOutcome.stamps ? snap.dayOutcome.stamps : null;
+    const filledStamps = stamps
+      ? stamps.todayFilledSlots
+      : (todayCount === 0 ? 0 : ((todayCount - 1) % STAMP_SLOTS) + 1);
+    const boardJustCompleted = stamps ? stamps.todayJustCompleted : (todayCount > 0 && todayCount % STAMP_SLOTS === 0);
+    const completedBoards = stamps ? stamps.todayBoards : Math.floor(todayCount / STAMP_SLOTS);
     const rewardCount = snap && snap.session ? Number(snap.session.rewardCount) || 0 : 0;
 
     return Object.freeze({
       missions,
       stampSlots: STAMP_SLOTS,
       filledStamps,
+      boardJustCompleted,
+      completedBoards,
       todayCount,
       completedCount,
       rewardCount,
@@ -177,6 +201,7 @@
     });
   }
 
+  /* @legacy-signature */
   function computeExamStudyPlan(snap, examGoal, todayIsoDate, nowMs, currentDailyGoal) {
     const dday = computeExamDDay(examGoal && examGoal.dateIso ? examGoal.dateIso : "", todayIsoDate);
     const decks = Array.isArray(snap && snap.decks) ? snap.decks : [];
@@ -223,6 +248,7 @@
     });
   }
 
+  /* @legacy-signature */
   function planBacklogDecompression(decks, nowMs, dailyCap, horizonDays) {
     const safeDecks = Array.isArray(decks) ? decks : [];
     const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;

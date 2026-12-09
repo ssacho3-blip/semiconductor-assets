@@ -5,10 +5,11 @@
 (function () {
   "use strict";
 
+  const mount = window.BrainDeckV2MountView;
   const CrudVM = window.BrainDeckV2DeckCrudVM;
-  const bd = window.__braindeck;
-  if (!CrudVM || !bd || !bd.store) return;
+  if (typeof mount !== "function" || !CrudVM) return;
 
+  mount((bd) => {
   const store = bd.store;
   const el = {
     renameInput: document.getElementById("v2-rename-deck-input"),
@@ -247,5 +248,6 @@
   }
 
   bd.onRender((snap) => renderCrud(snap));
-  renderCrud(store.getSnapshot(Date.now()));
+  renderCrud(store.getSnapshot());
+  });
 })();

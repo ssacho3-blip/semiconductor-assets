@@ -1,9 +1,12 @@
-/* BrainDeck V2 — Pure FSRS-6 Rating Interval Preview ViewModel (Zero DOM / Zero IO).
+// @ts-check
+/* BrainDeck V2.8 — Pure FSRS-6 Rating Interval Preview ViewModel (Zero DOM / Zero IO).
  * Computes read-only next-review interval labels per rating button from real Rust/WASM FSRS-6 core.
  * Zero Fabricated Status: returns null labels when WASM is unavailable or cram mode disables FSRS writes.
  */
 (function (root, factory) {
-  const srs = typeof module === "object" && module.exports ? require("../domain/srs_scheduler.js") : (root ? root.BrainDeckV2SrsScheduler : null);
+  const srs = typeof module === "object" && module.exports
+    ? require("../domain/srs_scheduler.js")
+    : (root ? root.BrainDeckV2SrsScheduler : null);
   const api = factory(srs);
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.BrainDeckV2FsrsPreviewVM = api;
@@ -16,23 +19,30 @@
   const DEFAULT_ROLLOVER_HOUR = 4;
   const DEFAULT_LEARN_AHEAD_MS = 20 * 60 * 1000;
 
-  function formatKoreanInterval(days) {
+  function formatKoreanInterval(days, style) {
     if (typeof days !== "number" || !Number.isFinite(days) || days < 0) return null;
-    if (days === 0) return "10분";
+    const friendly = style === "friendly_ko";
+    const iso = style === "iso_short";
+    if (days === 0) return iso ? "10m" : friendly ? "10분 뒤" : "10분";
     if (days < 1 / 24) {
       const mins = Math.max(1, Math.round(days * 1440));
-      if (mins < 60) return `${mins}분`;
-      return "1시간";
+      if (mins < 60) return iso ? `${mins}m` : friendly ? `${mins}분 뒤` : `${mins}분`;
+      return iso ? "1h" : friendly ? "1시간 뒤" : "1시간";
     }
     if (days < 1) {
       const hrs = Math.max(1, Math.round(days * 24));
-      if (hrs < 24) return `${hrs}시간`;
-      return "1일";
+      if (hrs < 24) return iso ? `${hrs}h` : friendly ? `${hrs}시간 뒤` : `${hrs}시간`;
+      return iso ? "1d" : friendly ? "내일" : "1일";
     }
     const roundedDays = Math.round(days);
-    if (roundedDays < 30) return `${roundedDays}일`;
-    if (roundedDays < 365) return `${Math.max(1, Math.round(roundedDays / 30))}개월`;
-    return `${(days / 365).toFixed(1)}년`;
+    if (roundedDays === 1 && friendly) return "내일";
+    if (roundedDays < 30) return iso ? `${roundedDays}d` : friendly ? `${roundedDays}일 뒤` : `${roundedDays}일`;
+    if (roundedDays < 365) {
+      const mo = Math.max(1, Math.round(roundedDays / 30));
+      return iso ? `${mo}mo` : friendly ? `${mo}개월 뒤` : `${mo}개월`;
+    }
+    const yr = (days / 365).toFixed(1);
+    return iso ? `${yr}y` : friendly ? `${yr}년 뒤` : `${yr}년`;
   }
 
   function resolveDesiredRetention(mode) {
@@ -46,6 +56,7 @@
     return Math.floor((epochMs - offsetMs - rollHr * MS_PER_HOUR) / MS_PER_DAY);
   }
 
+  /* @legacy-signature */
   function countReviewedToday(reviewHistory, nowMs, tzOffsetMin, rolloverHour, deckId, passedOnly, deckCardGuids) {
     if (!Array.isArray(reviewHistory) || typeof nowMs !== "number" || !Number.isFinite(nowMs) || nowMs <= 0) return 0;
     const today = studyDayIndex(nowMs, tzOffsetMin, rolloverHour);
@@ -96,6 +107,7 @@
     return Math.round(nowMs + days * MS_PER_DAY);
   }
 
+  /* @legacy-signature */
   function selectNextDueCardIndex(cards, currentIdx, nowMs, options) {
     if (!Array.isArray(cards) || cards.length === 0) return -1;
     if (typeof nowMs !== "number" || !Number.isFinite(nowMs) || nowMs <= 0) return -1;
@@ -143,6 +155,7 @@
     return bestLearnAheadIdx;
   }
 
+  /* @legacy-signature */
   function computeDeckQueueSummary(cards, reviewHistory, nowMs, tzOffsetMin, dailyGoal, deckId, extraQuota) {
     const list = Array.isArray(cards) ? cards : [];
     const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
@@ -208,6 +221,7 @@
     });
   }
 
+  /* @legacy-signature */
   function computeRatingPreviews(cardMemory, wasmCore, ratingButtons, allowFsrsWrite, nowMs, mode, tzOffsetMin, deckOpts, cardGuid) {
     const out = {};
     if (!allowFsrsWrite || !Array.isArray(ratingButtons)) return out;
@@ -218,10 +232,12 @@
     const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
     const { elapsedDays, sameDay } = computeElapsedAndSameDay(mem, safeNow, tzOffsetMin);
     const opts = deckOpts && typeof deckOpts === "object" ? deckOpts : null;
-    const retention = opts && typeof opts.desiredRetention === "number" ? opts.desiredRetention : resolveDesiredRetention(mode);
+    const retention = opts && typeof opts.desiredRetention === "number"
+      ? opts.desiredRetention : resolveDesiredRetention(mode);
     const srs = SrsScheduler || (typeof globalThis !== "undefined" ? globalThis.BrainDeckV2SrsScheduler : null);
-    const useSrs = Boolean(srs && typeof srs.computeNextCardSchedule === "function" && safeNow > 0 && opts && ((Array.isArray(opts.learningStepsMin) && opts.learningStepsMin.length > 0) || opts.enableFuzzing));
+    const useSrs = Boolean(srs && typeof srs.computeNextCardSchedule === "function" && safeNow > 0 && opts);
     const seed = typeof cardGuid === "string" && cardGuid.trim() ? cardGuid.trim() : "preview";
+    const style = opts && typeof opts.previewStyle === "string" ? opts.previewStyle : "compact_ko";
     for (let i = 0; i < ratingButtons.length; i += 1) {
       const rb = ratingButtons[i];
       if (!rb || !Number.isInteger(rb.rating)) continue;
@@ -232,7 +248,7 @@
           const sched = srs.computeNextCardSchedule(mem, step, rb.rating, safeNow, opts, seed);
           if (sched && typeof sched.scheduledDays === "number") days = sched.scheduledDays;
         }
-        const label = formatKoreanInterval(days);
+        const label = formatKoreanInterval(days, style);
         if (label) out[String(rb.rating)] = label;
       }
     }

@@ -5,10 +5,11 @@
 (function () {
   "use strict";
 
+  const mount = window.BrainDeckV2MountView;
   const SI = window.BrainDeckV2StudyInteractions;
-  const bd = window.__braindeck;
-  if (!SI || !bd || !bd.store) return;
+  if (typeof mount !== "function" || !SI) return;
 
+  mount((bd) => {
   const store = bd.store;
   const el = {
     arena: document.getElementById("v2-arena-section"),
@@ -171,7 +172,7 @@
       b.title = f.name;
       b.textContent = f.id === 0 ? "×" : String(f.id);
       b.addEventListener("click", () => {
-        store.setCurrentCardFlag(f.id);
+        store.dispatch({ type: "CARD/SET_FLAG", flag: f.id });
         bd.persistState();
         bd.render();
       });
@@ -261,7 +262,6 @@
     row.querySelectorAll(".v2-rate-interval").forEach((n) => n.remove());
     const PreviewVM = window.BrainDeckV2FsrsPreviewVM;
     if (!PreviewVM || !snap || !snap.answerRevealed || !snap.currentCard || !snap.modeMeta) return;
-    const qOpts = typeof bd.getQueueOpts === "function" ? bd.getQueueOpts(snap.activeDeckId) : null;
     const seed = snap.currentCard.cardGuid || `idx_${snap.cardIndex}`;
     const previews = PreviewVM.computeRatingPreviews(
       snap.currentCard.memory,
@@ -271,7 +271,7 @@
       Date.now(),
       snap.mode,
       new Date().getTimezoneOffset(),
-      qOpts,
+      snap.resolvedPolicy || null,
       seed
     );
     row.querySelectorAll("button.v2-rate-btn").forEach((btn) => {
@@ -323,7 +323,7 @@
         : (res.match ? `정답입니다! (${res.targetAnswer})` : `다시 확인하세요 · 정답: ${res.targetAnswer}`);
       el.typingFeedback.dataset.tone = res.match ? "ok" : "error";
     }
-    store.revealAnswer();
+    store.dispatch({ type: "STUDY/REVEAL_ANSWER" });
     bd.render();
   }
   if (el.btnCheckTyping) el.btnCheckTyping.addEventListener("click", _submitTyping);
@@ -347,13 +347,13 @@
       swipeStartY = null;
       const verdict = SI.resolveSwipeVerdict(dx, dy, 72);
       if (!verdict) return;
-      const snap = store.getSnapshot(Date.now());
+      const snap = store.getSnapshot();
       if (!snap.answerRevealed) return;
-      const eff = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(verdict.rating, Boolean(window.__braindeck && window.__braindeck.hintUsed)) : verdict.rating;
-      store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset());
-      bd.persistState();
-      bd.showStatus(`스와이프 채점: ${verdict.label}`, false);
-      bd.render();
+      const res = typeof bd.gradeFromInput === "function"
+        ? bd.gradeFromInput(verdict.rating, "swipe")
+        : store.dispatch({ type: "STUDY/GRADE_CARD", rating: verdict.rating, source: "swipe" });
+      if (res && res.ok && !res.allDueCompleted) bd.showStatus(`스와이프 채점: ${verdict.label}`, false);
+      if (typeof bd.gradeFromInput !== "function") { bd.persistState(); bd.render(); }
     });
   }
 
@@ -406,9 +406,13 @@
             memory: { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 },
           };
         });
-        store.upsertDeck({ id: deckId, title: `프린트 가림막 덱 (${cards.length}장)`, category: "내 프린트", source: "print_occlusion", cards }, true);
-        const snap = store.getSnapshot(Date.now());
-        store.navigate(snap.mode === "student" ? "/student/review" : "/pro/review", Date.now(), "nav");
+        store.dispatch({
+          type: "DECK/UPSERT",
+          deck: { id: deckId, title: `프린트 가림막 덱 (${cards.length}장)`, category: "내 프린트", source: "print_occlusion", cards },
+          activate: true,
+        });
+        const snap = store.getSnapshot();
+        store.dispatch({ type: "NAV/GO", route: snap.mode === "student" ? "/student/review" : "/pro/review", entryKind: "nav" });
         bd.persistState();
         bd.showStatus(`이미지 가리기 ${cards.length}장을 내 덱으로 저장했습니다!`, false);
         bd.render();
@@ -432,5 +436,6 @@
 
   _setupCanvas();
   bd.onRender((snap) => _renderEnhancements(snap));
-  _renderEnhancements(store.getSnapshot(Date.now()));
+  _renderEnhancements(store.getSnapshot());
+  });
 })();

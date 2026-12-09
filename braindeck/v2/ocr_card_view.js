@@ -5,10 +5,11 @@
 (function () {
   "use strict";
 
+  const mount = window.BrainDeckV2MountView;
   const OcrVM = window.BrainDeckV2OcrCardVM;
-  const bd = window.__braindeck;
-  if (!OcrVM || !bd || !bd.store) return;
+  if (typeof mount !== "function" || !OcrVM) return;
 
+  mount((bd) => {
   const store = bd.store;
   const el = {
     btnScanPhoto: document.getElementById("v2-btn-ocr-scan-photo"),
@@ -112,17 +113,18 @@
         bd.showStatus("먼저 사진 스캔 또는 텍스트 추출로 카드를 생성해 주세요.", true);
         return;
       }
-      store.upsertDeck(built.deck, true);
-      const snap = store.getSnapshot(Date.now());
+      store.dispatch({ type: "DECK/UPSERT", deck: built.deck, activate: true });
+      const snap = store.getSnapshot();
       const targetRoute = snap.mode === "kids"
         ? "/kids/review"
         : snap.mode === "pro"
           ? "/pro/review"
           : "/student/review";
-      store.navigate(targetRoute, Date.now(), "nav");
+      store.dispatch({ type: "NAV/GO", route: targetRoute, entryKind: "nav" });
       bd.persistState();
       bd.showStatus(`OCR 카드 ${built.deck.cards.length}장을 새 덱에 저장하고 학습을 시작합니다!`, false);
       bd.render();
     });
   }
+  });
 })();

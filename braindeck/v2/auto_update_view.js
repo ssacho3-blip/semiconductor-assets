@@ -169,13 +169,16 @@
   const MAX_BOOT_CONFIRM_RETRIES = 20;
   const BOOT_CONFIRM_RETRY_MS = 150;
 
+  const mount = window.BrainDeckV2MountView;
+  let appCtx = null;
+  if (typeof mount === "function") mount((ctx) => { appCtx = ctx; });
+
   function _tryConfirmAndroidBootHealthy() {
     if (bootConfirmedSent) return;
-    const app = window.__braindeck;
-    const diag = app && app.diag;
+    const diag = appCtx && typeof appCtx.getDiag === "function" ? appCtx.getDiag() : null;
     const front = document.getElementById("v2-card-front");
     const token = typeof window.__braindeckBootToken === "string" ? window.__braindeckBootToken : "";
-    if (!app || !app.store || !diag || diag.fsrs6 !== "ok" || !front || !token) {
+    if (!appCtx || !appCtx.store || !diag || diag.fsrs6 !== "ok" || !front || !token) {
       if (bootConfirmRetries < MAX_BOOT_CONFIRM_RETRIES && bootConfirmTimerId === null) {
         bootConfirmRetries += 1;
         bootConfirmTimerId = window.setTimeout(() => {
@@ -204,7 +207,7 @@
     const b = _bridge();
     const status = _readAndroidOtaStatus();
     const badge = document.getElementById("v2-app-version");
-    const baseName = (window.__braindeck && window.__braindeck.version) || "2.4.4";
+    const baseName = (appCtx && appCtx.version) || "2.8.0";
     const baseCode = (b && typeof b.getVersionCode === "function") ? Number(b.getVersionCode()) : 217;
     const badgeText = VM.formatVersionBadge(baseName, baseCode, status);
     if (badge && status && status.source === "ota") {
@@ -219,8 +222,8 @@
           const prevSeen = Number(window.localStorage.getItem("bd_v2_last_seen_ota_code") || "0");
           if (prevSeen !== activeCode) {
             window.localStorage.setItem("bd_v2_last_seen_ota_code", String(activeCode));
-            if (window.__braindeck && typeof window.__braindeck.showStatus === "function") {
-              window.__braindeck.showStatus("새 버전(" + badgeText + ")이 자동 적용되었습니다.", false);
+            if (appCtx && typeof appCtx.showStatus === "function") {
+              appCtx.showStatus("새 버전(" + badgeText + ")이 자동 적용되었습니다.", false);
             }
           }
         } catch (_e) {}
@@ -234,8 +237,8 @@
         });
       }
     }
-    if (window.__braindeck && typeof window.__braindeck.onRender === "function") {
-      window.__braindeck.onRender(() => _tryConfirmAndroidBootHealthy());
+    if (appCtx && typeof appCtx.onRender === "function") {
+      appCtx.onRender(() => _tryConfirmAndroidBootHealthy());
     }
     window.__braindeckConfirmBoot = _tryConfirmAndroidBootHealthy;
     window.setTimeout(() => _tryConfirmAndroidBootHealthy(), 0);

@@ -4,30 +4,20 @@
 (function () {
   "use strict";
 
+  const mount = window.BrainDeckV2MountView;
   const LibVM = window.BrainDeckV2LibraryVM;
-  const bd = window.__braindeck;
-  if (!LibVM || !bd || !bd.store) return;
+  if (typeof mount !== "function" || !LibVM) return;
 
+  mount((bd) => {
   const store = bd.store;
+  const $ = (id) => document.getElementById(id);
   const el = {
-    deckSelect: document.getElementById("v2-deck-select"),
-    btnOpenPacks: document.getElementById("v2-btn-open-pack-drawer"),
-    btnImportV1: document.getElementById("v2-btn-import-v1"),
-    deckGrid: document.getElementById("v2-deck-grid"),
-    btnExportBackup: document.getElementById("v2-btn-export-backup"),
-    btnImportBackup: document.getElementById("v2-btn-import-backup"),
-    quickFront: document.getElementById("v2-quick-front"),
-    quickBack: document.getElementById("v2-quick-back"),
-    quickHint: document.getElementById("v2-quick-hint"),
-    btnAddQuick: document.getElementById("v2-btn-add-quick-card"),
-    storePanel: document.getElementById("v2-store-panel"),
-    storeStatus: document.getElementById("v2-store-status"),
-    storeSearch: document.getElementById("v2-store-search"),
-    storeCats: document.getElementById("v2-store-categories"),
-    packGrid: document.getElementById("v2-pack-grid"),
-    statsTiles: document.getElementById("v2-stats-tiles"),
-    statsDecks: document.getElementById("v2-stats-decks"),
-    btnSaveTableDeck: document.getElementById("v2-btn-save-table-deck"),
+    deckSelect: $("v2-deck-select"), btnOpenPacks: $("v2-btn-open-pack-drawer"), btnImportV1: $("v2-btn-import-v1"),
+    deckGrid: $("v2-deck-grid"), btnExportBackup: $("v2-btn-export-backup"), btnImportBackup: $("v2-btn-import-backup"),
+    quickFront: $("v2-quick-front"), quickBack: $("v2-quick-back"), quickHint: $("v2-quick-hint"),
+    btnAddQuick: $("v2-btn-add-quick-card"), storePanel: $("v2-store-panel"), storeStatus: $("v2-store-status"),
+    storeSearch: $("v2-store-search"), storeCats: $("v2-store-categories"), packGrid: $("v2-pack-grid"),
+    statsTiles: $("v2-stats-tiles"), statsDecks: $("v2-stats-decks"), btnSaveTableDeck: $("v2-btn-save-table-deck"),
   };
 
   let activeCategory = "전체";
@@ -74,10 +64,12 @@
     const snapNow = store.getSnapshot(Date.now());
     const existingDeck = snapNow.decks.find((d) => d.id === existingId);
     if (existingDeck && !_isTruncatedBrainPack(existingDeck)) {
-      store.selectDeck(existingId, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(existingId) : undefined);
+      store.dispatch({ type: "DECK/SELECT", deckId: existingId });
       const targetRoute = snapNow.mode === "kids" ? "/kids/review" : snapNow.mode === "student" ? "/student/review" : "/pro/review";
-      if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), existingId, performance.now());
-      store.navigate(targetRoute, Date.now(), "nav");
+      if (o.missionId || o.durationMs) {
+        store.dispatch({ type: "SESSION/START", missionId: o.missionId, durationMs: o.durationMs, deckId: existingId, replaceActive: true });
+      }
+      store.dispatch({ type: "NAV/GO", route: targetRoute, entryKind: "nav" });
       bd.toggleStoreDrawer(false);
       bd.persistState();
       bd.render();
@@ -94,11 +86,13 @@
         }
         const liveExisting = store.getSnapshot(Date.now()).decks.find((d) => d.id === existingId);
         const finalDeck = liveExisting ? LibVM.mergeExpandedDeck(liveExisting, res.deck) : res.deck;
-        store.upsertDeck(finalDeck, true);
-        const snap = store.getSnapshot(Date.now());
-        if (o.durationMs) store.startMiniSession(o.durationMs, Date.now(), finalDeck.id, performance.now());
+        store.dispatch({ type: "DECK/UPSERT", deck: finalDeck, activate: true });
+        const snap = store.getSnapshot();
+        if (o.missionId || o.durationMs) {
+          store.dispatch({ type: "SESSION/START", missionId: o.missionId, durationMs: o.durationMs, deckId: finalDeck.id, replaceActive: true });
+        }
         const targetRoute = snap.mode === "kids" ? "/kids/review" : snap.mode === "student" ? "/student/review" : "/pro/review";
-        store.navigate(targetRoute, Date.now(), "nav");
+        store.dispatch({ type: "NAV/GO", route: targetRoute, entryKind: "nav" });
         bd.toggleStoreDrawer(false);
         bd.persistState();
         bd.showStatus(`"${finalDeck.title}" 전체 ${finalDeck.cards.length}장 준비 완료 — 바로 학습을 시작하세요!`, false);
@@ -145,9 +139,9 @@
       btn.className = d.id === snap.activeDeckId ? "v2-btn-primary" : "v2-btn-quiet";
       btn.textContent = d.id === snap.activeDeckId ? "현재 학습 중" : "이 덱 학습하기";
       btn.addEventListener("click", () => {
-        store.selectDeck(d.id, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(d.id) : undefined);
+        store.dispatch({ type: "DECK/SELECT", deckId: d.id });
         const target = snap.mode === "student" ? "/student/review" : "/pro/review";
-        store.navigate(target, Date.now(), "nav");
+        store.dispatch({ type: "NAV/GO", route: target, entryKind: "nav" });
         bd.persistState();
         bd.render();
       });
@@ -208,10 +202,10 @@
       btn.addEventListener("click", () => {
         if (isInstalled) {
           const pid = `pack_${pack.id}`;
-          store.selectDeck(pid, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(pid) : undefined);
-          const cur = store.getSnapshot(Date.now());
+          store.dispatch({ type: "DECK/SELECT", deckId: pid });
+          const cur = store.getSnapshot();
           const targetRoute = cur.mode === "kids" ? "/kids/review" : cur.mode === "student" ? "/student/review" : "/pro/review";
-          store.navigate(targetRoute, Date.now(), "nav");
+          store.dispatch({ type: "NAV/GO", route: targetRoute, entryKind: "nav" });
           bd.toggleStoreDrawer(false);
           bd.persistState();
           bd.render();
@@ -267,8 +261,7 @@
 
   if (el.deckSelect) {
     el.deckSelect.addEventListener("change", () => {
-      const did = el.deckSelect.value;
-      store.selectDeck(did, Date.now(), new Date().getTimezoneOffset(), bd.getQueueOpts ? bd.getQueueOpts(did) : undefined);
+      store.dispatch({ type: "DECK/SELECT", deckId: el.deckSelect.value });
       bd.persistState();
       bd.render();
     });
@@ -305,7 +298,7 @@
         bd.showStatus("현재 브라우저에 저장된 기존 v1.1 학습 덱이 없습니다.", true);
         return;
       }
-      res.decks.forEach((d, idx) => store.upsertDeck(d, idx === 0));
+      res.decks.forEach((d, idx) => store.dispatch({ type: "DECK/UPSERT", deck: d, activate: idx === 0 }));
       if (Array.isArray(res.revlogs) && typeof store.mergeReviewHistory === "function") store.mergeReviewHistory(res.revlogs);
       if (bd.persistState()) {
         bd.showStatus(`기존 v1.1 덱 ${res.decks.length}개를 안전하게(읽기 전용) 가져왔습니다!`, false);
@@ -316,7 +309,10 @@
 
   if (el.btnAddQuick) {
     el.btnAddQuick.addEventListener("click", () => {
-      const res = store.addQuickCard(el.quickFront.value, el.quickBack.value, el.quickHint.value, Date.now());
+      const res = store.dispatch({
+        type: "CARD/ADD_QUICK",
+        front: el.quickFront.value, back: el.quickBack.value, hint: el.quickHint.value,
+      });
       if (!res.ok) {
         bd.showStatus("앞면과 뒷면을 모두 입력해 주세요.", true);
         return;
@@ -397,9 +393,9 @@
         bd.showStatus("먼저 [오프라인 표 변환]으로 카드를 변환해 주세요.", true);
         return;
       }
-      store.upsertDeck(built.deck, true);
-      const snap = store.getSnapshot(Date.now());
-      store.navigate(snap.mode === "student" ? "/student/review" : "/pro/review", Date.now(), "nav");
+      store.dispatch({ type: "DECK/UPSERT", deck: built.deck, activate: true });
+      const snap = store.getSnapshot();
+      store.dispatch({ type: "NAV/GO", route: snap.mode === "student" ? "/student/review" : "/pro/review", entryKind: "nav" });
       bd.persistState();
       bd.showStatus(`프린트 표 ${built.deck.cards.length}장을 내 덱에 저장했습니다!`, false);
       bd.render();
@@ -431,7 +427,7 @@
           const packId = String(deckId).slice(5);
           const res = LibVM.buildDeckFromCorpusPack(bundle, packId);
           if (res.ok && res.deck.cards.length > liveExisting.cards.length) {
-            store.upsertDeck(LibVM.mergeExpandedDeck(liveExisting, res.deck), false);
+            store.dispatch({ type: "DECK/UPSERT", deck: LibVM.mergeExpandedDeck(liveExisting, res.deck), activate: false });
             upgraded += 1;
           }
         });
@@ -443,4 +439,5 @@
       })
       .catch(() => {});
   }
+  });
 })();

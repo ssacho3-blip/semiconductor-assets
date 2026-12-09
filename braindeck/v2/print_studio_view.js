@@ -278,7 +278,7 @@
     if (el.occStage) {
       const vp = el.occStage.parentElement;
       const availW = vp && vp.clientWidth > 24 ? vp.clientWidth - 24 : 800;
-      const fitScale = Math.min(1, Math.max(0.35, availW / 800));
+      const fitScale = window.innerWidth < 1024 ? Math.min(1, Math.max(0.35, availW / 800)) : 1;
       el.occStage.style.transform = `scale(${snap.zoom * fitScale})`;
     }
     if (el.occFrame) {
@@ -425,20 +425,22 @@
     renderPrintStudio();
   });
 
-  if (window.__braindeck) {
-    window.__braindeck.printStore = printStore;
-    window.__braindeck.renderPrintStudio = renderPrintStudio;
-    window.__braindeck.loadOcclusionImageSource = loadOcclusionImageSource;
-    window.__braindeck.getActiveOcclusionImageSrc = () => activeImageSrc;
-    window.__braindeck.diag = {
-      ...window.__braindeck.diag,
-      print: "ok",
-      occlusion: "ok",
-    };
-    if (typeof window.__braindeck.onRender === "function") {
-      window.__braindeck.onRender(() => { const p = document.getElementById("v2-print-studio"); if (p && !p.hidden) renderPrintStudio(); });
-    }
-    window.addEventListener("resize", () => { const p = document.getElementById("v2-print-studio"); if (p && !p.hidden) renderPrintStudio(); });
+  if (typeof window.BrainDeckV2MountView === "function") {
+    window.BrainDeckV2MountView((ctx) => {
+      ctx.printStore = printStore;
+      ctx.renderPrintStudio = renderPrintStudio;
+      ctx.loadOcclusionImageSource = loadOcclusionImageSource;
+      ctx.getActiveOcclusionImageSrc = () => activeImageSrc;
+      ctx.refreshDiag();
+      ctx.onRender(() => {
+        const p = document.getElementById("v2-print-studio");
+        if (p && !p.hidden) renderPrintStudio();
+      });
+    });
+    window.addEventListener("resize", () => {
+      const p = document.getElementById("v2-print-studio");
+      if (p && !p.hidden) renderPrintStudio();
+    });
   }
 
   renderPrintStudio();

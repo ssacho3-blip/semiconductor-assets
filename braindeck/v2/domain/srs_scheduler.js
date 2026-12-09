@@ -1,6 +1,7 @@
-/* BrainDeck V2.7 — Pure SRS-6 Deck-Level Scheduler Domain (ZERO DOM / ZERO IO / <= 450 LOC).
- * Implements: per-deck options, Learning/Relearning steps (1m -> 10m), 3-color separated queues
- * (New / Learning / Review), 20m Learn-Ahead, 7-day forecast, deterministic +-5% fuzzing, and Leech detection.
+// @ts-check
+/* BrainDeck V2.8 — Pure SRS-6 Deck-Level Scheduler Domain (ZERO DOM / ZERO IO / <= 450 LOC).
+ * Implements: Learning/Relearning steps (1m -> 10m), 3-color separated queues (New / Learning / Review),
+ * 20m Learn-Ahead, 7-day forecast, deterministic +-5% fuzzing, Leech detection, and wasNew fallback.
  */
 (function (root, factory) {
   const api = factory();
@@ -28,7 +29,10 @@
 
   function _cleanSteps(arr, fallback) {
     if (!Array.isArray(arr)) return fallback.slice();
-    const out = arr.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0 && n <= 720).map((n) => Math.round(n));
+    const out = arr
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0 && n <= 720)
+      .map((n) => Math.round(n));
     return out.slice(0, 4);
   }
 
@@ -41,17 +45,19 @@
       ? Math.min(9999, Math.max(10, Math.floor(Number(src.maxReviewsPerDay)))) : base.maxReviewsPerDay;
     const retNum = src.desiredRetention === null || src.desiredRetention === undefined || src.desiredRetention === ""
       ? base.desiredRetention : Number(src.desiredRetention);
-    const desiredRetention = typeof retNum === "number" && Number.isFinite(retNum) && retNum >= 0.70 && retNum <= 0.97
+    const desiredRetention = typeof retNum === "number" && Number.isFinite(retNum) && retNum >= 0.7 && retNum <= 0.97
       ? Math.round(retNum * 100) / 100 : null;
     const validStyles = ["inherit", "auto", "quiz", "flip", "typing"];
     const studyStyle = validStyles.includes(src.studyStyle) ? src.studyStyle : (base.studyStyle || "inherit");
     const leechThreshold = Number.isFinite(Number(src.leechThreshold)) && Number(src.leechThreshold) >= 2
       ? Math.min(20, Math.floor(Number(src.leechThreshold))) : (base.leechThreshold || 4);
+    const baseL = base.learningStepsMin || DEFAULT_DECK_OPTIONS.learningStepsMin;
+    const baseR = base.relearningStepsMin || DEFAULT_DECK_OPTIONS.relearningStepsMin;
     return Object.freeze({
       newCardsPerDay: newCap,
       maxReviewsPerDay: revCap,
-      learningStepsMin: Object.freeze(_cleanSteps(src.learningStepsMin, base.learningStepsMin || DEFAULT_DECK_OPTIONS.learningStepsMin)),
-      relearningStepsMin: Object.freeze(_cleanSteps(src.relearningStepsMin, base.relearningStepsMin || DEFAULT_DECK_OPTIONS.relearningStepsMin)),
+      learningStepsMin: Object.freeze(_cleanSteps(src.learningStepsMin, baseL)),
+      relearningStepsMin: Object.freeze(_cleanSteps(src.relearningStepsMin, baseR)),
       desiredRetention,
       studyStyle,
       enableFuzzing: typeof src.enableFuzzing === "boolean" ? src.enableFuzzing : Boolean(base.enableFuzzing !== false),
@@ -62,7 +68,8 @@
   function studyDayIndex(epochMs, tzOffsetMin, rolloverHour) {
     if (typeof epochMs !== "number" || !Number.isFinite(epochMs)) return 0;
     const offsetMs = (typeof tzOffsetMin === "number" && Number.isFinite(tzOffsetMin) ? tzOffsetMin : 0) * MIN_MS;
-    const rollHr = typeof rolloverHour === "number" && Number.isFinite(rolloverHour) ? rolloverHour : DEFAULT_ROLLOVER_HOUR;
+    const rollHr = typeof rolloverHour === "number" && Number.isFinite(rolloverHour)
+      ? rolloverHour : DEFAULT_ROLLOVER_HOUR;
     return Math.floor((epochMs - offsetMs - rollHr * HOUR_MS) / DAY_MS);
   }
 
@@ -85,6 +92,7 @@
     return Math.max(1, rounded + offset);
   }
 
+  /* @legacy-signature */
   function computeNextCardSchedule(prevMem, wasmOutcome, rating, nowMs, deckOpts, seedKey) {
     const prev = prevMem && typeof prevMem === "object" ? prevMem : {};
     const outMem = wasmOutcome && wasmOutcome.memory ? { ...wasmOutcome.memory } : { ...prev };
@@ -101,25 +109,20 @@
     function _graduate() {
       const rawDays = wasmOutcome && typeof wasmOutcome.scheduled_days === "number" && wasmOutcome.scheduled_days > 0
         ? wasmOutcome.scheduled_days : 1;
-      const finalDays = opts.enableFuzzing ? applyDeterministicFuzz(rawDays, `${seedKey}|${outMem.reps || 1}`) : rawDays;
-      return {
-        memory: safeNow > 0
-          ? { ...outMem, state: "review", stepIndex: 0, lastReviewMs: safeNow, dueMs: Math.round(safeNow + finalDays * DAY_MS) }
-          : { ...outMem, state: "review", stepIndex: 0 },
-        scheduledDays: finalDays,
-        graduated: true,
-      };
+      const finalDays = opts.enableFuzzing
+        ? applyDeterministicFuzz(rawDays, `${seedKey}|${outMem.reps || 1}`) : rawDays;
+      const nextMemory = safeNow > 0
+        ? { ...outMem, state: "review", stepIndex: 0, lastReviewMs: safeNow, dueMs: Math.round(safeNow + finalDays * DAY_MS) }
+        : { ...outMem, state: "review", stepIndex: 0 };
+      return { memory: nextMemory, scheduledDays: finalDays, graduated: true };
     }
 
     function _inStep(stateName, stepIdx, mins) {
       const waitMin = Math.max(1, Math.round(mins));
-      return {
-        memory: safeNow > 0
-          ? { ...outMem, state: stateName, stepIndex: stepIdx, lastReviewMs: safeNow, dueMs: Math.round(safeNow + waitMin * MIN_MS) }
-          : { ...outMem, state: stateName, stepIndex: stepIdx },
-        scheduledDays: waitMin / 1440,
-        graduated: false,
-      };
+      const nextMemory = safeNow > 0
+        ? { ...outMem, state: stateName, stepIndex: stepIdx, lastReviewMs: safeNow, dueMs: Math.round(safeNow + waitMin * MIN_MS) }
+        : { ...outMem, state: stateName, stepIndex: stepIdx };
+      return { memory: nextMemory, scheduledDays: waitMin / 1440, graduated: false };
     }
 
     if (r === 4) return _graduate();
@@ -127,7 +130,9 @@
     if (isNew && lSteps.length > 0) {
       if (r === 1) return _inStep("learning", 0, lSteps[0]);
       if (r === 2) {
-        const hardMin = lSteps.length >= 2 ? Math.round((lSteps[0] + lSteps[1]) / 2) : Math.round(lSteps[0] * 1.5);
+        const hardMin = lSteps.length >= 2
+          ? Math.round((lSteps[0] + lSteps[1]) / 2)
+          : Math.round(lSteps[0] * 1.5);
         return _inStep("learning", 0, hardMin);
       }
       if (lSteps.length >= 2) return _inStep("learning", 1, lSteps[1]);
@@ -159,18 +164,37 @@
   function evaluateCardLeech(card, threshold) {
     const th = Number.isFinite(Number(threshold)) && Number(threshold) >= 2 ? Math.floor(Number(threshold)) : 4;
     const lapses = card && card.memory ? Math.max(0, Number(card.memory.lapses) || 0) : 0;
-    if (lapses >= th * 2) return Object.freeze({ isLeech: true, severity: "critical", lapses, threshold: th, message: `거머리 카드 (${lapses}회 망각) — 힌트 보강 또는 일시 보류 권장` });
-    if (lapses >= th) return Object.freeze({ isLeech: true, severity: "warning", lapses, threshold: th, message: `반복 오답 카드 (${lapses}회 망각) — 핵심 연상 메모를 추가해 보세요` });
+    if (lapses >= th * 2) {
+      return Object.freeze({
+        isLeech: true,
+        severity: "critical",
+        lapses,
+        threshold: th,
+        message: `거머리 카드 (${lapses}회 망각) — 힌트 보강 또는 일시 보류 권장`,
+      });
+    }
+    if (lapses >= th) {
+      return Object.freeze({
+        isLeech: true,
+        severity: "warning",
+        lapses,
+        threshold: th,
+        message: `반복 오답 카드 (${lapses}회 망각) — 핵심 연상 메모를 추가해 보세요`,
+      });
+    }
     return Object.freeze({ isLeech: false, severity: "healthy", lapses, threshold: th, message: "" });
   }
 
+  /* @legacy-signature */
   function computeThreeColorQueue(cards, reviewHistory, nowMs, tzOffsetMin, deckOpts, deckId, bonusOpts) {
     const list = Array.isArray(cards) ? cards : [];
     const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
     const opts = normalizeDeckOptions(deckOpts);
     const bonus = bonusOpts && typeof bonusOpts === "object" ? bonusOpts : {};
-    const extraNew = Number.isFinite(bonus.extraNewQuota) && bonus.extraNewQuota > 0 ? Math.floor(bonus.extraNewQuota) : 0;
-    const aheadDays = Number.isFinite(bonus.reviewAheadDays) && bonus.reviewAheadDays > 0 ? Math.min(7, Math.floor(bonus.reviewAheadDays)) : 0;
+    const extraNew = Number.isFinite(bonus.extraNewQuota) && bonus.extraNewQuota > 0
+      ? Math.floor(bonus.extraNewQuota) : 0;
+    const aheadDays = Number.isFinite(bonus.reviewAheadDays) && bonus.reviewAheadDays > 0
+      ? Math.min(7, Math.floor(bonus.reviewAheadDays)) : 0;
     const aheadMs = aheadDays * DAY_MS;
     const todayIdx = safeNow > 0 ? studyDayIndex(safeNow, tzOffsetMin, DEFAULT_ROLLOVER_HOUR) : 0;
     const guidSet = new Set(list.map((c) => (c && c.cardGuid ? c.cardGuid : "")).filter(Boolean));
@@ -184,6 +208,13 @@
     let todayGood = 0;
 
     if (safeNow > 0 && Array.isArray(reviewHistory)) {
+      const firstSeenIdxByGuid = new Map();
+      for (let i = 0; i < reviewHistory.length; i += 1) {
+        const h = reviewHistory[i];
+        if (!h || typeof h.ts !== "number" || h.ts <= 0) continue;
+        const gKey = h.cardGuid || `idx_${i}`;
+        if (!firstSeenIdxByGuid.has(gKey)) firstSeenIdxByGuid.set(gKey, i);
+      }
       for (let i = 0; i < reviewHistory.length; i += 1) {
         const h = reviewHistory[i];
         if (!h || typeof h.ts !== "number" || h.ts <= 0) continue;
@@ -197,8 +228,11 @@
         todayAttempts += 1;
         if (rt >= 3) todayGood += 1;
         if (rt <= 2 && h.cardGuid) todayWrongSet.add(h.cardGuid);
-        if (h.wasNew === true) newStartedSet.add(gKey);
-        else if (h.wasNew === false) revDoneSet.add(gKey);
+        const inferredWasNew = typeof h.wasNew === "boolean"
+          ? h.wasNew
+          : (firstSeenIdxByGuid.get(gKey) === i);
+        if (inferredWasNew) newStartedSet.add(gKey);
+        else revDoneSet.add(gKey);
         const isGrad = typeof h.graduated === "boolean" ? h.graduated : rt >= 2;
         if (isGrad) passedAnySet.add(gKey);
       }
@@ -260,20 +294,26 @@
     });
   }
 
+  /* @legacy-signature */
   function selectNextSrsCardIndex(cards, currentIdx, nowMs, params) {
     if (!Array.isArray(cards) || cards.length === 0) return -1;
     if (typeof nowMs !== "number" || !Number.isFinite(nowMs) || nowMs <= 0) return -1;
     const p = params && typeof params === "object" ? params : {};
     const allowNew = p.allowNew !== false;
     const allowReview = p.allowReview !== false;
-    const aheadMs = Number.isFinite(p.reviewAheadDays) && p.reviewAheadDays > 0 ? Math.floor(p.reviewAheadDays) * DAY_MS : 0;
-    const learnAheadMs = Number.isFinite(p.learnAheadMs) && p.learnAheadMs >= 0 ? Math.floor(p.learnAheadMs) : DEFAULT_LEARN_AHEAD_MS;
+    const aheadMs = Number.isFinite(p.reviewAheadDays) && p.reviewAheadDays > 0
+      ? Math.floor(p.reviewAheadDays) * DAY_MS : 0;
+    const learnAheadMs = Number.isFinite(p.learnAheadMs) && p.learnAheadMs >= 0
+      ? Math.floor(p.learnAheadMs) : DEFAULT_LEARN_AHEAD_MS;
     const preferredGuid = typeof p.preferredGuid === "string" && p.preferredGuid ? p.preferredGuid : "";
 
-    let dueLearnIdx = -1; let dueLearnDue = Infinity;
-    let dueRevIdx = -1; let dueRevDue = Infinity;
+    let dueLearnIdx = -1;
+    let dueLearnDue = Infinity;
+    let dueRevIdx = -1;
+    let dueRevDue = Infinity;
     let firstNewIdx = -1;
-    let aheadLearnIdx = -1; let aheadLearnDue = Infinity;
+    let aheadLearnIdx = -1;
+    let aheadLearnDue = Infinity;
     let preferredEligibleIdx = -1;
 
     for (let i = 0; i < cards.length; i += 1) {
@@ -286,13 +326,16 @@
       const due = typeof mem.dueMs === "number" && Number.isFinite(mem.dueMs) && mem.dueMs > 0 ? mem.dueMs : 0;
 
       if (preferredGuid && c.cardGuid === preferredGuid) {
-        const eligible = (isNew && allowNew) || (isLearning && due <= nowMs + learnAheadMs) || (!isNew && !isLearning && allowReview && due <= nowMs + aheadMs);
+        const eligible = (isNew && allowNew)
+          || (isLearning && due <= nowMs + learnAheadMs)
+          || (!isNew && !isLearning && allowReview && due <= nowMs + aheadMs);
         if (eligible) preferredEligibleIdx = i;
       }
 
       if (isLearning && due > nowMs && due <= nowMs + learnAheadMs) {
         if (due < aheadLearnDue || (due === aheadLearnDue && i !== currentIdx && aheadLearnIdx === currentIdx)) {
-          aheadLearnDue = due; aheadLearnIdx = i;
+          aheadLearnDue = due;
+          aheadLearnIdx = i;
         }
         continue;
       }
@@ -315,14 +358,26 @@
   function buildTodayWrongDeck(cards, wrongGuids, deckTitle) {
     const list = Array.isArray(cards) ? cards : [];
     const set = new Set(Array.isArray(wrongGuids) ? wrongGuids : []);
-    const picked = list.filter((c) => c && !c.suspended && c.cardGuid && set.has(c.cardGuid)).map((c) => ({ ...c, memory: c.memory ? { ...c.memory } : { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 } }));
+    const picked = list
+      .filter((c) => c && !c.suspended && c.cardGuid && set.has(c.cardGuid))
+      .map((c) => ({
+        ...c,
+        memory: c.memory ? { ...c.memory } : { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 },
+      }));
     if (picked.length === 0) return { ok: false, error_code: "E_NO_WRONG_CARDS" };
     return {
       ok: true,
-      deck: { id: "weak_focus_deck", title: `오늘 오답 복습 · ${deckTitle || "덱"} (${picked.length}장)`, category: "약점 집중", source: "weak_focus", cards: picked },
+      deck: {
+        id: "weak_focus_deck",
+        title: `오늘 오답 복습 · ${deckTitle || "덱"} (${picked.length}장)`,
+        category: "약점 집중",
+        source: "weak_focus",
+        cards: picked,
+      },
     };
   }
 
+  /* @legacy-signature */
   function planBacklogReschedule(decks, nowMs, dailyCap, horizonDays) {
     const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
     const cap = Number.isFinite(dailyCap) && dailyCap > 0 ? Math.floor(dailyCap) : 20;
@@ -335,20 +390,43 @@
         const m = c && c.memory ? c.memory : {};
         const due = Number(m.dueMs) || 0;
         if (m.state === "review" && (Number(m.reps) || 0) > 0 && due > 0 && due <= safeNow && !c.suspended) {
-          overdue.push({ deckId: d.id, ci, urgency: ((safeNow - due) / DAY_MS) / Math.max(0.5, Number(m.stability) || 1), due });
+          const stab = Math.max(0.5, Number(m.stability) || 1);
+          overdue.push({ deckId: d.id, ci, urgency: ((safeNow - due) / DAY_MS) / stab, due });
         }
       });
     });
     overdue.sort((a, b) => (b.urgency !== a.urgency ? b.urgency - a.urgency : a.due - b.due));
     const deferred = overdue.slice(cap);
     const effHorizon = Math.min(30, Math.max(reqH, Math.ceil(deferred.length / cap)));
-    const updates = deferred.map((item, idx) => ({ deckId: item.deckId, ci: item.ci, targetDueMs: safeNow + Math.min(effHorizon, Math.floor(idx / cap) + 1) * DAY_MS }));
-    return { ok: true, totalOverdue: overdue.length, todayCount: Math.min(cap, overdue.length), deferredCount: deferred.length, horizonDays: effHorizon, updates };
+    const updates = deferred.map((item, idx) => ({
+      deckId: item.deckId,
+      ci: item.ci,
+      targetDueMs: safeNow + Math.min(effHorizon, Math.floor(idx / cap) + 1) * DAY_MS,
+    }));
+    return {
+      ok: true,
+      totalOverdue: overdue.length,
+      todayCount: Math.min(cap, overdue.length),
+      deferredCount: deferred.length,
+      horizonDays: effHorizon,
+      updates,
+    };
   }
 
   return Object.freeze({
-    DAY_MS, MIN_MS, DEFAULT_ROLLOVER_HOUR, DEFAULT_LEARN_AHEAD_MS, DEFAULT_DECK_OPTIONS,
-    normalizeDeckOptions, studyDayIndex, applyDeterministicFuzz, computeNextCardSchedule,
-    evaluateCardLeech, computeThreeColorQueue, selectNextSrsCardIndex, buildTodayWrongDeck, planBacklogReschedule,
+    DAY_MS,
+    MIN_MS,
+    DEFAULT_ROLLOVER_HOUR,
+    DEFAULT_LEARN_AHEAD_MS,
+    DEFAULT_DECK_OPTIONS,
+    normalizeDeckOptions,
+    studyDayIndex,
+    applyDeterministicFuzz,
+    computeNextCardSchedule,
+    evaluateCardLeech,
+    computeThreeColorQueue,
+    selectNextSrsCardIndex,
+    buildTodayWrongDeck,
+    planBacklogReschedule,
   });
 });

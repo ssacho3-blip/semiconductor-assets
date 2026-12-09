@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.7.1",
-  "version_code": 229,
+  "version_name": "2.8.0",
+  "version_code": 230,
   "min_native_shell_code": 212,
-  "bundle_sha256": "3f7e1f32c8e1c90b69fd3da5b736764d5f16885fddaa779f91089c708e021f0c",
-  "publisher_signature": "MEYCIQDKfiNVKAkiMR774FCEEOFIEn8egpydQ2HurLC3GDwJPQIhAJ4VxwRBnp0sguiGIPp8xLRN8PT1mYjimjSK/GfowlnX",
+  "bundle_sha256": "03e3e04b790bdb230ee4f0b9b50f150689f2d98052b06629dfcd1ac4554317fb",
+  "publisher_signature": "MEUCIBiYPvX16u8lOcTEECbPMIiQlCBiP2QXbfFCjB/arK3ZAiEAkxgznBgd7Af8nzylFfNFrzIfCqRJCvS0kffr4bDdGLc=",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,13 +29,13 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "af76a5fd9e62eb64f2386cab8509fba5a1ac8f2dcba11d6f6cef471094533e35",
-      "bytes": 25973
+      "sha256": "5e2d582e0102a44038b5f71bba83f7015741efc1b03dba5d99df1ee73aac9752",
+      "bytes": 23311
     },
     {
       "path": "v2/auto_update_view.js",
-      "sha256": "2ca24716d7a9423313f19fa5958d62c2e99141b36b5c1abbb4452e754ef6b65b",
-      "bytes": 13949
+      "sha256": "1ac14c9b8826649cee5e474af9f12185853c655dc655d85e4da1b0dd04a27b6f",
+      "bytes": 14017
     },
     {
       "path": "v2/blob_store.js",
@@ -44,18 +44,23 @@
     },
     {
       "path": "v2/daily_loop_view.js",
-      "sha256": "c5bda13c597a8661ab43e12442760e443d93aafccf1ebc69e014c795ca368356",
-      "bytes": 20748
+      "sha256": "da1d1e51a3a744d32600219265c1766297bfc46460430990c43bfa9f18daff9e",
+      "bytes": 18587
     },
     {
       "path": "v2/deck_crud_view.js",
-      "sha256": "bfe9b40ef220ae8617ee8191db539f1b4e0fbfeb4872a09affb7c604a957128e",
-      "bytes": 9519
+      "sha256": "f0564e6e98ab2052c42618676f2d97b1796f2567daeded3c398ef5769c407518",
+      "bytes": 9556
     },
     {
       "path": "v2/deck_options_and_undo_view.js",
-      "sha256": "bcc681755bf77a74b6d8b5c8d4ca89f4155b4f37f62df096210faf8767238757",
-      "bytes": 8853
+      "sha256": "766e09addab9d1c69859c92cd88f0549ca78f47082516aed3436a24ec8f1fd12",
+      "bytes": 9476
+    },
+    {
+      "path": "v2/domain/day_outcome.js",
+      "sha256": "f4c2d6a57a8a58e91e343fecffdc5251a248de442340f3161f33b69e8bf8ce8a",
+      "bytes": 10236
     },
     {
       "path": "v2/domain/image_occlusion.js",
@@ -64,8 +69,8 @@
     },
     {
       "path": "v2/domain/mini_session_fsm.js",
-      "sha256": "f80ea29e63c6ea36b99b21b6618bbeb50d92417953973817e0c21a4c9ca8108d",
-      "bytes": 12164
+      "sha256": "da901313ad5947c7bb35c09afba63a798bafd3cf405a1f75bab9de5972a32ba9",
+      "bytes": 14859
     },
     {
       "path": "v2/domain/parental_gate.js",
@@ -89,8 +94,8 @@
     },
     {
       "path": "v2/domain/srs_scheduler.js",
-      "sha256": "8cceb094dd1349fc5c07a3b39cfade05a327cd6fdf069849133480041e1f8bfb",
-      "bytes": 18255
+      "sha256": "89120cd7638b30d6bf5b62769ab8345c4346ac46627fa764861612d9fe31a061",
+      "bytes": 19329
     },
     {
       "path": "v2/domain/study_interactions.js",
@@ -98,14 +103,19 @@
       "bytes": 12480
     },
     {
+      "path": "v2/domain/study_policy.js",
+      "sha256": "7d8753bfae0edc7b0384842e80701d3dcf8d0a0f16e5ab25e5cd35868c85b6b0",
+      "bytes": 14967
+    },
+    {
       "path": "v2/index.html",
-      "sha256": "2173ac69a9224620c67eff4dfeacaaf977ab1cea97ae2c473f2e36f8d2edd2d9",
-      "bytes": 26172
+      "sha256": "09b6811a0639fa0402613f47b01868305113cc4b02ca7dbb8be849d1d9bcdb95",
+      "bytes": 26584
     },
     {
       "path": "v2/library_view.js",
-      "sha256": "2b55a897e5b227bca2a3b1c327e9ccefd8528a61baf02c5d8349f3521b293f6d",
-      "bytes": 20803
+      "sha256": "d7f3de309fc049e27be478868f1a16a28395a32586ff8f2bb23c25b0c083f96f",
+      "bytes": 20650
     },
     {
       "path": "v2/licenses.html",
@@ -114,7 +124,7 @@
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "62cdd25d5cf5ce8b73b63d50786c1fee78a1cf996c1481dfe84af6240d646b71",
+      "sha256": "dad1a4dd18ad12994bcd8da360edf85d37bfc5b30f9e88fc963d82f2324f6fab",
       "bytes": 567
     },
     {
@@ -124,38 +134,38 @@
     },
     {
       "path": "v2/ocr_card_view.js",
-      "sha256": "8d2f91d03226734f016ddd845a53694d3ec4cf5a45288d99303ea73c3e4effee",
-      "bytes": 4641
+      "sha256": "62b08c108f53902e386dc2d12db0df110d1ff297ba7b429e0e640a62faeb67e1",
+      "bytes": 4743
     },
     {
       "path": "v2/persona_home_view.js",
-      "sha256": "8fec95bc8d25ac1ff8d8fb151b51c0f4d95749b4cde8291c0b8fed07de7ecd18",
-      "bytes": 18922
+      "sha256": "b9d2e0672138f4a33abfc7289d7f497d1df0ab0434b43479f6ad750a9f078f69",
+      "bytes": 19536
     },
     {
       "path": "v2/print_studio_view.js",
-      "sha256": "882374d134ed9c8ba89aad9b364306e6eda6f8c778f6228c31cd9078303db0f4",
-      "bytes": 17621
+      "sha256": "23c29817f34712af9e472790fb45bd63c7b43c90baca5c07320ce293d6869324",
+      "bytes": 17548
     },
     {
       "path": "v2/study_analytics_view.js",
-      "sha256": "acd62e51dd93af3d22208aa0d383819448c424044988e58f48e7541e071222a3",
-      "bytes": 4360
+      "sha256": "1461af52f85f4b7084845750bae50ea3238458d1b0b2d7526f4470888cb220b3",
+      "bytes": 4452
     },
     {
       "path": "v2/study_enhancements_view.js",
-      "sha256": "b89fccd5f5dd5fb019198d089a1ab902362cf654ae38d1ceaff059b9c1f58332",
-      "bytes": 18563
+      "sha256": "4fad8ff3d87f7ad98b44a24819e22d78ac04a5ebb9dda2f3b3c308fb83537cf0",
+      "bytes": 18674
     },
     {
       "path": "v2/styles.css",
-      "sha256": "361aaa2dc38c73e12695095e779e8af1bf6b01f9a608260c1c6c7232b0e14318",
-      "bytes": 40367
+      "sha256": "a6c69ee2d9858ce11d19f98ea24bf2ccd36566cbb024c45a1e0482bcf288328d",
+      "bytes": 40752
     },
     {
       "path": "v2/sw.js",
-      "sha256": "938451e1fff8a49c8365e0c26462dd6a9d52eb6c5453aa2aa56eb5f0146b0b05",
-      "bytes": 3422
+      "sha256": "833feacf9509039560d263adc89eecb851a761dfa2cf0fdb3f8f326174b6223a",
+      "bytes": 3520
     },
     {
       "path": "v2/viewmodels/auto_update_viewmodel.js",
@@ -164,8 +174,8 @@
     },
     {
       "path": "v2/viewmodels/card_presenter_viewmodel.js",
-      "sha256": "aa55098b3ddba0bb935f185bfae0f4cc247ecc2d323770cce8e10243a4fc47b8",
-      "bytes": 16820
+      "sha256": "6f320723835a7a34e85eb6240643b0bd232320b27b0b6f2c85caad836abfb4b8",
+      "bytes": 17513
     },
     {
       "path": "v2/viewmodels/deck_crud_viewmodel.js",
@@ -174,8 +184,8 @@
     },
     {
       "path": "v2/viewmodels/fsrs_preview_viewmodel.js",
-      "sha256": "2774351fae622382d381cc60eeac4e6df7e11eb8e3aaf0b41af766991ee777b1",
-      "bytes": 12565
+      "sha256": "bab0ae385f6042fa2d0236ff4730ab522010041cfac95018d194f7edc86ffd42",
+      "bytes": 13275
     },
     {
       "path": "v2/viewmodels/library_viewmodel.js",
@@ -189,8 +199,8 @@
     },
     {
       "path": "v2/viewmodels/persona_home_viewmodel.js",
-      "sha256": "f991cba0ba21ed31115b97d49e74e7756bc7e41ec7eb8c608a66d52560e08147",
-      "bytes": 12380
+      "sha256": "1ba11a8a9995f21c1d2ed0eeed4d8acce315e6c9b47c7063becfaff7a0b458ab",
+      "bytes": 13832
     },
     {
       "path": "v2/viewmodels/print_studio_viewmodel.js",
@@ -198,9 +208,14 @@
       "bytes": 6711
     },
     {
+      "path": "v2/viewmodels/shell_persistence.js",
+      "sha256": "eef7398af9a6bec42ea1f19b4c732900b18525b6b520da7aa75e21318c6ee998",
+      "bytes": 22634
+    },
+    {
       "path": "v2/viewmodels/shell_viewmodel.js",
-      "sha256": "5ca0d7e99bd79efc642fcef0fe6d2150d4d3f4d7708abc98de0448e42fa3c2f6",
-      "bytes": 33269
+      "sha256": "c319f6f6bf0f18afbf6176ef59d9c122822e1017b870253d079d254f31246e22",
+      "bytes": 26491
     },
     {
       "path": "v2/viewmodels/study_analytics_viewmodel.js",

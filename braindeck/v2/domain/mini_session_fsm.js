@@ -1,42 +1,57 @@
-/* BrainDeck V2 Stage S2 — Pure 3/10/20/30-Min Mini-Session State Machine (M2-15..M2-23, Mutation M4).
- * ZERO DOM, ZERO I/O. Enforces monotonic clock-jump defense, exact ms completion boundary,
- * single-reward idempotency, singleton start(), 24h stale-session TTL, and in-flight answer acceptance.
+// @ts-check
+/* BrainDeck V2.8 — Pure Dual-Clock Mini-Session State Machine (ZERO DOM, ZERO I/O, <= 450 LOC).
+ * Enforces monotonic clock isolation (INV-1), exact ms completion boundary, single-reward idempotency,
+ * singleton start(), 24h stale-session TTL, v1->v2 frozen-session recovery, and celebration state.
  */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.BrainDeckV2MiniSession = factory();
-  }
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (root) root.BrainDeckV2MiniSession = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  const SESSION_SCHEMA_VERSION = 2;
   const SESSION_PRESETS_MS = Object.freeze({
-    burst3: 180_000,    // 3분 버스트
-    commute10: 600_000, // 10분 통학
-    focus20: 1_200_000, // 20분 집중
-    max30: 1_800_000,   // 30분 상한
+    burst3: 180_000,
+    commute10: 600_000,
+    focus20: 1_200_000,
+    max30: 1_800_000,
   });
 
   const MAX_DURATION_MS = 1_800_000;
-  const MAX_SAFE_TICK_JUMP_MS = 1_800_000; // Forward jump > 30m (e.g. +1h wall-clock jump) is anomalous -> 0 credit!
-  const STALE_SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24h
+  const MAX_SAFE_TICK_JUMP_MS = 1_800_000;
+  const STALE_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+  const PAUSE_ABANDONED_TTL_MS = 6 * 60 * 60 * 1000;
+
+  function _readMonoAnchor(state) {
+    if (!state || typeof state !== "object") return 0;
+    if (typeof state.lastTickMonoMs === "number" && Number.isFinite(state.lastTickMonoMs)) {
+      return state.lastTickMonoMs;
+    }
+    return typeof state.lastTickMs === "number" && Number.isFinite(state.lastTickMs) ? state.lastTickMs : 0;
+  }
 
   function createIdleSession() {
     return Object.freeze({
+      schemaVersion: SESSION_SCHEMA_VERSION,
       sessionId: null,
       mode: "kids",
       deckId: null,
-      status: "idle", // idle | active | paused | completed | aborted
+      missionId: null,
+      status: "idle",
       plannedMs: 0,
       startedAtMs: 0,
       lastTickMs: 0,
+      lastTickMonoMs: 0,
       pausedAtMs: null,
       activeElapsedMs: 0,
       pauseAccumMs: 0,
       remainingMs: 0,
       completedCards: 0,
+      correctCount: 0,
       rewardCount: 0,
+      justCompleted: false,
+      celebrationDismissed: false,
       clockAnomalyCount: 0,
       abortReason: null,
     });
@@ -46,7 +61,8 @@
     const p = params && typeof params === "object" ? params : {};
     const durationMs = p.durationMs;
     const nowMs = p.nowMs;
-    const tickNowMs = typeof p.monotonicNowMs === "number" && Number.isFinite(p.monotonicNowMs) && p.monotonicNowMs >= 0 ? p.monotonicNowMs : nowMs;
+    const tickNowMs = typeof p.monotonicNowMs === "number" && Number.isFinite(p.monotonicNowMs) && p.monotonicNowMs >= 0
+      ? p.monotonicNowMs : nowMs;
 
     if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs <= 0 || durationMs > MAX_DURATION_MS) {
       return { ok: false, error_code: "E_DURATION", state: currentState || createIdleSession() };
@@ -55,60 +71,62 @@
       return { ok: false, error_code: "E_INVALID_TIME", state: currentState || createIdleSession() };
     }
 
-    // M2-20: Singleton idempotent start() when a session is already active.
-    if (currentState && currentState.status === "active") {
+    if (currentState && currentState.status === "active" && !p.replaceActive) {
       return { ok: true, idempotentReused: true, state: currentState };
     }
 
     const planned = Math.trunc(durationMs);
-    const sid =
-      typeof p.sessionId === "string" && p.sessionId.trim()
-        ? p.sessionId.trim()
-        : `sess_${Math.trunc(nowMs)}_${planned}`;
+    const sid = typeof p.sessionId === "string" && p.sessionId.trim()
+      ? p.sessionId.trim()
+      : `sess_${Math.trunc(nowMs)}_${planned}`;
+    const missionId = typeof p.missionId === "string" && p.missionId.trim() ? p.missionId.trim() : null;
 
     return {
       ok: true,
       idempotentReused: false,
       state: Object.freeze({
+        schemaVersion: SESSION_SCHEMA_VERSION,
         sessionId: sid,
         mode: String(p.mode || "kids"),
         deckId: p.deckId != null ? String(p.deckId) : null,
+        missionId,
         status: "active",
         plannedMs: planned,
         startedAtMs: nowMs,
         lastTickMs: tickNowMs,
+        lastTickMonoMs: tickNowMs,
         pausedAtMs: null,
         activeElapsedMs: 0,
         pauseAccumMs: 0,
         remainingMs: planned,
         completedCards: 0,
+        correctCount: 0,
         rewardCount: 0,
+        justCompleted: false,
+        celebrationDismissed: false,
         clockAnomalyCount: 0,
         abortReason: null,
       }),
     };
   }
 
-  function tickSession(state, nowMs) {
+  function tickSession(state, currentMonoMs) {
     if (!state || state.status === "idle") {
       return { ok: false, error_code: "E_ILLEGAL_TRANSITION", state: state || createIdleSession() };
     }
-    if (typeof nowMs !== "number" || !Number.isFinite(nowMs) || nowMs < 0) {
+    if (typeof currentMonoMs !== "number" || !Number.isFinite(currentMonoMs) || currentMonoMs < 0) {
       return { ok: false, error_code: "E_INVALID_TIME", state };
     }
     if (state.status === "completed" || state.status === "aborted") {
-      // Idempotent terminal state: NEVER double-reward on repeated ticks (Mutation M4 / M2-19).
-      return { ok: true, completedNow: false, clockAnomaly: false, state };
+      const next = state.justCompleted ? Object.freeze({ ...state, justCompleted: false }) : state;
+      return { ok: true, completedNow: false, clockAnomaly: false, state: next };
     }
     if (state.status === "paused") {
       return { ok: true, completedNow: false, clockAnomaly: false, state };
     }
 
-    // Monotonic clock-jump defense:
-    // - Backward jump (`-1h`): rawDelta < 0 -> 0 credit (never negative elapsed).
-    // - Anomalous forward wall-clock jump (`+1h` > MAX_SAFE_TICK_JUMP_MS): 0 credit, re-anchor baseline,
-    //   NEVER complete session or grant reward prematurely!
-    const rawDelta = nowMs - state.lastTickMs;
+    const prevMono = _readMonoAnchor(state);
+    const rawDelta = currentMonoMs - prevMono;
     if (rawDelta > MAX_SAFE_TICK_JUMP_MS) {
       return {
         ok: true,
@@ -116,30 +134,37 @@
         clockAnomaly: true,
         state: Object.freeze({
           ...state,
-          lastTickMs: nowMs,
+          schemaVersion: SESSION_SCHEMA_VERSION,
+          lastTickMs: currentMonoMs,
+          lastTickMonoMs: currentMonoMs,
+          justCompleted: false,
           clockAnomalyCount: (state.clockAnomalyCount || 0) + 1,
         }),
       };
     }
+
     const safeDelta = rawDelta > 0 ? rawDelta : 0;
     const nextActiveElapsed = Math.min(state.plannedMs, state.activeElapsedMs + safeDelta);
     const nextRemaining = Math.max(0, state.plannedMs - nextActiveElapsed);
-    const nextLastTick = rawDelta > 0 ? nowMs : state.lastTickMs;
+    const nextLastTick = rawDelta > 0 ? currentMonoMs : prevMono;
 
-    // Exact completion boundary (kills Mutation M4: `179_999` active, `180_000` completed).
     if (nextActiveElapsed >= state.plannedMs) {
-      const nextRewardCount = state.rewardCount === 0 ? 1 : state.rewardCount;
+      const firstReward = state.rewardCount === 0;
       return {
         ok: true,
-        completedNow: state.rewardCount === 0,
+        completedNow: firstReward,
         clockAnomaly: false,
         state: Object.freeze({
           ...state,
+          schemaVersion: SESSION_SCHEMA_VERSION,
           status: "completed",
           lastTickMs: nextLastTick,
+          lastTickMonoMs: nextLastTick,
           activeElapsedMs: state.plannedMs,
           remainingMs: 0,
-          rewardCount: nextRewardCount,
+          rewardCount: firstReward ? 1 : state.rewardCount,
+          justCompleted: firstReward,
+          celebrationDismissed: false,
         }),
       };
     }
@@ -150,18 +175,21 @@
       clockAnomaly: false,
       state: Object.freeze({
         ...state,
+        schemaVersion: SESSION_SCHEMA_VERSION,
         lastTickMs: nextLastTick,
+        lastTickMonoMs: nextLastTick,
         activeElapsedMs: nextActiveElapsed,
         remainingMs: nextRemaining,
+        justCompleted: false,
       }),
     };
   }
 
-  function pauseSession(state, nowMs) {
+  function pauseSession(state, currentMonoMs) {
     if (!state || state.status !== "active") {
       return { ok: false, error_code: "E_ILLEGAL_TRANSITION", state: state || createIdleSession() };
     }
-    const ticked = tickSession(state, nowMs);
+    const ticked = tickSession(state, currentMonoMs);
     if (!ticked.ok) return ticked;
     if (ticked.state.status === "completed") {
       return { ok: true, state: ticked.state };
@@ -171,7 +199,7 @@
       state: Object.freeze({
         ...ticked.state,
         status: "paused",
-        pausedAtMs: nowMs,
+        pausedAtMs: currentMonoMs,
       }),
     };
   }
@@ -195,10 +223,8 @@
         }),
       };
     }
-    const tickNow =
-      typeof monotonicNowMs === "number" && Number.isFinite(monotonicNowMs) && monotonicNowMs >= 0
-        ? monotonicNowMs
-        : wallNowMs;
+    const tickNow = typeof monotonicNowMs === "number" && Number.isFinite(monotonicNowMs) && monotonicNowMs >= 0
+      ? monotonicNowMs : wallNowMs;
     const pauseDelta = state.pausedAtMs !== null && tickNow > state.pausedAtMs ? tickNow - state.pausedAtMs : 0;
     const clampedPauseAccum = Math.min(state.plannedMs, state.pauseAccumMs + pauseDelta);
     return {
@@ -206,28 +232,62 @@
       expired: false,
       state: Object.freeze({
         ...state,
+        schemaVersion: SESSION_SCHEMA_VERSION,
         status: "active",
         pausedAtMs: null,
         pauseAccumMs: clampedPauseAccum,
         lastTickMs: tickNow,
+        lastTickMonoMs: tickNow,
       }),
     };
   }
 
-  function completeSession(state, nowMs) {
+  function completeSession(state, currentMonoMs) {
     if (!state || (state.status !== "active" && state.status !== "paused")) {
       return { ok: false, error_code: "E_ILLEGAL_TRANSITION", state: state || createIdleSession() };
     }
-    const nextRewardCount = state.rewardCount === 0 ? 1 : state.rewardCount;
+    const firstReward = state.rewardCount === 0;
+    const prevMono = _readMonoAnchor(state);
+    const nextTick = typeof currentMonoMs === "number" && Number.isFinite(currentMonoMs)
+      ? Math.max(prevMono, currentMonoMs) : prevMono;
     return {
       ok: true,
       state: Object.freeze({
         ...state,
+        schemaVersion: SESSION_SCHEMA_VERSION,
         status: "completed",
         pausedAtMs: null,
-        lastTickMs: typeof nowMs === "number" && Number.isFinite(nowMs) ? Math.max(state.lastTickMs, nowMs) : state.lastTickMs,
+        lastTickMs: nextTick,
+        lastTickMonoMs: nextTick,
         remainingMs: 0,
-        rewardCount: nextRewardCount,
+        rewardCount: firstReward ? 1 : state.rewardCount,
+        justCompleted: firstReward,
+        celebrationDismissed: false,
+      }),
+    };
+  }
+
+  function reanchorClock(state, currentMonoMs) {
+    if (!state || state.status !== "active") return { ok: true, state: state || createIdleSession() };
+    if (typeof currentMonoMs !== "number" || !Number.isFinite(currentMonoMs) || currentMonoMs < 0) {
+      return { ok: false, error_code: "E_INVALID_TIME", state };
+    }
+    return {
+      ok: true,
+      state: Object.freeze({ ...state, schemaVersion: SESSION_SCHEMA_VERSION, lastTickMs: currentMonoMs, lastTickMonoMs: currentMonoMs }),
+    };
+  }
+
+  function dismissCelebration(state) {
+    if (!state || typeof state !== "object") {
+      return { ok: true, state: createIdleSession() };
+    }
+    return {
+      ok: true,
+      state: Object.freeze({
+        ...state,
+        justCompleted: false,
+        celebrationDismissed: true,
       }),
     };
   }
@@ -242,26 +302,29 @@
         ...state,
         status: "aborted",
         pausedAtMs: null,
+        justCompleted: false,
         abortReason: String(reason || "USER_ABORTED"),
       }),
     };
   }
 
+  /**
+   * Pure answer counter update — NEVER touches monotonic timer anchor (INV-1).
+   * @param {any} state
+   * @param {{ cardId?: string, rating?: number } | null | undefined} options
+   */
   function recordCardAnswer(state, options) {
     const opts = options && typeof options === "object" ? options : {};
     if (!state || state.status === "idle" || state.status === "aborted") {
       return { ok: false, error_code: "E_ILLEGAL_TRANSITION", state: state || createIdleSession() };
     }
-    // Policy: in-flight answer submitted right after timer expiry is ACCEPTED without blocking UI!
-    const nextState =
-      state.status === "active" && typeof opts.nowMs === "number" && Number.isFinite(opts.nowMs)
-        ? tickSession(state, opts.nowMs).state
-        : state;
+    const rating = Number(opts.rating) || 0;
     return {
       ok: true,
       state: Object.freeze({
-        ...nextState,
-        completedCards: nextState.completedCards + 1,
+        ...state,
+        completedCards: (Number(state.completedCards) || 0) + 1,
+        correctCount: (Number(state.correctCount) || 0) + (rating >= 3 ? 1 : 0),
       }),
     };
   }
@@ -283,43 +346,56 @@
     if (!parsed || typeof parsed !== "object" || !parsed.status) {
       return { ok: false, error_code: "E_CORRUPT_SESSION", state: createIdleSession() };
     }
+    const base = {
+      ...createIdleSession(),
+      ...parsed,
+      schemaVersion: SESSION_SCHEMA_VERSION,
+      missionId: typeof parsed.missionId === "string" && parsed.missionId.trim() ? parsed.missionId.trim() : null,
+      correctCount: Number.isFinite(Number(parsed.correctCount)) ? Math.max(0, Math.floor(Number(parsed.correctCount))) : 0,
+      justCompleted: Boolean(parsed.justCompleted),
+      celebrationDismissed: Boolean(parsed.celebrationDismissed),
+    };
     if (parsed.status === "idle" || parsed.status === "completed" || parsed.status === "aborted") {
-      return { ok: true, hydrated: true, state: Object.freeze(parsed) };
+      return { ok: true, hydrated: true, state: Object.freeze(base) };
     }
     if (typeof wallNowMs !== "number" || !Number.isFinite(wallNowMs) || wallNowMs < 0) {
       return { ok: false, error_code: "E_INVALID_TIME", state: createIdleSession() };
     }
-    // M2-21: Session older than 24h on resume -> aborted cleanly.
-    if (wallNowMs - Number(parsed.startedAtMs || 0) > STALE_SESSION_TTL_MS) {
+    const ageMs = wallNowMs - Number(parsed.startedAtMs || 0);
+    if (ageMs > STALE_SESSION_TTL_MS) {
       return {
         ok: true,
         hydrated: true,
         expired: true,
         state: Object.freeze({
-          ...parsed,
+          ...base,
           status: "aborted",
           pausedAtMs: null,
           abortReason: "E_SESSION_EXPIRED_24H",
         }),
       };
     }
-    // Instant Resume preserves exact persisted `activeElapsedMs` / `remainingMs` WITHOUT crediting
-    // wall-clock jumps while closed (prevents +1h system clock jump from completing & rewarding early!).
-    const anchorTick =
-      typeof monotonicNowMs === "number" && Number.isFinite(monotonicNowMs) && monotonicNowMs >= 0
-        ? monotonicNowMs
-        : wallNowMs;
-    const restoredElapsed = Math.max(0, Math.min(Number(parsed.plannedMs || 0), Number(parsed.activeElapsedMs || 0)));
-    const restoredRemaining = Math.max(0, Number(parsed.plannedMs || 0) - restoredElapsed);
+    const anchorTick = typeof monotonicNowMs === "number" && Number.isFinite(monotonicNowMs) && monotonicNowMs >= 0
+      ? monotonicNowMs : wallNowMs;
+    const planned = Math.max(0, Number(parsed.plannedMs || 0));
+    const restoredElapsed = Math.max(0, Math.min(planned, Number(parsed.activeElapsedMs || 0)));
+    const restoredRemaining = Math.max(0, planned - restoredElapsed);
+    const isLegacyV1 = Number(parsed.schemaVersion) !== SESSION_SCHEMA_VERSION;
+    const nextStatus = isLegacyV1 && parsed.status === "active" && ageMs > PAUSE_ABANDONED_TTL_MS
+      ? "paused" : parsed.status;
     return {
       ok: true,
       hydrated: true,
       expired: false,
       state: Object.freeze({
-        ...parsed,
+        ...base,
+        status: nextStatus,
+        pausedAtMs: nextStatus === "paused" ? anchorTick : base.pausedAtMs,
         activeElapsedMs: restoredElapsed,
         remainingMs: restoredRemaining,
         lastTickMs: anchorTick,
+        lastTickMonoMs: anchorTick,
+        clockAnomalyCount: isLegacyV1 ? 0 : base.clockAnomalyCount,
       }),
     };
   }
@@ -332,6 +408,7 @@
   }
 
   return Object.freeze({
+    SESSION_SCHEMA_VERSION,
     SESSION_PRESETS_MS,
     MAX_DURATION_MS,
     STALE_SESSION_TTL_MS,
@@ -341,6 +418,8 @@
     pauseSession,
     resumeSession,
     completeSession,
+    reanchorClock,
+    dismissCelebration,
     abortSession,
     recordCardAnswer,
     serializeSession,
