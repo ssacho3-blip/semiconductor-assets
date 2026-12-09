@@ -3,10 +3,11 @@
  * Zero Fabricated Status: returns null labels when WASM is unavailable or cram mode disables FSRS writes.
  */
 (function (root, factory) {
-  const api = factory();
+  const srs = typeof module === "object" && module.exports ? require("../domain/srs_scheduler.js") : (root ? root.BrainDeckV2SrsScheduler : null);
+  const api = factory(srs);
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.BrainDeckV2FsrsPreviewVM = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (SrsScheduler) {
   "use strict";
 
   const MS_PER_DAY = 86_400_000;
@@ -207,21 +208,31 @@
     });
   }
 
-  function computeRatingPreviews(cardMemory, wasmCore, ratingButtons, allowFsrsWrite, nowMs, mode, tzOffsetMin) {
+  function computeRatingPreviews(cardMemory, wasmCore, ratingButtons, allowFsrsWrite, nowMs, mode, tzOffsetMin, deckOpts, cardGuid) {
     const out = {};
     if (!allowFsrsWrite || !Array.isArray(ratingButtons)) return out;
     if (!wasmCore || typeof wasmCore.stepFsrs6Wasm !== "function" || !wasmCore.isWasmLoaded()) {
       return out;
     }
     const mem = cardMemory && typeof cardMemory === "object" ? cardMemory : {};
-    const { elapsedDays, sameDay } = computeElapsedAndSameDay(mem, nowMs, tzOffsetMin);
-    const retention = resolveDesiredRetention(mode);
+    const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+    const { elapsedDays, sameDay } = computeElapsedAndSameDay(mem, safeNow, tzOffsetMin);
+    const opts = deckOpts && typeof deckOpts === "object" ? deckOpts : null;
+    const retention = opts && typeof opts.desiredRetention === "number" ? opts.desiredRetention : resolveDesiredRetention(mode);
+    const srs = SrsScheduler || (typeof globalThis !== "undefined" ? globalThis.BrainDeckV2SrsScheduler : null);
+    const useSrs = Boolean(srs && typeof srs.computeNextCardSchedule === "function" && safeNow > 0 && opts && ((Array.isArray(opts.learningStepsMin) && opts.learningStepsMin.length > 0) || opts.enableFuzzing));
+    const seed = typeof cardGuid === "string" && cardGuid.trim() ? cardGuid.trim() : "preview";
     for (let i = 0; i < ratingButtons.length; i += 1) {
       const rb = ratingButtons[i];
       if (!rb || !Number.isInteger(rb.rating)) continue;
       const step = wasmCore.stepFsrs6Wasm(mem, rb.rating, elapsedDays, retention, sameDay);
       if (step && typeof step.scheduled_days === "number") {
-        const label = formatKoreanInterval(step.scheduled_days);
+        let days = step.scheduled_days;
+        if (useSrs) {
+          const sched = srs.computeNextCardSchedule(mem, step, rb.rating, safeNow, opts, seed);
+          if (sched && typeof sched.scheduledDays === "number") days = sched.scheduledDays;
+        }
+        const label = formatKoreanInterval(days);
         if (label) out[String(rb.rating)] = label;
       }
     }

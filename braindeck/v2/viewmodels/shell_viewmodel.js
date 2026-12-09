@@ -109,6 +109,8 @@
         ...(Number.isFinite(q.newCardsPerDay) && q.newCardsPerDay > 0 ? { newCardsPerDay: q.newCardsPerDay } : (Number.isFinite(q.dailyGoal) && q.dailyGoal > 0 && !hasDeckOpts ? { newCardsPerDay: q.dailyGoal } : {})),
         ...(Number.isFinite(q.maxReviewsPerDay) && q.maxReviewsPerDay > 0 ? { maxReviewsPerDay: q.maxReviewsPerDay } : {}),
         ...(Array.isArray(q.learningStepsMin) ? { learningStepsMin: q.learningStepsMin } : (!hasDeckOpts ? { learningStepsMin: [] } : {})),
+        ...(Array.isArray(q.relearningStepsMin) ? { relearningStepsMin: q.relearningStepsMin } : {}),
+        ...(typeof q.desiredRetention === "number" ? { desiredRetention: q.desiredRetention } : {}),
         ...(typeof q.enableFuzzing === "boolean" ? { enableFuzzing: q.enableFuzzing } : (!hasDeckOpts ? { enableFuzzing: false } : {})),
       };
       return SrsScheduler ? SrsScheduler.normalizeDeckOptions(merged) : merged;
@@ -310,9 +312,11 @@
         outcome = wasmCore.stepFsrs6Wasm(card.memory, rating, timing.elapsedDays, retention, timing.sameDay);
         if (!outcome) { lastError = "E_FSRS_STEP_FAILED"; return { ok: false, error_code: "E_FSRS_STEP_FAILED" }; }
         let nextMem;
+        let wasGraduated = rating >= 2;
         if (SrsScheduler && safeNow > 0 && (effOpts.learningStepsMin.length > 0 || effOpts.enableFuzzing)) {
           const sched = SrsScheduler.computeNextCardSchedule(card.memory, outcome, rating, safeNow, effOpts, card.cardGuid || `idx_${idx}`);
-          nextMem = sched.memory;
+          nextMem = sched && sched.memory ? sched.memory : { ...outcome.memory, lastReviewMs: safeNow };
+          wasGraduated = Boolean(sched && sched.graduated);
         } else {
           nextMem = safeNow > 0 ? { ...outcome.memory, lastReviewMs: safeNow, dueMs: FsrsHelper ? FsrsHelper.computeNextDueMs(safeNow, outcome.scheduled_days) : 0 } : { ...outcome.memory };
         }
@@ -322,7 +326,7 @@
         }
         lastUndo = { deckId: deck.id, idx, prevCardCopy, mirrorCopies, prevHistLen: reviewHistory.length, prevFsrsWrites: fsrsWriteCount, prevDailyDone: dailyQueueCompleted, prevCramGuids: new Set(cramSeenGuids), prevCramDone: cramCompleted, prevOutcome: lastReviewOutcome };
         fsrsWriteCount += 1;
-        reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, wasNew, ts: safeNow });
+        reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, wasNew, graduated: wasGraduated, ts: safeNow });
         if (reviewHistory.length > MAX_REVIEW_HISTORY) reviewHistory = reviewHistory.slice(-MAX_REVIEW_HISTORY);
       } else {
         outcome = { rating, engine: "cram-readonly", scheduled_label: "벼락치기(스케줄 무변경)" };

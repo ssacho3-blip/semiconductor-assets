@@ -144,9 +144,12 @@
     return {
       dailyGoal: baseGoal + bonus,
       newCardsPerDay: hasDeckOpts && deck.options.newCardsPerDay ? deck.options.newCardsPerDay : baseGoal,
+      maxReviewsPerDay: hasDeckOpts && deck.options.maxReviewsPerDay ? deck.options.maxReviewsPerDay : 200,
       extraNewQuota: bonus,
       reviewAheadDays: ahead,
       learningStepsMin: hasDeckOpts && Array.isArray(deck.options.learningStepsMin) ? deck.options.learningStepsMin : defaultSteps,
+      relearningStepsMin: hasDeckOpts && Array.isArray(deck.options.relearningStepsMin) ? deck.options.relearningStepsMin : [10],
+      desiredRetention: hasDeckOpts && typeof deck.options.desiredRetention === "number" ? deck.options.desiredRetention : null,
       enableFuzzing: hasDeckOpts && typeof deck.options.enableFuzzing === "boolean" ? deck.options.enableFuzzing : true,
     };
   }

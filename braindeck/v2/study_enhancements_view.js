@@ -261,6 +261,8 @@
     row.querySelectorAll(".v2-rate-interval").forEach((n) => n.remove());
     const PreviewVM = window.BrainDeckV2FsrsPreviewVM;
     if (!PreviewVM || !snap || !snap.answerRevealed || !snap.currentCard || !snap.modeMeta) return;
+    const qOpts = typeof bd.getQueueOpts === "function" ? bd.getQueueOpts(snap.activeDeckId) : null;
+    const seed = snap.currentCard.cardGuid || `idx_${snap.cardIndex}`;
     const previews = PreviewVM.computeRatingPreviews(
       snap.currentCard.memory,
       window.BrainDeckRustWasmCore,
@@ -268,7 +270,9 @@
       snap.allowFsrsWrite,
       Date.now(),
       snap.mode,
-      new Date().getTimezoneOffset()
+      new Date().getTimezoneOffset(),
+      qOpts,
+      seed
     );
     row.querySelectorAll("button.v2-rate-btn").forEach((btn) => {
       if (lastSuggestedRating > 0 && Number(btn.dataset.rating) === lastSuggestedRating) {

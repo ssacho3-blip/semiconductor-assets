@@ -230,7 +230,8 @@
       const baseGoal = _readDailyGoal();
       const bonus = window.__braindeck && typeof window.__braindeck.getDailyBonus === "function" ? window.__braindeck.getDailyBonus(snap.activeDeckId) : 0;
       const activeDeckObj = snap.decks.find((d) => d.id === snap.activeDeckId);
-      const qSummary = FVM && FVM.computeDeckQueueSummary && activeDeckObj ? FVM.computeDeckQueueSummary(activeDeckObj.cards, snap.reviewHistory, Date.now(), new Date().getTimezoneOffset(), baseGoal, snap.activeDeckId, bonus) : null;
+      const qOpts = window.__braindeck && typeof window.__braindeck.getQueueOpts === "function" ? window.__braindeck.getQueueOpts(snap.activeDeckId) : null;
+      const qSummary = window.BrainDeckV2SrsScheduler && activeDeckObj ? window.BrainDeckV2SrsScheduler.computeThreeColorQueue(activeDeckObj.cards, snap.reviewHistory, Date.now(), new Date().getTimezoneOffset(), qOpts || { newCardsPerDay: baseGoal }, snap.activeDeckId, { extraNewQuota: bonus, reviewAheadDays: qOpts ? qOpts.reviewAheadDays : 0 }) : (FVM && FVM.computeDeckQueueSummary && activeDeckObj ? FVM.computeDeckQueueSummary(activeDeckObj.cards, snap.reviewHistory, Date.now(), new Date().getTimezoneOffset(), baseGoal, snap.activeDeckId, bonus) : null);
       const badge = PVM ? PVM.formatDailyBadge(snap.cardIndex, snap.totalCards, baseGoal + bonus, snap.activeDeckTitle, qSummary) : { text: `${snap.cardIndex + 1} / ${snap.totalCards} · ${snap.activeDeckTitle}`, tooltip: "" };
       el.cardBadge.textContent = badge.text;
       if (badge.tooltip) el.cardBadge.title = badge.tooltip;
@@ -414,7 +415,7 @@
     el.sessionProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, cur.sessionProgressPct / 100))})`;
   }, 1000);
   window.__braindeck = {
-    version: "2.7.0",
+    version: "2.7.1",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

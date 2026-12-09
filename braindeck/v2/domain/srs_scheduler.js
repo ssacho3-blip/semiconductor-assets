@@ -199,7 +199,8 @@
         if (rt <= 2 && h.cardGuid) todayWrongSet.add(h.cardGuid);
         if (h.wasNew === true) newStartedSet.add(gKey);
         else if (h.wasNew === false) revDoneSet.add(gKey);
-        if (rt >= 2) passedAnySet.add(gKey);
+        const isGrad = typeof h.graduated === "boolean" ? h.graduated : rt >= 2;
+        if (isGrad) passedAnySet.add(gKey);
       }
     }
 
