@@ -328,6 +328,13 @@
       window.BrainDeckV2AutoUpdate.checkNow();
     });
   }
+  const dismissBannerBtn = document.getElementById("v2-btn-dismiss-update");
+  if (dismissBannerBtn) {
+    dismissBannerBtn.addEventListener("click", () => {
+      const bar = document.getElementById("v2-update-banner");
+      if (bar) bar.hidden = true;
+    });
+  }
 
   window.__braindeckOtaEvent = function (payload) {
     if (!payload || typeof payload !== "object") return;

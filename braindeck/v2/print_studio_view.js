@@ -276,7 +276,10 @@
 
     if (el.occZoomLabel) el.occZoomLabel.textContent = `${snap.zoom.toFixed(1)}x`;
     if (el.occStage) {
-      el.occStage.style.transform = `scale(${snap.zoom})`;
+      const vp = el.occStage.parentElement;
+      const availW = vp && vp.clientWidth > 24 ? vp.clientWidth - 24 : 800;
+      const fitScale = Math.min(1, Math.max(0.35, availW / 800));
+      el.occStage.style.transform = `scale(${snap.zoom * fitScale})`;
     }
     if (el.occFrame) {
       el.occFrame.style.aspectRatio = rs.aspectRatio;
@@ -432,6 +435,10 @@
       print: "ok",
       occlusion: "ok",
     };
+    if (typeof window.__braindeck.onRender === "function") {
+      window.__braindeck.onRender(() => { const p = document.getElementById("v2-print-studio"); if (p && !p.hidden) renderPrintStudio(); });
+    }
+    window.addEventListener("resize", () => { const p = document.getElementById("v2-print-studio"); if (p && !p.hidden) renderPrintStudio(); });
   }
 
   renderPrintStudio();

@@ -47,7 +47,10 @@
     <div id="v2-status-bar" class="v2-status-bar" role="status" hidden></div>
     <div id="v2-update-banner" class="v2-status-bar v2-update-bar" role="status" aria-live="polite" hidden>
       <span id="v2-update-banner-text">새 버전이 준비되었습니다.</span>
-      <button type="button" id="v2-btn-apply-update" class="v2-btn-quiet">지금 적용</button>
+      <div class="v2-brand-group">
+        <button type="button" id="v2-btn-apply-update" class="v2-btn-quiet">지금 적용</button>
+        <button type="button" id="v2-btn-dismiss-update" class="v2-btn-quiet" aria-label="업데이트 배너 닫기">나중에</button>
+      </div>
     </div>
 
     <div class="v2-body-grid">
@@ -93,7 +96,7 @@
           <div class="v2-setting-row">
             <div>
               <span class="v2-setting-title">5. 앱 자동 업데이트 상태</span>
-              <span id="v2-update-status-readout" class="v2-setting-sub">v2.6.1 · b223 자동 업데이트 대기</span>
+              <span id="v2-update-status-readout" class="v2-setting-sub">v2.6.2 · b224 자동 업데이트 대기</span>
             </div>
             <div class="v2-chip-row">
               <button type="button" id="v2-btn-check-update-now" class="v2-btn-quiet">지금 업데이트 확인</button>
@@ -337,7 +340,7 @@
       <a id="v2-link-privacy" class="v2-subtle-link" href="../privacy.html">개인정보처리방침</a>
       <a id="v2-link-licenses" class="v2-subtle-link" href="./licenses.html">오픈소스 라이선스</a>
       <a id="v2-link-rollback-v1" class="v2-subtle-link" href="../index.html" hidden>v1.1 화면으로 복귀</a>
-      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.6.1 · b223</span>
+      <span id="v2-app-version" class="v2-mono-meta" aria-label="앱 버전">v2.6.2 · b224</span>
     </footer>
   </div>
 

@@ -57,7 +57,7 @@
   const savedGate = _readStorage(VM.STORAGE_KEYS.GATE_STATE);
   if (savedGate && typeof store.hydrateGateState === "function") store.hydrateGateState(savedGate, Date.now());
 
-  let pendingModeSwitch = null, statusTimer = null;
+  let pendingModeSwitch = null, statusTimer = null, lastGateFocus = null;
   let forceStoreDrawerOpen = false;
   const renderListeners = [];
 
@@ -145,20 +145,16 @@
   }
 
   function _openParentGate(targetMode) {
-    pendingModeSwitch = targetMode || null;
+    lastGateFocus = document.activeElement; pendingModeSwitch = targetMode || null;
     const snap = store.getSnapshot(Date.now());
-    el.gatePrompt.textContent = snap.gateChallengePrompt;
-    el.gateInput.value = "";
-    el.gateFeedback.textContent = snap.gateLocked
-      ? `잠금 대기 중 (${Math.ceil(snap.gateLockRemainingMs / 1000)}초)`
-      : "";
-    el.gateModal.hidden = false;
-    el.gateInput.focus();
+    el.gatePrompt.textContent = snap.gateChallengePrompt; el.gateInput.value = "";
+    el.gateFeedback.textContent = snap.gateLocked ? `잠금 대기 중 (${Math.ceil(snap.gateLockRemainingMs / 1000)}초)` : "";
+    el.gateModal.hidden = false; el.gateInput.focus();
   }
-
   function _closeParentGate() {
-    el.gateModal.hidden = true;
-    pendingModeSwitch = null;
+    el.gateModal.hidden = true; pendingModeSwitch = null;
+    if (lastGateFocus && typeof lastGateFocus.focus === "function") lastGateFocus.focus();
+    lastGateFocus = null;
   }
 
   function render() {
@@ -191,10 +187,10 @@
     });
 
     el.sessionClock.textContent = snap.sessionClock;
-    el.sessionStatus.textContent = snap.session.status;
+    el.sessionStatus.textContent = snap.session.status; el.sessionStatus.dataset.status = snap.session.status;
     el.sessionProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, snap.sessionProgressPct / 100))})`;
-    el.sessionCards.textContent = String(snap.session.completedCards);
-    el.sessionRewards.textContent = String(snap.session.rewardCount);
+    el.sessionCards.textContent = String(snap.session.completedCards); el.sessionRewards.textContent = String(snap.session.rewardCount);
+    el.btnPause.hidden = snap.session.status !== "active"; el.btnResume.hidden = snap.session.status !== "paused";
 
     el.cramBadge.hidden = snap.allowFsrsWrite;
     const wasmReady = Boolean(Wasm && typeof Wasm.isWasmLoaded === "function" && Wasm.isWasmLoaded());
@@ -355,6 +351,8 @@
   el.btnReveal.addEventListener("click", () => { store.revealAnswer(); render(); });
   el.btnParentGate.addEventListener("click", () => _openParentGate(null));
   el.btnGateCancel.addEventListener("click", _closeParentGate);
+  el.gateModal.addEventListener("click", (ev) => { if (ev.target === el.gateModal) _closeParentGate(); });
+  el.gateInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); el.btnGateSubmit.click(); } });
   el.btnGateSubmit.addEventListener("click", () => {
     const res = store.submitParentGate(el.gateInput.value, Date.now());
     if (!res.ok) {
@@ -374,15 +372,19 @@
   });
 
   window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      if (!el.gateModal.hidden) { ev.preventDefault(); _closeParentGate(); return; }
+      const ep = document.getElementById("v2-easy-settings-panel");
+      if (ep && !ep.hidden) { const cb = document.getElementById("v2-btn-close-easy-setup"); if (cb) cb.click(); return; }
+      if (el.statusBar && !el.statusBar.hidden) { _showStatus("", false); return; }
+      const ub = document.getElementById("v2-update-banner"); if (ub && !ub.hidden) ub.hidden = true;
+      return;
+    }
     if (!el.gateModal.hidden) return;
     if (ev.target && ["INPUT", "TEXTAREA", "SELECT"].includes(ev.target.tagName)) return;
     if (ev.code === "Space") {
       const snap = store.getSnapshot(Date.now());
-      if (!snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden) {
-        ev.preventDefault();
-        store.revealAnswer();
-        render();
-      }
+      if (!snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden) { ev.preventDefault(); store.revealAnswer(); render(); }
     } else if (["1", "2", "3", "4"].includes(ev.key)) {
       const snap = store.getSnapshot(Date.now());
       if (snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden && snap.modeMeta.ratingButtons.some((b) => String(b.rating) === ev.key)) {
@@ -393,18 +395,17 @@
       }
     }
   });
-
   window.setInterval(() => {
-    const snap = store.getSnapshot(Date.now());
-    if (snap.session.status === "active") {
-      store.tickMiniSession(_monoNow());
-      _persistSessionOnly();
-      render();
-    }
+    const prev = store.getSnapshot(Date.now());
+    if (prev.session.status !== "active") return;
+    store.tickMiniSession(_monoNow()); _persistSessionOnly();
+    const cur = store.getSnapshot(Date.now());
+    if (cur.session.status !== "active") { render(); return; }
+    el.sessionClock.textContent = cur.sessionClock; el.sessionCards.textContent = String(cur.session.completedCards); el.sessionRewards.textContent = String(cur.session.rewardCount);
+    el.sessionProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, cur.sessionProgressPct / 100))})`;
   }, 1000);
-
   window.__braindeck = {
-    version: "2.6.1",
+    version: "2.6.2",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {
@@ -429,22 +430,11 @@
   };
 
   render();
-
   const rollbackLink = document.getElementById("v2-link-rollback-v1");
-  if (rollbackLink) {
-    rollbackLink.addEventListener("click", (ev) => {
-      const snap = store.getSnapshot(Date.now());
-      if (snap.mode === "kids" && !snap.parentUnlocked) { ev.preventDefault(); _openParentGate(null); return; }
-      if (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.launchLegacyV1 === "function") {
-        ev.preventDefault();
-        window.BrainDeckAndroidBridge.launchLegacyV1();
-      }
-    });
-  }
-
-  if (Wasm && typeof Wasm.initBrowserWasm === "function") {
-    Wasm.initBrowserWasm("../wasm/braindeck_core.wasm")
-      .then(() => { window.__braindeck.refreshDiag(); render(); })
-      .catch(() => { window.__braindeck.refreshDiag(); render(); });
-  }
+  if (rollbackLink) rollbackLink.addEventListener("click", (ev) => {
+    const snap = store.getSnapshot(Date.now());
+    if (snap.mode === "kids" && !snap.parentUnlocked) { ev.preventDefault(); _openParentGate(null); return; }
+    if (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.launchLegacyV1 === "function") { ev.preventDefault(); window.BrainDeckAndroidBridge.launchLegacyV1(); }
+  });
+  if (Wasm && typeof Wasm.initBrowserWasm === "function") Wasm.initBrowserWasm("../wasm/braindeck_core.wasm").then(() => { window.__braindeck.refreshDiag(); render(); }).catch(() => { window.__braindeck.refreshDiag(); render(); });
 })();
