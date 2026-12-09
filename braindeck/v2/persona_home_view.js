@@ -248,7 +248,7 @@
       t.textContent = r.title;
       const m = document.createElement("span");
       m.className = "v2-mono-meta";
-      m.textContent = `미학습 ${r.newCount} · 학습 ${r.learnedCount} · 플래그 ${r.flaggedCount}`;
+      m.textContent = r.metaText;
       const b = document.createElement("button");
       b.type = "button";
       b.className = r.isActive ? "v2-btn-primary" : "v2-btn-quiet";

@@ -119,6 +119,7 @@
         newCount,
         learnedCount,
         flaggedCount,
+        metaText: flaggedCount > 0 ? `미학습 ${newCount} · 학습 ${learnedCount} · ★${flaggedCount}` : `미학습 ${newCount} · 학습 ${learnedCount}`,
         isActive: snap && d.id === snap.activeDeckId,
       };
     });

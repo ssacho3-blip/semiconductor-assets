@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.6.2",
-  "version_code": 224,
+  "version_name": "2.6.3",
+  "version_code": 225,
   "min_native_shell_code": 212,
-  "bundle_sha256": "cd46f04fba7b139d4447fc1b0f019a06dffdbe5beed9c312a6a6aabf4455a42b",
-  "publisher_signature": "MEUCIDcqjSVPoiqzwiq3RPK5xUvJIJ76kt2eQEZ8T4hr0NJUAiEAxWVgPhBql/yTS0eNZyvIOTru5U/p5jD5dpr59qN7Rb0=",
+  "bundle_sha256": "441fdc46132e129dd371d3f231e3bb76626d583e65ab3fc631b40aac52d223ca",
+  "publisher_signature": "MEUCIFNINowjIYlyRLitBjWTTVAKoHhLxdGgULt/zXXlPj18AiEAj/A2Dt0UTrz7wL2KAd4s+6aBjRlR+R49CymVWZvL+AM=",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "0d29bc887ab6e2cd916c74f8f6a0b33d4628ed08d66fa0b9482cb84a592e7c18",
-      "bytes": 24388
+      "sha256": "0ef643ea3d922daa823be1272bd6b0fc84655f83d046ffff17cb62825841193d",
+      "bytes": 24583
     },
     {
       "path": "v2/auto_update_view.js",
@@ -84,8 +84,8 @@
     },
     {
       "path": "v2/index.html",
-      "sha256": "70be4101fa81b5f3a45083758f513db2d1cc0df352d917485c5c24e22be0fd98",
-      "bytes": 23944
+      "sha256": "326eca2ecfd819963c0a823b5bfdd9f47a9f9386012e5981a014a1414aedd036",
+      "bytes": 23929
     },
     {
       "path": "v2/library_view.js",
@@ -99,7 +99,7 @@
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "566e8dcf4cbd79d65e1c67275b404f2ff21d73478921cbcacfdae3e3133bd485",
+      "sha256": "3d9b23c731f6402510c8740a77f475eab70230b7e505073b4ccb55bc1d7f2af9",
       "bytes": 567
     },
     {
@@ -114,8 +114,8 @@
     },
     {
       "path": "v2/persona_home_view.js",
-      "sha256": "13bbcfdf366f0ba60c8eab4e4d1ef27ed31853a5cf1eeeb1995223768b16f22b",
-      "bytes": 18641
+      "sha256": "140bb89d5da56779f502d2af7f9f328a200e3e24572a2e185c71e70150c26b0d",
+      "bytes": 18567
     },
     {
       "path": "v2/print_studio_view.js",
@@ -134,12 +134,12 @@
     },
     {
       "path": "v2/styles.css",
-      "sha256": "f8e6253b0863101d97ac7b106625fe847041630f0885f2d5cdb4bba9708b1cb4",
-      "bytes": 37881
+      "sha256": "722637908b850fa831c2baef3f75b2868f366b0b86e0ddbbda8a4b2c11ff2b77",
+      "bytes": 38594
     },
     {
       "path": "v2/sw.js",
-      "sha256": "c2ae695ac4b74cbb20a749d8b802763dd4211481cc5462be2d062f74d262f554",
+      "sha256": "11f3af86f591d11a7d09b6537baa29680c307e55435298d61a85ba0616d57759",
       "bytes": 3328
     },
     {
@@ -174,8 +174,8 @@
     },
     {
       "path": "v2/viewmodels/persona_home_viewmodel.js",
-      "sha256": "2aa7ae68e72d123dc6e6d35fde4b6433eda151edc2303a15b17e1cfdfccdc1a9",
-      "bytes": 11608
+      "sha256": "4668cadf185331ca1bba607f98056e017081e3bd92c863c27f8cec618135049a",
+      "bytes": 11770
     },
     {
       "path": "v2/viewmodels/print_studio_viewmodel.js",

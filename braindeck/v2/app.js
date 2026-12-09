@@ -108,7 +108,10 @@
     document.documentElement.dataset.theme = val;
     document.body.dataset.theme = val;
     if (el.btnThemeToggle) {
-      el.btnThemeToggle.setAttribute("aria-pressed", dark ? "true" : "false");
+      const label = dark ? "라이트 모드로 전환" : "다크 모드로 전환";
+      el.btnThemeToggle.textContent = dark ? "라이트" : "다크 모드";
+      el.btnThemeToggle.setAttribute("aria-label", label);
+      el.btnThemeToggle.setAttribute("title", label);
     }
     if (window.BrainDeckAndroidBridge && typeof window.BrainDeckAndroidBridge.syncSystemBarsTheme === "function") {
       try { window.BrainDeckAndroidBridge.syncSystemBarsTheme(dark); } catch (_e) {}
@@ -405,7 +408,7 @@
     el.sessionProgress.style.transform = `scaleX(${Math.max(0, Math.min(1, cur.sessionProgressPct / 100))})`;
   }, 1000);
   window.__braindeck = {
-    version: "2.6.2",
+    version: "2.6.3",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

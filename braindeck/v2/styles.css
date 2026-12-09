@@ -107,7 +107,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--v2-text-primary); text-decoration: none;
 }
 .v2-btn-quiet:hover, .v2-chip-btn:hover, .v2-preset-btn:hover { background-color: var(--v2-surface-subtle); border-color: var(--v2-accent); }
-.v2-preset-btn[aria-pressed="true"], .v2-chip-btn[aria-pressed="true"], #v2-btn-theme-toggle[aria-pressed="true"], #v2-btn-easy-setup[aria-expanded="true"] {
+.v2-preset-btn[aria-pressed="true"], .v2-chip-btn[aria-pressed="true"], body[data-theme="dark"] #v2-btn-theme-toggle, #v2-btn-easy-setup[aria-expanded="true"] {
   border-color: var(--v2-accent); background-color: var(--v2-accent-soft); color: var(--v2-accent);
 }
 .v2-btn-setup { border-color: var(--v2-accent); }
@@ -338,7 +338,7 @@ body[data-theme="dark"] .v2-rate-interval { background-color: rgba(255, 255, 255
 .v2-pad-wrap { margin-top: 8px; padding: 8px; border: 1.5px solid var(--v2-border); border-radius: 12px; background-color: var(--v2-surface-raised); }
 .v2-pad-canvas { width: 100%; height: 120px; margin-top: 6px; display: block; touch-action: none; background-color: #ffffff; border: 1.5px dashed var(--v2-border-strong); border-radius: 8px; cursor: crosshair; }
 body[data-theme="dark"] .v2-pad-canvas { filter: invert(1) hue-rotate(180deg); }
-body[data-mode="kids"] #v2-session-status[data-status="idle"] { display: none; }
+#v2-session-status[data-status="idle"] { display: none; }
 .v2-typing-feedback { margin: 4px 0 0; font-size: 13px; font-weight: 800; color: var(--v2-accent); text-align: center; }
 .v2-typing-feedback[data-tone="error"] { color: var(--v2-danger); }
 .v2-flag-row { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
@@ -401,8 +401,8 @@ body[data-mode="kids"] #v2-session-status[data-status="idle"] { display: none; }
   .v2-main, .v2-sidebar { grid-column: 1; grid-row: auto; gap: 4px; }
   .v2-arena-card { padding: 7px 10px; min-block-size: 0; gap: 4px; border-top-width: 3px; }
   .v2-card-top { flex-wrap: nowrap; } .v2-card-top .v2-brand-group { flex-wrap: nowrap; flex-shrink: 0; gap: 4px; }
-  .v2-card-badge { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; padding: 2px 7px; }
-  .v2-card-top .v2-btn-quiet { min-block-size: 34px; padding: 4px 8px; font-size: 11.5px; white-space: nowrap; }
+  .v2-card-badge { display: block; flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; padding: 3px 8px; }
+  .v2-card-top .v2-btn-quiet { min-block-size: 34px; padding: 4px 8px; font-size: 11.5px; white-space: nowrap; } #v2-engine-readout { display: none; }
   .v2-card-front { margin: 2px 0 4px; font-size: clamp(1.35rem, 1.05rem + 2cqi, 1.85rem); }
   body[data-mode="kids"] .v2-card-front { font-size: clamp(1.45rem, 1.1rem + 2.4cqi, 2rem); }
   .v2-card-hint { max-block-size: 4.5em; overflow-y: auto; font-size: 12.5px; }
@@ -419,15 +419,16 @@ body[data-mode="kids"] #v2-session-status[data-status="idle"] { display: none; }
   .v2-mission-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .v2-mission-card { padding: 4px 6px; border-left-width: 3px; } .v2-mission-card .v2-pack-title { font-size: 11px; line-height: 1.2; }
   .v2-stamp-slot { height: 16px; font-size: 10px; }
+  .v2-header .v2-nav-list, .v2-rail-panel .v2-chip-row { -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent); padding-inline-end: 14px; }
   .v2-rail-panel .v2-chip-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 2px; }
   .v2-rail-panel .v2-chip-row::-webkit-scrollbar, .v2-footer-links::-webkit-scrollbar { display: none; }
   .v2-rail-panel .v2-chip-row button { flex: 0 0 auto; padding: 4px 7px; font-size: 11px; white-space: nowrap; }
   .v2-rail-panel .v2-form-row { grid-template-columns: 1fr auto auto; gap: 4px; margin-top: 2px; } .v2-rail-panel .v2-text-input { padding: 4px 6px; font-size: 11.5px; }
-  .v2-rail-panel .v2-deck-grid { max-height: 44px; gap: 4px; } .v2-rail-panel .v2-deck-card { flex-direction: row; align-items: center; justify-content: space-between; padding: 3px 7px; }
-  .v2-clock-figure { font-size: 14px; } .v2-session-presets .v2-preset-btn, .v2-session-ctrl-row .v2-btn-quiet { padding: 3px 5px; font-size: 10.5px; }
-  .v2-progress-track { height: 3px; }
-  .v2-footer-links { gap: 6px; padding-top: 2px; font-size: 10.5px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: space-between; }
-  .v2-subtle-link { font-size: 10.5px; padding: 2px 3px; white-space: nowrap; }
+  .v2-rail-panel .v2-deck-grid { max-height: 44px; gap: 4px; } .v2-rail-panel .v2-deck-card { flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 7px; }
+  .v2-rail-panel .v2-deck-card .v2-pack-title { min-inline-size: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; } .v2-rail-panel .v2-deck-card .v2-mono-meta, .v2-rail-panel .v2-deck-card button { flex-shrink: 0; white-space: nowrap; font-size: 10.5px; } .v2-rail-panel .v2-deck-card button { padding: 4px 9px; }
+  .v2-clock-figure { font-size: 14px; } .v2-session-presets .v2-preset-btn, .v2-session-ctrl-row .v2-btn-quiet { padding: 3px 5px; font-size: 10.5px; } .v2-progress-track { height: 3px; }
+  .v2-footer-links { gap: 3px; padding-top: 2px; font-size: 9px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: space-between; }
+  .v2-subtle-link, #v2-app-version { font-size: 9px; padding: 2px 1px; white-space: nowrap; flex-shrink: 0; }
 }
 /* Narrow Fold Cover & Small Phones (<= 380px) */
 @media (max-width: 380px) {
