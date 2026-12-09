@@ -377,48 +377,74 @@
   }
 
   function computeStudyStats(decks, reviewHistory) {
-    const safeDecks = Array.isArray(decks) ? decks : [];
+    const primaryDecks = (Array.isArray(decks) ? decks : []).filter((d) => d && d.source !== "weak_focus");
     const history = Array.isArray(reviewHistory) ? reviewHistory : [];
-    let totalCards = 0;
-    let learnedCards = 0;
-    const deckSummaries = safeDecks.map((d) => {
+    let totalCards = 0; let learnedCards = 0;
+    const deckSummaries = primaryDecks.map((d) => {
       const cards = Array.isArray(d.cards) ? d.cards : [];
       const learned = cards.filter((c) => c && c.memory && Number(c.memory.reps) > 0).length;
-      totalCards += cards.length;
-      learnedCards += learned;
-      return {
-        id: d.id,
-        title: d.title,
-        category: d.category || "일반",
-        total: cards.length,
-        learned,
-        pct: cards.length > 0 ? Math.round((learned / cards.length) * 100) : 0,
-      };
+      totalCards += cards.length; learnedCards += learned;
+      return { id: d.id, title: d.title, category: d.category || "일반", total: cards.length, learned, pct: cards.length > 0 ? Math.round((learned / cards.length) * 100) : 0 };
     });
     const totalReviews = history.length;
     const goodReviews = history.filter((h) => h && Number(h.rating) >= 3).length;
-    const accuracyPct = totalReviews > 0 ? Math.round((goodReviews / totalReviews) * 100) : null;
-    return {
-      deckCount: safeDecks.length,
-      totalCards,
-      learnedCards,
-      totalReviews,
-      accuracyPct,
-      deckSummaries,
+    return { deckCount: primaryDecks.length, totalCards, learnedCards, totalReviews, accuracyPct: totalReviews > 0 ? Math.round((goodReviews / totalReviews) * 100) : null, deckSummaries };
+  }
+
+  function mergeLibraryStatesCrdt(localState, incomingState) {
+    const loc = localState && typeof localState === "object" ? localState : { version: 2, activeDeckId: "starter", decks: [], reviewHistory: [] };
+    if (!incomingState || typeof incomingState !== "object" || !Array.isArray(incomingState.decks)) return { ok: false, error_code: "E_INVALID_MERGE_INPUT" };
+    const canon = (o) => JSON.stringify(Object.keys(o || {}).sort().reduce((acc, k) => { acc[k] = o[k]; return acc; }, {}));
+    const pickMem = (a, b) => {
+      const ma = a && typeof a === "object" ? a : {}; const mb = b && typeof b === "object" ? b : {};
+      const ta = Number(ma.lastReviewMs) || 0; const tb = Number(mb.lastReviewMs) || 0;
+      if (tb !== ta) return tb > ta ? { ...mb } : { ...ma };
+      const ra = Number(ma.reps) || 0; const rb = Number(mb.reps) || 0;
+      if (rb !== ra) return rb > ra ? { ...mb } : { ...ma };
+      const sa = Number(ma.stability) || 0; const sb = Number(mb.stability) || 0;
+      if (sb !== sa) return sb > sa ? { ...mb } : { ...ma };
+      return canon(mb) > canon(ma) ? { ...mb } : { ...ma };
     };
+    const pickCard = (a, b) => {
+      const mem = pickMem(a.memory, b.memory);
+      const ea = Number(a.editRev) || 0; const eb = Number(b.editRev) || 0;
+      if (eb !== ea) return { ...(eb > ea ? b : a), memory: mem };
+      const ua = Number(a.updatedAtMs) || 0; const ub = Number(b.updatedAtMs) || 0;
+      if (ub !== ua) return { ...(ub > ua ? b : a), memory: mem };
+      const { memory: _ma, ...ca } = a; const { memory: _mb, ...cb } = b;
+      return { ...(canon(cb) > canon(ca) ? b : a), memory: mem };
+    };
+    const deckMap = new Map();
+    const foldCards = (acc, cards) => { cards.forEach((c) => { if (c && c.cardGuid) acc.set(c.cardGuid, acc.has(c.cardGuid) ? pickCard(acc.get(c.cardGuid), c) : { ...c }); }); return acc; };
+    const ingestDeck = (d) => {
+      if (!d || !d.id || !Array.isArray(d.cards)) return;
+      if (!deckMap.has(d.id)) { deckMap.set(d.id, { ...d, cards: Array.from(foldCards(new Map(), d.cards).values()) }); return; }
+      const t = deckMap.get(d.id); const { cards: _tc, ...tm } = t; const { cards: _dc, ...dm } = d;
+      const te = Number(tm.editRev) || 0; const de = Number(dm.editRev) || 0;
+      const winMeta = de !== te ? (de > te ? dm : tm) : (canon(dm) > canon(tm) ? dm : tm);
+      const cMap = foldCards(foldCards(new Map(), t.cards), d.cards);
+      deckMap.set(d.id, { ...winMeta, cards: Array.from(cMap.values()) });
+    };
+    (Array.isArray(loc.decks) ? loc.decks : []).forEach(ingestDeck);
+    incomingState.decks.forEach(ingestDeck);
+    const mergedDecks = Array.from(deckMap.values()).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((d) => ({ ...d, cards: d.cards.slice().sort((a, b) => (a.cardGuid < b.cardGuid ? -1 : a.cardGuid > b.cardGuid ? 1 : 0)) }));
+    const revMap = new Map();
+    [].concat(Array.isArray(loc.reviewHistory) ? loc.reviewHistory : [], Array.isArray(incomingState.reviewHistory) ? incomingState.reviewHistory : []).forEach((r) => {
+      if (!r || !r.cardGuid) return; const k = `${r.deckId || ""}|${r.cardGuid}|${r.rating}|${r.ts || 0}`;
+      const prev = revMap.get(k); const cStr = canon(r);
+      if (!prev || cStr > prev._c) revMap.set(k, { ...r, _k: k, _c: cStr });
+    });
+    const cleanRev = Array.from(revMap.values()).sort((a, b) => ((Number(a.ts) || 0) - (Number(b.ts) || 0)) || (a._k < b._k ? -1 : a._k > b._k ? 1 : 0)).slice(-5000).map(({ _k, _c, ...rest }) => rest);
+    const validIds = new Set(mergedDecks.map((d) => d.id));
+    const activeCandidates = [loc.activeDeckId, incomingState.activeDeckId].filter((id) => typeof id === "string" && validIds.has(id)).sort();
+    const activeDeckId = activeCandidates[0] || (mergedDecks[0] && mergedDecks[0].id) || "starter";
+    return { ok: true, state: { version: 2, activeDeckId, decks: mergedDecks, reviewHistory: cleanRev } };
   }
 
   return Object.freeze({
-    PACK_CATALOG,
-    PACK_CATEGORIES,
-    PACK_EXPANDED_VERSION,
-    listCatalogWithCounts,
-    filterCatalog,
-    buildDeckFromCorpusPack,
-    formatCardBack,
-    mergeExpandedDeck,
-    buildDeckFromTableRows,
-    importLegacyV1Snapshot,
-    computeStudyStats,
+    PACK_CATALOG, PACK_CATEGORIES, PACK_EXPANDED_VERSION, listCatalogWithCounts, filterCatalog,
+    buildDeckFromCorpusPack, formatCardBack, mergeExpandedDeck, buildDeckFromTableRows,
+    importLegacyV1Snapshot, computeStudyStats, mergeLibraryStatesCrdt,
   });
 });

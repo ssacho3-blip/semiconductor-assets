@@ -437,6 +437,9 @@
       }
     }
     if (path === "/api/backup/export-json" || path.startsWith("/api/backup/export-json")) {
+      if (p && p.schema_version === "braindeck.backup.v9.0" && typeof standaloneEngine.exportBackupV9Json === "function") {
+        return standaloneEngine.exportBackupV9Json(p);
+      }
       if (typeof standaloneEngine.exportBackupPayload === "function") {
         return standaloneEngine.exportBackupPayload(p);
       }

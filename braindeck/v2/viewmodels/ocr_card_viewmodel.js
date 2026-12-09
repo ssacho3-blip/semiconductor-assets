@@ -1,7 +1,15 @@
 /* BrainDeck V2.4 — Pure On-Device OCR & Note Text -> Flashcard Extractor ViewModel (<= 450 LOC).
  * Strictly pure JS (ZERO DOM / storage / network I/O, ZERO Fabricated Status).
  */
-(function (root) {
+(function (root, factory) {
+  const interactions =
+    typeof module === "object" && module.exports
+      ? require("../domain/study_interactions.js")
+      : (root && root.BrainDeckV2StudyInteractions) || null;
+  const api = factory(interactions);
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (root && typeof root === "object") root.BrainDeckV2OcrCardVM = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (StudyInteractions) {
   "use strict";
 
   const PAGE_NOISE_RE = /^(?:p\.?\s*\d+|page\s*\d+|-\s*\d+\s*-|\d{1,3}\s*\/\s*\d{1,3}|\d{1,3})$/i;
@@ -11,6 +19,10 @@
   const DELIM_RE = /\t|\s+(?:->|→|=>|—|–|-)\s+|\s*[:=]\s+/;
   const LATIN_KOREAN_SPLIT_RE = /^([A-Za-z][A-Za-z0-9\s'’/().-]{0,48}?)\s+([가-힣].+)$/;
   const HANJA_KOREAN_SPLIT_RE = /^([\u4E00-\u9FFF][\u4E00-\u9FFF\s()·]{0,20}?)\s+([가-힣].+)$/;
+  const STATUTE_RE = /^(제\s*\d+조(?:\s*\([^)]{1,30}\))?)\s+(.{6,})$/;
+  const DEFINITION_RE = /^([가-힣A-Za-z0-9\s()·]{2,30}?)(?:이란|란)\s+(.{6,})$/;
+  const HISTORY_YEAR_RE = /^((?:기원전\s*)?\d{3,4}년)\s*[:·-]?\s*(.{4,})$/;
+  const CONT_BULLET_RE = /^(?:[•·▪▫◦\-*]|①|②|③|④|⑤|\d+\))\s*(.+)$/;
 
   function _cleanLine(raw) {
     return String(raw || "").replace(/\u00a0/g, " ").replace(/[ \f\v]+/g, " ").trim();
@@ -40,6 +52,21 @@
       }
     }
 
+    const st = STATUTE_RE.exec(line);
+    if (st) {
+      return { front: st[1].trim(), back: st[2].trim(), hint: "법령·조문" };
+    }
+
+    const df = DEFINITION_RE.exec(line);
+    if (df && /(?:말한다|뜻한다|의미한다|가리킨다|현상|개념|과정|법칙|원리)/.test(df[2])) {
+      return { front: df[1].trim(), back: df[2].trim(), hint: "핵심 정의" };
+    }
+
+    const hy = HISTORY_YEAR_RE.exec(line);
+    if (hy) {
+      return { front: hy[2].trim(), back: hy[1].trim(), hint: "연도·역사" };
+    }
+
     const lk = LATIN_KOREAN_SPLIT_RE.exec(line);
     if (lk) {
       return { front: lk[1].trim(), back: lk[2].trim(), hint: "" };
@@ -59,7 +86,7 @@
   }
 
   function extractCardsFromOcrLines(linesOrText, maxCards) {
-    const limit = Number.isInteger(maxCards) && maxCards > 0 ? maxCards : 60;
+    const limit = Number.isInteger(maxCards) && maxCards > 0 ? maxCards : 200;
     const rawLines = Array.isArray(linesOrText)
       ? linesOrText.map(_cleanLine).filter(Boolean)
       : String(linesOrText || "").split(/\r?\n/).map(_cleanLine).filter(Boolean);
@@ -91,6 +118,7 @@
     }
 
     let pendingQuestion = null;
+    let lastPushedFromQA = false;
     for (let i = 0; i < rawLines.length; i += 1) {
       const line = rawLines[i];
       if (PAGE_NOISE_RE.test(line)) {
@@ -99,14 +127,25 @@
       }
       if (QA_Q_RE.test(line)) {
         pendingQuestion = line.replace(QA_Q_RE, "").trim();
+        lastPushedFromQA = false;
         continue;
       }
       if (QA_A_RE.test(line) && pendingQuestion) {
         pushCard(pendingQuestion, line.replace(QA_A_RE, "").trim(), "OCR Q/A");
         pendingQuestion = null;
+        lastPushedFromQA = true;
+        continue;
+      }
+      if (lastPushedFromQA && cards.length > 0 && CONT_BULLET_RE.test(line)) {
+        const extra = line.replace(CONT_BULLET_RE, "$1").trim();
+        if (extra) {
+          const prev = cards[cards.length - 1];
+          prev.back = `${prev.back} · ${extra}`.slice(0, 220);
+        }
         continue;
       }
       pendingQuestion = null;
+      lastPushedFromQA = false;
       const parsed = _parseSingleLinePair(line);
       if (parsed) {
         pushCard(parsed.front, parsed.back, parsed.hint);
@@ -141,13 +180,17 @@
     const allBacks = Array.from(new Set(list.map((c) => String(c.back || "").trim()).filter(Boolean)));
     const deckCards = list.map((item, idx) => {
       const back = String(item.back || "").trim();
-      const distractors = allBacks.filter((b) => b !== back).slice(0, 3);
+      const front = String(item.front || "").trim();
+      const choices =
+        StudyInteractions && typeof StudyInteractions.buildBalancedChoices === "function"
+          ? StudyInteractions.buildBalancedChoices(back, allBacks, `ocr_${ts}_${idx}_${front}`, 4)
+          : [back];
       return {
         cardGuid: "ocr_" + ts + "_" + (idx + 1),
-        front: String(item.front || "").trim(),
+        front,
         back,
         hint: String(item.hint || "").trim() || "사진 OCR 자동 추출",
-        choices: Array.from(new Set([back].concat(distractors))),
+        choices,
         correctChoice: back,
         memory: { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 },
       };
@@ -165,15 +208,8 @@
     };
   }
 
-  const api = {
+  return Object.freeze({
     extractCardsFromOcrLines,
     buildDeckFromOcrCards,
-  };
-
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
-  }
-  if (root && typeof root === "object") {
-    root.BrainDeckV2OcrCardVM = api;
-  }
-})(typeof globalThis !== "undefined" ? globalThis : this);
+  });
+});

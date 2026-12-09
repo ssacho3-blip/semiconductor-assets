@@ -1,7 +1,7 @@
 /* BrainDeck V2.0 Official Release — Web-Only Offline Service Worker (Wave W4/W7).
  * Strictly registered ONLY on Web/iOS PWA (NEVER inside native Android Capacitor WebView).
  */
-const CACHE_NAME = "braindeck-v2-shell-v2.4.6-b219";
+const CACHE_NAME = "braindeck-v2-shell-v2.6.0-b222";
 const V2_SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -78,15 +78,34 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.endsWith("/ota_manifest.json") || url.pathname.endsWith("/sw.js")) return;
 
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => {
+    caches
+      .match(req, { ignoreSearch: true })
+      .catch(() => undefined)
+      .then((cached) => {
       if (cached) return cached;
-      return fetch(req).then((res) => {
-        if (res && res.status === 200 && res.type === "basic") {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-        }
-        return res;
-      });
+      return fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === "basic") {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          }
+          return res;
+        })
+        .catch(() => {
+          if (req.mode !== "navigate") return Response.error();
+          return caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.match("./index.html"))
+            .catch(() => null)
+            .then(
+              (fallback) =>
+                fallback ||
+                new Response("BrainDeck V2 Offline", {
+                  status: 503,
+                  headers: { "Content-Type": "text/plain; charset=utf-8" },
+                })
+            );
+        });
     })
   );
 });

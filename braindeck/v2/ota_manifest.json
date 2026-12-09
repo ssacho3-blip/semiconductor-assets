@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "channel": "v2-web-bundle-ota",
-  "version_name": "2.4.6",
-  "version_code": 219,
-  "min_native_shell_code": 212,
-  "bundle_sha256": "912f8f129e2e46e947a7d145bcc1e14e02f99c08a1c2e65acf31a0f3668a7d40",
-  "publisher_signature": "MEQCIFtdGdivutACfwn30hI2p180IrDM5L6o1daJanM39eH4AiBGaDaEqY9aVfK6UtDAApy4m0j01iE4ciPece8oOiQ2Gg==",
+  "version_name": "2.6.0",
+  "version_code": 222,
+  "min_native_shell_code": 222,
+  "bundle_sha256": "f78b3bedc23da6dc79f0f27a92f670be85515de0d9831d49477ba445edfcbc53",
+  "publisher_signature": "MEQCIGGI3/QQY39drzv7bgTjCfeFXpxbRtZYkhhVKjaVSkUGAiAhhCNNQMinLM0ryIInFtj1ASeDCCXZOnipDwzx5Bjf0w==",
   "files": [
     {
       "path": "curriculum_corpus_v8.js",
@@ -29,8 +29,8 @@
     },
     {
       "path": "v2/app.js",
-      "sha256": "4c3835d5f5ca395a4e9a00232d680a5e7297e23a063f0d87e5ae0eea8aab1a69",
-      "bytes": 20922
+      "sha256": "a1149f10889f1b03d83f55e17c7755ed3d6b9136f65c9678d2232858e6148251",
+      "bytes": 22809
     },
     {
       "path": "v2/auto_update_view.js",
@@ -39,8 +39,8 @@
     },
     {
       "path": "v2/blob_store.js",
-      "sha256": "279e030f2271034bf69ffe431db782f4348d7fd92b54d577bdeddd7a209385a6",
-      "bytes": 3229
+      "sha256": "f3ae85037e03d12ba2d59202ece305920f717485d1cb5cbfcec8b53519e29bf8",
+      "bytes": 14198
     },
     {
       "path": "v2/deck_crud_view.js",
@@ -74,23 +74,23 @@
     },
     {
       "path": "v2/domain/share_codec.js",
-      "sha256": "9692de64e1c8c2b558340f1d5de7bf201c305fba58988c8c6caf3169c332891d",
-      "bytes": 7663
+      "sha256": "b165a60ee7f3fa69c02cf6ac49c25932688ab7c25e052fe26eaeeabb5e539708",
+      "bytes": 10307
     },
     {
       "path": "v2/domain/study_interactions.js",
-      "sha256": "bf5340671023fb5ef7736c3803164fe38f846b35bd5558917c4d11df0ab915df",
-      "bytes": 4179
+      "sha256": "8b6525a22f9a5dd74e76c8cc60c4aa2cc11ee6766b2342e5fd3ae0d21d834031",
+      "bytes": 12480
     },
     {
       "path": "v2/index.html",
-      "sha256": "40c0168eb5a5acd19c58715bcc4e5fa444cfdb00cd71e2f0596471a8abc50b1a",
+      "sha256": "1d02a2e0f8f23c93c9f30989175082f16f55dcde833899c362c86e3b3e57c2fe",
       "bytes": 23757
     },
     {
       "path": "v2/library_view.js",
-      "sha256": "bbd2b8ea73c0cd767a92b8714d3cc731c0d6185e55fb3bed299e8e6fff078966",
-      "bytes": 18591
+      "sha256": "dcdb6d58e97458ff92aedb75ff4819ee3127a19b22492f6af1264f482459a4c6",
+      "bytes": 20361
     },
     {
       "path": "v2/licenses.html",
@@ -99,7 +99,7 @@
     },
     {
       "path": "v2/manifest.json",
-      "sha256": "24e275fd5c198e00e7376b2094816c50ec1d076c5dbb17d5223689fca1a9ade9",
+      "sha256": "9fa5d3d8fd92d664bbc076247bf41f1d2f3b9c5c7fbb3c8d558c25f12895d637",
       "bytes": 567
     },
     {
@@ -114,13 +114,13 @@
     },
     {
       "path": "v2/persona_home_view.js",
-      "sha256": "3e992b266c6b83965c71ed8b25b39f1fe5d53efe2279d21926fbf675c9da2894",
-      "bytes": 18879
+      "sha256": "13bbcfdf366f0ba60c8eab4e4d1ef27ed31853a5cf1eeeb1995223768b16f22b",
+      "bytes": 18641
     },
     {
       "path": "v2/print_studio_view.js",
-      "sha256": "1aef9fc7e07747e5f063303dd7b596779d39c39df2eb560ddab80c3450ed5c1d",
-      "bytes": 16997
+      "sha256": "391880b8d180bbfc99f9020e993b5cea2a28eda149e8a2f6e10d9391b52530b2",
+      "bytes": 17071
     },
     {
       "path": "v2/study_analytics_view.js",
@@ -129,8 +129,8 @@
     },
     {
       "path": "v2/study_enhancements_view.js",
-      "sha256": "df650c8f90cfd4d283c8e9733d745d0325ea6e04f757387d36f45948242059d9",
-      "bytes": 14059
+      "sha256": "66fb634cddde9c465fb375e214710016924521afbad7e29fd2bc5c9f3e9f0ad5",
+      "bytes": 18366
     },
     {
       "path": "v2/styles.css",
@@ -139,8 +139,8 @@
     },
     {
       "path": "v2/sw.js",
-      "sha256": "0da0974e1bcaa8e0b3678bd7233871894ad01d482776880dae4a64809f51f4e0",
-      "bytes": 2751
+      "sha256": "9396fe7ee770c298f2d3fa016bcb641c8e17ed54e3320a1072addfa642e61758",
+      "bytes": 3328
     },
     {
       "path": "v2/viewmodels/auto_update_viewmodel.js",
@@ -154,28 +154,28 @@
     },
     {
       "path": "v2/viewmodels/deck_crud_viewmodel.js",
-      "sha256": "a3a167915589fbbf1db95c87df5550eec63868176726f56d46e0a9a9f8d99115",
-      "bytes": 7831
+      "sha256": "d86a6530b51aadb2bd09fe01db83ef9701fe130bc542c351c6a2756b52dada7b",
+      "bytes": 7940
     },
     {
       "path": "v2/viewmodels/fsrs_preview_viewmodel.js",
-      "sha256": "94717ee46d531372787bdc5d4699d06f18531be98f31c914dcd02272ee7ced22",
-      "bytes": 4300
+      "sha256": "4ac284b715f54db1e8a1a38916f18af3673b27eb3173fac8d279482db504327b",
+      "bytes": 6733
     },
     {
       "path": "v2/viewmodels/library_viewmodel.js",
-      "sha256": "bf5946e7258f1b9b18b691195b58d24fdbe239990864fc30e9b5c9d698b9f7c8",
-      "bytes": 21270
+      "sha256": "1544a63aa45073d4af5d4133d845876354017016f1cd00836b03bde8f84a3947",
+      "bytes": 25119
     },
     {
       "path": "v2/viewmodels/ocr_card_viewmodel.js",
-      "sha256": "4aef2d4839960a88340e90eaa08cdc1f0a807bce84a50f9fbb9aa4121cdcd61c",
-      "bytes": 6106
+      "sha256": "27bc5ee3bc584d8446fff1654f24e69589f20ebf0dcdb2f6df1ee59254a43231",
+      "bytes": 7794
     },
     {
       "path": "v2/viewmodels/persona_home_viewmodel.js",
-      "sha256": "cb472985fb763191663e8be0e48e4ecc0effa0f65f96254efe7283acebaa538e",
-      "bytes": 5589
+      "sha256": "2aa7ae68e72d123dc6e6d35fde4b6433eda151edc2303a15b17e1cfdfccdc1a9",
+      "bytes": 11608
     },
     {
       "path": "v2/viewmodels/print_studio_viewmodel.js",
@@ -184,8 +184,8 @@
     },
     {
       "path": "v2/viewmodels/shell_viewmodel.js",
-      "sha256": "5869a7e316a8b02f828231417d647d1a9a1185882f0f8730b78695325062fa29",
-      "bytes": 21708
+      "sha256": "ef7a52680251dc72d0b5f8924179e71e804d1d6bcd962f8d31b61809bade14b0",
+      "bytes": 23186
     },
     {
       "path": "v2/viewmodels/study_analytics_viewmodel.js",
@@ -197,5 +197,8 @@
       "sha256": "2f8daa7321d15657579e46d1ad0e109afc36906a5c1124018206e76fe66d1df7",
       "bytes": 238450
     }
-  ]
+  ],
+  "key_id": "primary",
+  "expires_at_epoch_sec": 1893456000,
+  "bundle_sequence": 222
 }

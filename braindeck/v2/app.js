@@ -8,6 +8,7 @@
   const Wasm = window.BrainDeckRustWasmCore;
   if (!VM) return;
 
+  function _readDailyGoal() { try { const p = JSON.parse(_readStorage("bd_v2_study_prefs") || "{}"); return Number(p.dailyGoal) > 0 ? Number(p.dailyGoal) : 20; } catch (_e) { return 20; } }
   function _readStorage(key) { try { return window.localStorage.getItem(key); } catch (_e) { return null; } }
   function _writeStorage(key, val) { try { window.localStorage.setItem(key, String(val)); return true; } catch (_e) { return false; } }
 
@@ -36,8 +37,21 @@
       : Date.now();
   }
 
+  const BlobStore = window.BrainDeckV2BlobStore || null;
+  const CARDS_TS_KEY = "bd_v2_cards_ts";
   const savedCards = _readStorage(VM.STORAGE_KEYS.CARDS_STATE);
+  const savedCardsTs = Number(_readStorage(CARDS_TS_KEY)) || 0;
   if (savedCards) store.hydrateLibraryState(savedCards);
+  if (BlobStore && BlobStore.isSupported() && typeof BlobStore.getStateRecord === "function") {
+    BlobStore.getStateRecord(VM.STORAGE_KEYS.CARDS_STATE).then((rec) => {
+      const pick = BlobStore.selectNewerState(savedCards, savedCardsTs, rec);
+      if (pick.source === "idb" && pick.value && store.hydrateLibraryState(pick.value).ok) {
+        if (_writeStorage(VM.STORAGE_KEYS.CARDS_STATE, pick.value)) _writeStorage(CARDS_TS_KEY, pick.updatedAtMs);
+        render();
+      }
+    });
+    if (typeof BlobStore.onExternalRevision === "function") BlobStore.onExternalRevision(() => { BlobStore.getStateRecord(VM.STORAGE_KEYS.CARDS_STATE).then((rec) => { if (rec && rec.value && store.hydrateLibraryState(rec.value).ok) render(); }); });
+  }
   const savedSession = _readStorage(VM.STORAGE_KEYS.ACTIVE_SESSION);
   if (savedSession) store.hydratePersistedSession(savedSession, Date.now(), _monoNow());
   const savedGate = _readStorage(VM.STORAGE_KEYS.GATE_STATE);
@@ -101,15 +115,8 @@
     }
   }
   const savedTheme = _readStorage("bd_v2_theme");
-  const prefersDark = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  _applyTheme(savedTheme === "dark" || (savedTheme !== "light" && prefersDark) ? "dark" : "light");
-  if (el.btnThemeToggle) {
-    el.btnThemeToggle.addEventListener("click", () => {
-      const next = document.body.dataset.theme === "dark" ? "light" : "dark";
-      _writeStorage("bd_v2_theme", next);
-      _applyTheme(next);
-    });
-  }
+  _applyTheme(savedTheme === "dark" || (savedTheme !== "light" && Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)) ? "dark" : "light");
+  if (el.btnThemeToggle) el.btnThemeToggle.addEventListener("click", () => { const n = document.body.dataset.theme === "dark" ? "light" : "dark"; _writeStorage("bd_v2_theme", n); _applyTheme(n); });
 
   function _persistSessionOnly() {
     const ok = _writeStorage(VM.STORAGE_KEYS.ACTIVE_SESSION, store.serializeCurrentSession());
@@ -117,28 +124,24 @@
     return ok;
   }
   function _persistState() {
-    const snap = store.getSnapshot(Date.now());
+    const nowTs = Date.now();
+    const snap = store.getSnapshot(nowTs);
+    const libJson = store.serializeLibraryState();
     const ok1 = _writeStorage(VM.STORAGE_KEYS.MODE, snap.mode);
     const ok2 = _writeStorage(VM.STORAGE_KEYS.ACTIVE_SESSION, store.serializeCurrentSession());
-    const ok3 = _writeStorage(VM.STORAGE_KEYS.CARDS_STATE, store.serializeLibraryState());
+    const ok3 = _writeStorage(VM.STORAGE_KEYS.CARDS_STATE, libJson);
+    if (ok3) _writeStorage(CARDS_TS_KEY, nowTs);
     const ok4 = typeof store.serializeGateState === "function" ? _writeStorage(VM.STORAGE_KEYS.GATE_STATE, store.serializeGateState()) : true;
-    if (!ok1 || !ok2 || !ok3 || !ok4) {
-      _showStatus("저장 공간 부족으로 일부 변경사항이 저장되지 않았습니다. JSON 백업을 권장합니다.", true);
-      return false;
-    }
+    const hasIdb = Boolean(BlobStore && BlobStore.isSupported() && typeof BlobStore.putState === "function");
+    if (hasIdb) Promise.resolve().then(() => BlobStore.putState(VM.STORAGE_KEYS.CARDS_STATE, libJson, nowTs)).then((r) => { if (!ok3 && (!r || !r.ok)) _showStatus("저장 공간 부족(IDB/localStorage)으로 변경사항이 저장되지 않았습니다. JSON 백업을 권장합니다.", true); }).catch(() => { if (!ok3) _showStatus("저장 공간 부족으로 일부 변경사항이 저장되지 않았습니다.", true); });
+    if (!ok1 || !ok2 || (!ok3 && !hasIdb) || !ok4) { _showStatus("저장 공간 부족으로 일부 변경사항이 저장되지 않았습니다. JSON 백업을 권장합니다.", true); return false; }
     return true;
   }
 
   function _showStatus(msg, isError) {
     if (!el.statusBar) return;
-    if (!msg) {
-      el.statusBar.hidden = true;
-      el.statusBar.textContent = "";
-      return;
-    }
-    el.statusBar.hidden = false;
-    el.statusBar.dataset.tone = isError ? "error" : "info";
-    el.statusBar.textContent = msg;
+    if (!msg) { el.statusBar.hidden = true; el.statusBar.textContent = ""; return; }
+    el.statusBar.hidden = false; el.statusBar.dataset.tone = isError ? "error" : "info"; el.statusBar.textContent = msg;
   }
 
   function _openParentGate(targetMode) {
@@ -291,11 +294,10 @@
       }
       btn.addEventListener("click", () => {
         const effRating = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(rb.rating, Boolean(window.__braindeck && window.__braindeck.hintUsed)) : rb.rating;
-        const res = store.gradeCurrentCard(effRating, Date.now(), new Date().getTimezoneOffset());
+        const res = store.gradeCurrentCard(effRating, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal() });
         if (!res.ok) _showStatus(`평가 오류: ${res.error_code}`, true);
-        else _showStatus(effRating !== rb.rating ? "힌트를 확인해 [좋음] 간격으로 정직하게 기록했습니다." : "", false);
-        _persistState();
-        render();
+        else _showStatus(res.allDueCompleted ? "오늘 예정된 복습을 모두 마쳤습니다!" : (effRating !== rb.rating ? "힌트를 확인해 [좋음] 간격으로 정직하게 기록했습니다." : ""), false);
+        _persistState(); render();
       });
       el.ratingRow.appendChild(btn);
     });
@@ -385,9 +387,9 @@
       const snap = store.getSnapshot(Date.now());
       if (snap.answerRevealed && el.arenaSection && !el.arenaSection.hidden && snap.modeMeta.ratingButtons.some((b) => String(b.rating) === ev.key)) {
         const eff = window.BrainDeckV2CardPresenterVM ? window.BrainDeckV2CardPresenterVM.gradeWithHint(Number(ev.key), Boolean(window.__braindeck && window.__braindeck.hintUsed)) : Number(ev.key);
-        store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset());
-        _persistState();
-        render();
+        const res = store.gradeCurrentCard(eff, Date.now(), new Date().getTimezoneOffset(), { dailyGoal: _readDailyGoal() });
+        if (res.ok && res.allDueCompleted) _showStatus("오늘 예정된 복습을 모두 마쳤습니다!", false);
+        _persistState(); render();
       }
     }
   });
@@ -402,7 +404,7 @@
   }, 1000);
 
   window.__braindeck = {
-    version: "2.4.6",
+    version: "2.6.0",
     store,
     diag: store.buildDiagnostics(Date.now()),
     refreshDiag: () => {

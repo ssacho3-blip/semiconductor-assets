@@ -39,6 +39,7 @@
     const target = decks.find((d) => d.id === deckId);
     if (!target) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
     target.title = title;
+    target.editRev = (Number(target.editRev) || 0) + 1;
     return { ok: true, state: { ...state, decks }, title };
   }
 
@@ -68,7 +69,7 @@
     if (idx < 0) return { ok: false, error_code: "E_CARD_NOT_FOUND" };
     const hasHint = Boolean(patch && Object.prototype.hasOwnProperty.call(patch, "hint"));
     const hint = hasHint ? String(patch.hint || "").trim() : String(deck.cards[idx].hint || "");
-    deck.cards[idx] = { ...deck.cards[idx], front, back, hint, correctChoice: back };
+    deck.cards[idx] = { ...deck.cards[idx], front, back, hint, correctChoice: back, editRev: (Number(deck.cards[idx].editRev) || 0) + 1 };
     deck.cards[idx].choices = _rebuildChoices(deck.cards, idx);
     return { ok: true, state: { ...state, decks }, card: deck.cards[idx] };
   }

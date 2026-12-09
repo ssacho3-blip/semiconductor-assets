@@ -32,10 +32,63 @@
 
   let lastCardGuid = null;
   let padOpen = false;
-  let hintOpen = false;
+  let hintLevel = 0;
+  let lastSuggestedRating = 0;
+  let occRenderSeq = 0;
   let drawing = false;
   let swipeStartX = null;
   let swipeStartY = null;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function _renderArenaOcclusion(card, answerRevealed) {
+    let wrap = document.getElementById("v2-arena-occlusion-wrap");
+    const occ = card && card.occlusion && typeof card.occlusion === "object" ? card.occlusion : null;
+    if (!occ || !Array.isArray(occ.masks) || occ.masks.length === 0) {
+      if (wrap) wrap.hidden = true;
+      return;
+    }
+    if (!wrap && el.cardFront && el.cardFront.parentNode) {
+      wrap = document.createElement("div");
+      wrap.id = "v2-arena-occlusion-wrap";
+      wrap.className = "v2-occ-stage";
+      el.cardFront.insertAdjacentElement("afterend", wrap);
+    }
+    if (!wrap) return;
+    wrap.hidden = false;
+    wrap.innerHTML = "";
+    const img = document.createElement("img");
+    img.className = "v2-occ-img";
+    img.alt = "프린트 가림막 카드 이미지";
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("class", "v2-occ-svg");
+    svg.setAttribute("viewBox", "0 0 100000 100000");
+    svg.setAttribute("preserveAspectRatio", "none");
+    occ.masks.forEach((m) => {
+      const isTarget = m.id === occ.targetMaskId;
+      if (isTarget && answerRevealed) return;
+      const rect = document.createElementNS(SVG_NS, "rect");
+      rect.setAttribute("x", String(Number(m.x) || 0));
+      rect.setAttribute("y", String(Number(m.y) || 0));
+      rect.setAttribute("width", String(Number(m.w) || 12000));
+      rect.setAttribute("height", String(Number(m.h) || 6000));
+      rect.setAttribute("fill", isTarget ? "rgba(220,38,38,0.88)" : "rgba(15,23,42,0.82)");
+      rect.setAttribute("stroke", isTarget ? "#fef08a" : "#94a3b8");
+      rect.setAttribute("stroke-width", isTarget ? "450" : "250");
+      if (isTarget) rect.setAttribute("data-target", "true");
+      svg.appendChild(rect);
+    });
+    wrap.appendChild(img);
+    wrap.appendChild(svg);
+    const seq = (occRenderSeq += 1);
+    const BS = window.BrainDeckV2BlobStore;
+    if (occ.imageSrc && /^data:image\//i.test(occ.imageSrc)) {
+      img.src = occ.imageSrc;
+    } else if (occ.imageBlobKey && BS && typeof BS.getImage === "function") {
+      BS.getImage(occ.imageBlobKey).then((dataUrl) => {
+        if (seq === occRenderSeq && dataUrl && /^data:image\//i.test(dataUrl)) img.src = dataUrl;
+      });
+    }
+  }
 
   function _clearCanvas() {
     if (!el.padCanvas) return;
@@ -159,7 +212,8 @@
     const guid = card ? card.cardGuid : null;
     if (guid !== lastCardGuid) {
       lastCardGuid = guid;
-      hintOpen = false;
+      hintLevel = 0;
+      lastSuggestedRating = 0;
       bd.hintUsed = false;
       if (el.answerDetails) el.answerDetails.open = false;
       _clearCanvas();
@@ -169,14 +223,26 @@
         _speakCurrent(card, snap.mode);
       }
     }
-    const hasHint = Boolean(el.cardHint && el.cardHint.textContent && el.cardHint.textContent.trim());
-    if (el.cardHint) el.cardHint.hidden = !(hasHint && hintOpen);
+    const staticHint = card && card.hint ? String(card.hint).trim() : "";
+    const canHint = Boolean(card && (staticHint || (card.back && String(card.back).trim())));
+    if (el.cardHint) {
+      if (canHint && hintLevel > 0) {
+        const sHint = typeof SI.generateSocraticHint === "function"
+          ? SI.generateSocraticHint(card.front, card.back, staticHint, hintLevel)
+          : { text: staticHint };
+        el.cardHint.textContent = sHint.text;
+        el.cardHint.hidden = false;
+      } else {
+        el.cardHint.hidden = true;
+      }
+    }
     if (el.btnHintToggle) {
-      el.btnHintToggle.hidden = !(hasHint && !snap.answerRevealed);
-      el.btnHintToggle.textContent = hintOpen ? "힌트 숨기기" : "힌트 보기";
-      el.btnHintToggle.setAttribute("aria-pressed", hintOpen ? "true" : "false");
+      el.btnHintToggle.hidden = !(canHint && !snap.answerRevealed);
+      el.btnHintToggle.textContent = hintLevel === 0 ? "힌트 1단계" : hintLevel < 3 ? `힌트 ${hintLevel + 1}단계` : "힌트 숨기기";
+      el.btnHintToggle.setAttribute("aria-pressed", hintLevel > 0 ? "true" : "false");
     }
     if (card) _renderClozeFront(card, snap.answerRevealed);
+    _renderArenaOcclusion(card, snap.answerRevealed);
     if (el.padWrap) el.padWrap.hidden = !padOpen;
     if (el.typingRow) {
       const showTyping = prefs.studyStyle === "typing" || (prefs.studyStyle === "auto" && snap.mode === "pro");
@@ -205,6 +271,11 @@
       new Date().getTimezoneOffset()
     );
     row.querySelectorAll("button.v2-rate-btn").forEach((btn) => {
+      if (lastSuggestedRating > 0 && Number(btn.dataset.rating) === lastSuggestedRating) {
+        btn.dataset.recommended = "true";
+      } else {
+        delete btn.dataset.recommended;
+      }
       const lbl = previews[btn.dataset.rating];
       if (lbl) {
         const tag = document.createElement("span");
@@ -236,15 +307,16 @@
   function _submitTyping() {
     const snap = store.getSnapshot(Date.now());
     if (!snap.currentCard || !el.typingInput) return;
-    const res = SI.evaluateTypingAnswer(el.typingInput.value, snap.currentCard.back);
+    const res = SI.evaluateTypingAnswer(el.typingInput.value, snap.currentCard.back, snap.currentCard.front);
     if (res.empty) {
       bd.showStatus("답안을 입력해 주세요.", true);
       return;
     }
+    lastSuggestedRating = Number(res.suggestedRating) || 0;
     if (el.typingFeedback) {
-      el.typingFeedback.textContent = res.match
-        ? `정답입니다! (${res.targetAnswer})`
-        : `다시 확인하세요 · 정답: ${res.targetAnswer}`;
+      el.typingFeedback.textContent = res.feedback
+        ? `${res.feedback} · 정답: ${res.targetAnswer}`
+        : (res.match ? `정답입니다! (${res.targetAnswer})` : `다시 확인하세요 · 정답: ${res.targetAnswer}`);
       el.typingFeedback.dataset.tone = res.match ? "ok" : "error";
     }
     store.revealAnswer();
@@ -304,42 +376,46 @@
         bd.showStatus("먼저 프린트 사진 위의 가림막 박스를 1개 이상 확정해 주세요.", true);
         return;
       }
-      const allLabels = boxes.map((x, j) => x.label || `영역 ${j + 1}`);
-      const cards = boxes.map((b, idx) => {
-        const ans = allLabels[idx];
-        const choices = Array.from(new Set([ans, ...allLabels.filter((x) => x !== ans)])).slice(0, 4);
-        const q = b.quad || b;
-        const pctX = Math.round((Number(q.x) || 0) / 1000);
-        const pctY = Math.round((Number(q.y) || 0) / 1000);
-        return {
-          cardGuid: `occ_${Date.now()}_${idx + 1}`,
-          front: `프린트 가림막 #${idx + 1} · {{c1::${ans}::사진 가림막}}`,
-          back: `${ans} (영역 ${pctX}%, ${pctY}%)`,
-          hint: "이미지 가리기 변환 카드",
-          choices,
-          correctChoice: ans,
-          memory: { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 },
-        };
+      const deckTs = Date.now();
+      const deckId = `print_occ_${deckTs}`;
+      const rawImgSrc = typeof bd.getActiveOcclusionImageSrc === "function" ? String(bd.getActiveOcclusionImageSrc() || "") : "";
+      const BS = window.BrainDeckV2BlobStore;
+      const imageBlobKey = rawImgSrc ? `occ_deck_${deckId}` : "";
+      const inlineSrc = rawImgSrc && (!BS || rawImgSrc.length <= BS.INLINE_THRESHOLD) ? rawImgSrc : "";
+      const needsIdbCommit = Boolean(rawImgSrc && !inlineSrc);
+      const commitImageStep = imageBlobKey && BS && typeof BS.putImage === "function"
+        ? Promise.resolve().then(() => BS.putImage(imageBlobKey, rawImgSrc)).catch(() => false)
+        : Promise.resolve(!needsIdbCommit);
+      commitImageStep.then((imgOk) => {
+        if (needsIdbCommit && !imgOk) { bd.showStatus("대용량 프린트 이미지 저장 실패(IDB). 덱 저장을 중단했습니다.", true); return; }
+        const normMasks = boxes.map((b, j) => {
+          const q = b.quad || b;
+          return { id: String(b.maskId || `m_${j + 1}`), x: Number(q.x) || 0, y: Number(q.y) || 0, w: Number(q.w) || 12000, h: Number(q.h) || 6000, label: b.label || `영역 ${j + 1}` };
+        });
+        const allLabels = normMasks.map((m) => m.label);
+        const cards = normMasks.map((m, idx) => {
+          const ans = m.label;
+          const choices = typeof SI.buildBalancedChoices === "function" ? SI.buildBalancedChoices(ans, allLabels, `occ_${deckTs}_${idx}_${ans}`, 4) : [ans];
+          return {
+            cardGuid: `occ_${deckTs}_${idx + 1}`, front: `프린트 이미지 가림막 #${idx + 1}`, back: ans, hint: `가려진 영역 #${idx + 1}`,
+            choices, correctChoice: ans, occlusion: { imageBlobKey: imgOk ? imageBlobKey : "", imageSrc: inlineSrc, targetMaskId: m.id, masks: normMasks },
+            memory: { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0 },
+          };
+        });
+        store.upsertDeck({ id: deckId, title: `프린트 가림막 덱 (${cards.length}장)`, category: "내 프린트", source: "print_occlusion", cards }, true);
+        const snap = store.getSnapshot(Date.now());
+        store.navigate(snap.mode === "student" ? "/student/review" : "/pro/review", Date.now(), "nav");
+        bd.persistState();
+        bd.showStatus(`이미지 가리기 ${cards.length}장을 내 덱으로 저장했습니다!`, false);
+        bd.render();
       });
-      store.upsertDeck({
-        id: `print_occ_${Date.now()}`,
-        title: `프린트 가림막 덱 (${cards.length}장)`,
-        category: "내 프린트",
-        source: "print_occlusion",
-        cards,
-      }, true);
-      const snap = store.getSnapshot(Date.now());
-      store.navigate(snap.mode === "student" ? "/student/review" : "/pro/review", Date.now(), "nav");
-      bd.persistState();
-      bd.showStatus(`이미지 가리기 ${cards.length}장을 내 덱으로 저장했습니다!`, false);
-      bd.render();
     });
   }
 
   if (el.btnHintToggle) {
     el.btnHintToggle.addEventListener("click", () => {
-      hintOpen = !hintOpen;
-      if (hintOpen) bd.hintUsed = true;
+      hintLevel = (hintLevel + 1) % 4;
+      if (hintLevel > 0) bd.hintUsed = true;
       _renderEnhancements(store.getSnapshot(Date.now()));
     });
   }

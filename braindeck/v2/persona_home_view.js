@@ -68,20 +68,11 @@
   function _syncAndroidWidget(snap) {
     const bridge = window.BrainDeckAndroidBridge;
     if (!bridge || typeof bridge.writeWidgetStateJson !== "function") return;
-    const dueCards = snap.decks.reduce((acc, d) => acc + d.cards.length, 0);
-    const fingerprint = `${snap.mode}|${snap.activeDeckTitle}|${dueCards}|${snap.reviewHistory.length}|${snap.session.status}`;
+    const widgetObj = HomeVM.buildWidgetStatePayload(snap, Date.now());
+    const fingerprint = `${widgetObj.mode}|${widgetObj.activeDeckTitle}|${widgetObj.totalCards}|${widgetObj.dueTodayCount}|${widgetObj.completedReviews}|${widgetObj.sessionStatus}`;
     if (fingerprint === lastWidgetFingerprint) return;
     lastWidgetFingerprint = fingerprint;
-    const payload = JSON.stringify({
-      schema: "braindeck.v2.widget.s3",
-      mode: snap.mode,
-      activeDeckTitle: snap.activeDeckTitle,
-      totalCards: dueCards,
-      completedReviews: snap.reviewHistory.length,
-      sessionStatus: snap.session.status,
-      updatedAtMs: Date.now(),
-    });
-    try { bridge.writeWidgetStateJson(payload); } catch (_e) {}
+    try { bridge.writeWidgetStateJson(JSON.stringify(widgetObj)); } catch (_e) {}
   }
 
   function _startKidsMission(mission) {

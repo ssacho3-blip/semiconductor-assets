@@ -3,21 +3,11 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(
-      require("../domain/route_guard.js"),
-      require("../domain/parental_gate.js"),
-      require("../domain/mini_session_fsm.js"),
-      require("./fsrs_preview_viewmodel.js")
-    );
+    module.exports = factory(require("../domain/route_guard.js"), require("../domain/parental_gate.js"), require("../domain/mini_session_fsm.js"), require("./fsrs_preview_viewmodel.js"), require("../domain/study_interactions.js"));
   } else {
-    root.BrainDeckV2ShellViewModel = factory(
-      root.BrainDeckV2RouteGuard,
-      root.BrainDeckV2ParentalGate,
-      root.BrainDeckV2MiniSession,
-      root.BrainDeckV2FsrsPreviewVM
-    );
+    root.BrainDeckV2ShellViewModel = factory(root.BrainDeckV2RouteGuard, root.BrainDeckV2ParentalGate, root.BrainDeckV2MiniSession, root.BrainDeckV2FsrsPreviewVM, root.BrainDeckV2StudyInteractions);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (RouteGuard, ParentalGate, MiniSession, FsrsHelper) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (RouteGuard, ParentalGate, MiniSession, FsrsHelper, StudyInteractions) {
   "use strict";
 
   const STORAGE_KEYS = Object.freeze({
@@ -98,6 +88,7 @@
     return list.map((c) => ({
       ...c,
       choices: Array.isArray(c.choices) ? c.choices.slice() : undefined,
+      occlusion: c.occlusion && typeof c.occlusion === "object" ? { ...c.occlusion, masks: Array.isArray(c.occlusion.masks) ? c.occlusion.masks.map((m) => ({ ...m })) : [] } : undefined,
       memory: { state: "new", stability: 0, difficulty: 0, reps: 0, lapses: 0, ...(c.memory || {}) },
     }));
   }
@@ -136,6 +127,7 @@
     let lastReviewOutcome = null;
     let lastError = null;
     let fsrsWriteCount = 0;
+    let dailyQueueCompleted = false;
 
     function _getActiveDeck() {
       const found = decks.find((d) => d.id === activeDeckId);
@@ -164,7 +156,7 @@
         session: sessionState, sessionClock: MiniSession.formatRemainingClock(sessionState.remainingMs),
         sessionProgressPct: progressPct, decks,
         activeDeckId: activeDeck ? activeDeck.id : "", activeDeckTitle: activeDeck ? activeDeck.title : "",
-        cardIndex: cardPos, totalCards: cards.length, currentCard,
+        cardIndex: cardPos, totalCards: cards.length, currentCard, dailyQueueCompleted,
         answerRevealed, selectedChoice, reviewHistory, lastReviewOutcome, fsrsWriteCount, lastError, capabilities,
       });
     }
@@ -173,7 +165,7 @@
       const found = decks.find((d) => d.id === deckId);
       if (!found) return { ok: false, error_code: "E_DECK_NOT_FOUND" };
       activeDeckId = found.id;
-      activeCardIndex = 0;
+      activeCardIndex = 0; dailyQueueCompleted = false;
       answerRevealed = false;
       selectedChoice = null;
       return { ok: true, deckId: found.id };
@@ -204,7 +196,7 @@
       } else { decks.push(cleanDeck); }
       if (activate !== false) {
         activeDeckId = cleanDeck.id;
-        activeCardIndex = 0;
+        activeCardIndex = 0; dailyQueueCompleted = false;
         answerRevealed = false;
         selectedChoice = null;
       }
@@ -218,7 +210,8 @@
       const deck = _getActiveDeck();
       const ts = typeof nowMs === "number" && Number.isFinite(nowMs) ? Math.floor(nowMs) : 0;
       const distractors = deck.cards.map((c) => c.correctChoice || c.back).filter((x) => x && x !== b);
-      const uniqueChoices = Array.from(new Set([b, ...distractors])).slice(0, 4);
+      const uniqueChoices = StudyInteractions && typeof StudyInteractions.buildBalancedChoices === "function"
+        ? StudyInteractions.buildBalancedChoices(b, distractors, `custom_${ts}_${deck.cards.length + 1}_${f}`, 4) : Array.from(new Set([b, ...distractors])).slice(0, 4);
       const newCard = {
         cardGuid: `custom_${ts}_${deck.cards.length + 1}`,
         front: f, back: b, hint: String(hint || "").trim() || "내가 만든 카드",
@@ -365,7 +358,7 @@
       return { ok: true, flag };
     }
 
-    function gradeCurrentCard(rating, nowMs, tzOffsetMin) {
+    function gradeCurrentCard(rating, nowMs, tzOffsetMin, queueOpts) {
       const deck = _getActiveDeck();
       const cards = deck ? deck.cards : [];
       if (cards.length === 0) return { ok: false, error_code: "E_NO_CARDS" };
@@ -390,6 +383,9 @@
           ? { ...outcome.memory, lastReviewMs: safeNow, dueMs: FsrsHelper ? FsrsHelper.computeNextDueMs(safeNow, outcome.scheduled_days) : 0 }
           : { ...outcome.memory };
         cards[idx] = { ...card, memory: nextMem };
+        if (typeof card.cardGuid === "string" && card.cardGuid.trim().length > 0) {
+          decks.forEach((d) => { if (d.id !== deck.id) d.cards.forEach((c, ci) => { if (c && c.cardGuid === card.cardGuid) d.cards[ci] = { ...c, memory: { ...nextMem } }; }); });
+        }
         fsrsWriteCount += 1;
         reviewHistory.push({ deckId: deck.id, cardGuid: card.cardGuid, rating, ts: safeNow });
         if (reviewHistory.length > MAX_REVIEW_HISTORY) reviewHistory = reviewHistory.slice(-MAX_REVIEW_HISTORY);
@@ -403,8 +399,13 @@
       }
 
       lastReviewOutcome = outcome;
-      const nextDueIdx = FsrsHelper ? FsrsHelper.selectNextDueCardIndex(cards, idx, nowMs) : -1;
-      const allDueCompleted = nextDueIdx < 0 && typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0;
+      const dailyGoal = queueOpts && Number.isFinite(queueOpts.dailyGoal) && queueOpts.dailyGoal > 0 ? queueOpts.dailyGoal : 0;
+      const hasDailyCounter = Boolean(FsrsHelper && typeof FsrsHelper.countReviewedToday === "function");
+      const hasDueSelector = Boolean(FsrsHelper && typeof FsrsHelper.selectNextDueCardIndex === "function") && (dailyGoal <= 0 || hasDailyCounter);
+      const reviewedToday = dailyGoal > 0 && hasDailyCounter ? FsrsHelper.countReviewedToday(reviewHistory, nowMs, tzOffsetMin) : 0;
+      const nextDueIdx = hasDueSelector ? FsrsHelper.selectNextDueCardIndex(cards, idx, nowMs, dailyGoal > 0 ? { dailyGoal, reviewedTodayCount: reviewedToday } : null) : -1;
+      const allDueCompleted = hasDueSelector && nextDueIdx < 0 && typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0;
+      dailyQueueCompleted = allDueCompleted;
       activeCardIndex = nextDueIdx >= 0 ? nextDueIdx : (idx + 1) % cards.length;
       answerRevealed = false;
       selectedChoice = null;

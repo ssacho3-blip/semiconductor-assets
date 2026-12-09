@@ -131,7 +131,13 @@
     const checksum = _fnv1a32Hex(encoded);
     const token = `${PREFIX}${checksum}.${encoded}`;
     if (token.length > MAX_TOKEN_LEN) return { ok: false, error_code: "E_TOKEN_TOO_LARGE" };
-    return { ok: true, token, cardCount: rows.length, truncated: deck.cards.length > MAX_CARDS };
+    return {
+      ok: true,
+      token,
+      cardCount: rows.length,
+      truncated: deck.cards.length > MAX_CARDS,
+      omittedCount: Math.max(0, deck.cards.length - MAX_CARDS),
+    };
   }
 
   function decodeShareDeck(rawToken) {
@@ -189,5 +195,60 @@
     };
   }
 
-  return Object.freeze({ PREFIX, MAX_CARDS, MAX_TOKEN_LEN, encodeShareDeck, decodeShareDeck });
+  const REPORT_PREFIX = "bdreport1:";
+
+  function encodeProgressReport(summary) {
+    if (!summary || typeof summary !== "object") return { ok: false, error_code: "E_INVALID_REPORT" };
+    const completedCards = Math.max(0, Math.floor(Number(summary.completedCards) || 0));
+    const accuracyPct = summary.accuracyPct === null || typeof summary.accuracyPct === "undefined"
+      ? null : Math.max(0, Math.min(100, Math.round(Number(summary.accuracyPct) || 0)));
+    const payload = JSON.stringify({
+      v: 1,
+      l: String(summary.learner || "학습자").trim().slice(0, 32),
+      d: String(summary.deckTitle || "오늘의 숙제").trim().slice(0, 80),
+      n: completedCards,
+      a: accuracyPct,
+      t: Math.max(0, Math.floor(Number(summary.ts) || 0)),
+    });
+    const encoded = _toBase64Url(_utf8ToBytes(payload));
+    const checksum = _fnv1a32Hex(encoded);
+    return { ok: true, token: `${REPORT_PREFIX}${checksum}.${encoded}` };
+  }
+
+  function decodeProgressReport(rawToken) {
+    if (typeof rawToken !== "string") return { ok: false, error_code: "E_INVALID_TOKEN" };
+    const trimmed = rawToken.trim();
+    if (!trimmed.startsWith(REPORT_PREFIX) || trimmed.length > 2048) return { ok: false, error_code: "E_UNSUPPORTED" };
+    const body = trimmed.slice(REPORT_PREFIX.length);
+    const dot = body.indexOf(".");
+    if (dot !== 8) return { ok: false, error_code: "E_INVALID_TOKEN" };
+    const checksum = body.slice(0, 8).toLowerCase();
+    const b64 = body.slice(9);
+    if (!b64 || !/^[0-9a-f]{8}$/.test(checksum)) return { ok: false, error_code: "E_INVALID_TOKEN" };
+    if (_fnv1a32Hex(b64) !== checksum) return { ok: false, error_code: "E_CHECKSUM" };
+    const bytes = _fromBase64Url(b64);
+    const jsonStr = bytes ? _bytesToUtf8(bytes) : null;
+    if (!jsonStr) return { ok: false, error_code: "E_INVALID_ENCODING" };
+    try {
+      const p = JSON.parse(jsonStr);
+      if (!p || p.v !== 1 || typeof p.n !== "number") return { ok: false, error_code: "E_CORRUPT_PAYLOAD" };
+      return {
+        ok: true,
+        report: {
+          learner: String(p.l || "학습자"),
+          deckTitle: String(p.d || "오늘의 숙제"),
+          completedCards: Math.max(0, Math.floor(p.n)),
+          accuracyPct: typeof p.a === "number" ? Math.max(0, Math.min(100, Math.round(p.a))) : null,
+          ts: Math.max(0, Math.floor(Number(p.t) || 0)),
+        },
+      };
+    } catch (_e) {
+      return { ok: false, error_code: "E_CORRUPT_PAYLOAD" };
+    }
+  }
+
+  return Object.freeze({
+    PREFIX, REPORT_PREFIX, MAX_CARDS, MAX_TOKEN_LEN,
+    encodeShareDeck, decodeShareDeck, encodeProgressReport, decodeProgressReport,
+  });
 });

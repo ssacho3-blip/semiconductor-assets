@@ -129,11 +129,135 @@
     });
   }
 
+  function buildWidgetStatePayload(snap, nowMs) {
+    const decks = Array.isArray(snap && snap.decks) ? snap.decks : [];
+    const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+    let totalCards = 0;
+    let dueTodayCount = 0;
+    for (let i = 0; i < decks.length; i += 1) {
+      const d = decks[i];
+      if (!d || d.source === "weak_focus") continue;
+      const cards = Array.isArray(d.cards) ? d.cards : [];
+      totalCards += cards.length;
+      for (let j = 0; j < cards.length; j += 1) {
+        const card = cards[j];
+        if (!card || typeof card !== "object") continue;
+        const mem = card.memory && typeof card.memory === "object" ? card.memory : {};
+        const isNew = (Number(mem.reps) || 0) <= 0 || mem.state === "new";
+        const hasRawDue = Object.prototype.hasOwnProperty.call(mem, "dueMs") && typeof mem.dueMs !== "undefined";
+        const validDue = typeof mem.dueMs === "number" && Number.isFinite(mem.dueMs) && mem.dueMs >= 0;
+        if (!isNew && hasRawDue && !validDue) continue;
+        const dueMs = validDue && mem.dueMs > 0 ? mem.dueMs : 0;
+        if (safeNow <= 0 || dueMs <= safeNow) dueTodayCount += 1;
+      }
+    }
+    const history = Array.isArray(snap && snap.reviewHistory) ? snap.reviewHistory : [];
+    return Object.freeze({
+      schema: "braindeck.v2.widget.s3",
+      mode: snap && snap.mode ? snap.mode : "kids",
+      activeDeckTitle: snap && snap.activeDeckTitle ? snap.activeDeckTitle : "",
+      totalCards,
+      dueTodayCount,
+      completedReviews: history.length,
+      sessionStatus: snap && snap.session ? snap.session.status : "idle",
+      updatedAtMs: safeNow,
+    });
+  }
+
+  function computeExamStudyPlan(snap, examGoal, todayIsoDate, nowMs, currentDailyGoal) {
+    const dday = computeExamDDay(examGoal && examGoal.dateIso ? examGoal.dateIso : "", todayIsoDate);
+    const decks = Array.isArray(snap && snap.decks) ? snap.decks : [];
+    const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+    const baseGoal = Number.isFinite(currentDailyGoal) && currentDailyGoal > 0 ? Math.floor(currentDailyGoal) : 20;
+    let unlearnedCount = 0;
+    let overdueCount = 0;
+    for (let i = 0; i < decks.length; i += 1) {
+      const d = decks[i];
+      if (!d || d.source === "weak_focus") continue;
+      const cards = Array.isArray(d.cards) ? d.cards : [];
+      for (let j = 0; j < cards.length; j += 1) {
+        const c = cards[j];
+        if (!c || typeof c !== "object") continue;
+        const mem = c.memory && typeof c.memory === "object" ? c.memory : {};
+        const reps = Number(mem.reps) || 0;
+        if (reps <= 0 || mem.state === "new") {
+          unlearnedCount += 1;
+        } else if (safeNow > 0 && typeof mem.dueMs === "number" && Number.isFinite(mem.dueMs) && mem.dueMs > 0 && mem.dueMs <= safeNow) {
+          overdueCount += 1;
+        }
+      }
+    }
+    const remainingWork = unlearnedCount + overdueCount;
+    const studyDays = dday.configured && Number.isInteger(dday.daysLeft) && dday.daysLeft > 1 ? dday.daysLeft - 1 : 1;
+    const allCompleted = remainingWork === 0;
+    const rawDaily = remainingWork > 0 ? Math.ceil(remainingWork / studyDays) : 0;
+    const recommendedDailyGoal = allCompleted ? 0 : Math.max(10, Math.min(100, rawDaily));
+    const uncoveredByCap = allCompleted ? 0 : Math.max(0, remainingWork - recommendedDailyGoal * studyDays);
+    const estimatedMinutesPerDay = allCompleted ? 0 : Math.max(3, Math.ceil(recommendedDailyGoal * 0.45));
+    const backlogNeedsDecompression = overdueCount > Math.max(20, baseGoal * 2);
+    return Object.freeze({
+      configured: dday.configured,
+      daysLeft: dday.daysLeft,
+      ddayLabel: dday.label,
+      allCompleted,
+      unlearnedCount,
+      overdueCount,
+      dueTodayCount: remainingWork,
+      recommendedDailyGoal,
+      uncoveredByCap,
+      estimatedMinutesPerDay,
+      backlogNeedsDecompression,
+    });
+  }
+
+  function planBacklogDecompression(decks, nowMs, dailyCap, horizonDays) {
+    const safeDecks = Array.isArray(decks) ? decks : [];
+    const safeNow = typeof nowMs === "number" && Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+    const cap = Number.isFinite(dailyCap) && dailyCap > 0 ? Math.floor(dailyCap) : 20;
+    const horizon = Number.isFinite(horizonDays) && horizonDays > 0 ? Math.min(14, Math.floor(horizonDays)) : 5;
+    const DAY_MS = 86_400_000;
+    const overdue = [];
+    for (let i = 0; i < safeDecks.length; i += 1) {
+      const d = safeDecks[i];
+      if (!d || d.source === "weak_focus") continue;
+      const cards = Array.isArray(d.cards) ? d.cards : [];
+      for (let j = 0; j < cards.length; j += 1) {
+        const c = cards[j];
+        if (!c || typeof c !== "object" || !c.cardGuid) continue;
+        const mem = c.memory && typeof c.memory === "object" ? c.memory : {};
+        const reps = Number(mem.reps) || 0;
+        const dueMs = typeof mem.dueMs === "number" && Number.isFinite(mem.dueMs) ? mem.dueMs : 0;
+        if (reps > 0 && dueMs > 0 && safeNow > 0 && dueMs <= safeNow) {
+          const overdueDays = (safeNow - dueMs) / DAY_MS;
+          const stab = Math.max(0.5, Number(mem.stability) || 1);
+          overdue.push({ deckId: d.id, cardGuid: c.cardGuid, urgency: overdueDays / stab, dueMs });
+        }
+      }
+    }
+    overdue.sort((a, b) => (b.urgency !== a.urgency ? b.urgency - a.urgency : a.dueMs - b.dueMs));
+    const todayItems = overdue.slice(0, cap);
+    const deferred = overdue.slice(cap);
+    const schedule = deferred.map((item, idx) => {
+      const dayOffset = (idx % horizon) + 1;
+      return { deckId: item.deckId, cardGuid: item.cardGuid, dayOffset, targetDueMs: safeNow + dayOffset * DAY_MS };
+    });
+    return Object.freeze({
+      totalOverdue: overdue.length,
+      todayCount: todayItems.length,
+      deferredCount: deferred.length,
+      horizonDays: horizon,
+      schedule,
+    });
+  }
+
   return Object.freeze({
     STAMP_SLOTS,
     computeExamDDay,
     buildKidsHomeModel,
     buildStudentHomeModel,
     buildProHomeModel,
+    buildWidgetStatePayload,
+    computeExamStudyPlan,
+    planBacklogDecompression,
   });
 });

@@ -331,18 +331,20 @@
   if (el.btnExportBackup) {
     el.btnExportBackup.addEventListener("click", () => {
       const bridge = window.BrainDeckV2NativeBridge;
-      if (!bridge || typeof bridge.exportJsonBackup !== "function") {
-        bd.showStatus("백업 모듈이 로드되지 않았습니다.", true);
-        return;
-      }
-      bridge.exportJsonBackup(store.serializeLibraryState(), "braindeck-v2-backup.json").then((res) => {
-        if (res && res.ok) {
-          bd.showStatus("V2 학습 데이터 백업(braindeck-v2-backup.json)을 저장했습니다.", false);
-        } else if (res && res.canceled) {
-          bd.showStatus("백업 파일 저장을 취소했습니다.", false);
-        } else {
-          bd.showStatus(`백업 저장 실패 (${(res && res.error) || "E_EXPORT_FAILED"})`, true);
-        }
+      if (!bridge || typeof bridge.exportJsonBackup !== "function") { bd.showStatus("백업 모듈이 로드되지 않았습니다.", true); return; }
+      const BS = window.BrainDeckV2BlobStore;
+      const libJson = store.serializeLibraryState();
+      const keys = BS && typeof BS.collectReferencedImageKeys === "function" ? BS.collectReferencedImageKeys(store.getSnapshot(Date.now()).decks) : [];
+      const packPromise = keys.length > 0 && BS && typeof BS.exportMediaMap === "function"
+        ? BS.exportMediaMap(keys).then((mRes) => (!mRes.ok ? { blocked: true, missing: mRes.missingKeys } : { blocked: false, payload: BS.buildBackupEnvelope(libJson, mRes.mediaBlobs) }))
+        : Promise.resolve({ blocked: false, payload: libJson });
+      packPromise.then((packed) => {
+        if (packed.blocked) { bd.showStatus(`백업 중단: 이미지 누락 (${packed.missing.join(", ")})`, true); return; }
+        bridge.exportJsonBackup(packed.payload, "braindeck-v2-backup.json").then((res) => {
+          if (res && res.ok) bd.showStatus("V2 학습 데이터 백업(braindeck-v2-backup.json)을 저장했습니다.", false);
+          else if (res && res.canceled) bd.showStatus("백업 파일 저장을 취소했습니다.", false);
+          else bd.showStatus(`백업 저장 실패 (${(res && res.error) || "E_EXPORT_FAILED"})`, true);
+        });
       });
     });
   }
@@ -350,28 +352,27 @@
   if (el.btnImportBackup) {
     el.btnImportBackup.addEventListener("click", () => {
       const bridge = window.BrainDeckV2NativeBridge;
-      if (!bridge || typeof bridge.importJsonBackup !== "function") {
-        bd.showStatus("백업 복원 모듈이 로드되지 않았습니다.", true);
-        return;
-      }
+      if (!bridge || typeof bridge.importJsonBackup !== "function") { bd.showStatus("백업 복원 모듈이 로드되지 않았습니다.", true); return; }
+      const BS = window.BrainDeckV2BlobStore;
       bridge.importJsonBackup().then((res) => {
-        if (!res || res.canceled) {
-          if (res && res.canceled) bd.showStatus("백업 복원을 취소했습니다.", false);
-          return;
-        }
-        if (!res.ok || typeof res.data !== "string") {
-          bd.showStatus(`백업 파일 읽기 실패 (${res.error || "E_IMPORT_FAILED"})`, true);
-          return;
-        }
-        const hyd = store.hydrateLibraryState(res.data);
-        if (!hyd || !hyd.ok) {
-          bd.showStatus(`손상되었거나 유효하지 않은 V2 백업 파일입니다 (${(hyd && hyd.error_code) || "E_CORRUPT_BACKUP"}).`, true);
-          return;
-        }
-        if (bd.persistState()) {
-          bd.showStatus(`V2 백업 복원 완료 (${hyd.deckCount}개 덱 불러옴).`, false);
-        }
-        bd.render();
+        if (!res || res.canceled) { if (res && res.canceled) bd.showStatus("백업 복원을 취소했습니다.", false); return; }
+        if (!res.ok || typeof res.data !== "string") { bd.showStatus(`백업 파일 읽기 실패 (${res.error || "E_IMPORT_FAILED"})`, true); return; }
+        const env = BS && typeof BS.parseBackupEnvelope === "function" ? BS.parseBackupEnvelope(res.data) : { ok: true, libraryJson: res.data, mediaBlobs: {} };
+        if (!env.ok) { bd.showStatus(`손상되었거나 유효하지 않은 V2 백업 파일입니다 (${env.error_code || "E_CORRUPT_BACKUP"}).`, true); return; }
+        const staged = BS && typeof BS.stageRemappedBackup === "function" ? BS.stageRemappedBackup(env) : { ok: true, libraryJson: env.libraryJson, stagedMediaBlobs: env.mediaBlobs };
+        if (!staged.ok) { bd.showStatus("백업 미디어 스테이징 실패(E_STAGE_BACKUP).", true); return; }
+        const mediaStep = BS && typeof BS.importMediaMap === "function" ? BS.importMediaMap(staged.stagedMediaBlobs) : Promise.resolve({ ok: true, writtenKeys: [] });
+        mediaStep.then((mRes) => {
+          if (!mRes || !mRes.ok) { bd.showStatus("백업 이미지 저장 실패로 복원을 중단했습니다(기존 데이터 보존).", true); return; }
+          const hyd = store.hydrateLibraryState(staged.libraryJson);
+          if (!hyd || !hyd.ok) {
+            if (BS && typeof BS.deleteImage === "function") mRes.writtenKeys.forEach((k) => BS.deleteImage(k));
+            bd.showStatus(`손상되었거나 유효하지 않은 V2 백업 파일입니다 (${(hyd && hyd.error_code) || "E_CORRUPT_BACKUP"}).`, true);
+            return;
+          }
+          if (bd.persistState()) bd.showStatus(`V2 백업 복원 완료 (${hyd.deckCount}개 덱 불러옴).`, false);
+          bd.render();
+        });
       });
     });
   }

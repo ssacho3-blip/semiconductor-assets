@@ -426,6 +426,7 @@
     window.__braindeck.printStore = printStore;
     window.__braindeck.renderPrintStudio = renderPrintStudio;
     window.__braindeck.loadOcclusionImageSource = loadOcclusionImageSource;
+    window.__braindeck.getActiveOcclusionImageSrc = () => activeImageSrc;
     window.__braindeck.diag = {
       ...window.__braindeck.diag,
       print: "ok",
