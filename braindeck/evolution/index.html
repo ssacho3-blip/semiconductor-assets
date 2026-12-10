@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BrainDeck 개발 진화 대시보드 (2026-10-19 ~ 2026-12-10)</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="topbar">
+        <div>
+          <div class="brand-kicker">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="meta-period">2026-10-19 ~ 2026-12-10</span>
+            <span>·</span>
+            <span id="meta-commits-range">d5c3eb9 → 27bfab1</span>
+          </div>
+          <h1 id="meta-title">BrainDeck 개발 진화 아카이브</h1>
+          <p class="topbar-sub" id="meta-subtitle">FSRS-6 · Rust/WASM · 3-Mode 집중 암기 플랫폼 개발 연대기</p>
+        </div>
+        <div class="meta-strip">
+          <span class="stamp ok" id="stamp-ci">CI PASS · #48496849993</span>
+          <span class="stamp" id="stamp-live">LIVE v2.8.0 (b230) · OTA 44/44</span>
+          <span class="stamp" id="stamp-verified">VERIFIED · 0 FABRICATED</span>
+        </div>
+      </header>
+
+      <section aria-label="핵심 실측 지표" class="kpi-grid" id="kpi-grid"></section>
+
+      <section class="section" aria-label="품질 진화 및 개발 리듬">
+        <div class="moment-grid">
+          <article class="card">
+            <div class="section-head">
+              <h2 class="section-title">4대 프론티어 모델 냉혹 평가 진화</h2>
+              <p class="section-caption">Round 1 (30.5점) → Round 4 (94.4점 · SHIP)</p>
+            </div>
+            <div class="round-tabs" id="audit-round-tabs" role="tablist" aria-label="감사 라운드 선택"></div>
+            <div class="audit-svg-wrap" id="audit-svg-wrap"></div>
+            <div class="axis-list" id="audit-axis-list"></div>
+            <div class="model-chips" id="audit-model-chips"></div>
+          </article>
+
+          <article class="card">
+            <div class="section-head">
+              <h2 class="section-title">53일간 124커밋 릴리즈 리듬 &amp; 코드베이스 구성</h2>
+              <p class="section-caption" id="cadence-caption">막대를 클릭하면 해당 날짜 마일스톤을 표시합니다</p>
+            </div>
+            <div class="cadence-summary" id="cadence-summary"></div>
+            <div class="cadence-bars" id="cadence-bars" role="list" aria-label="일자별 커밋 수"></div>
+            <div class="cadence-axis">
+              <span>10/19 (Phase 1)</span>
+              <span>11/01 (IP 클린룸)</span>
+              <span>12/02 (V2.0)</span>
+              <span>12/10 (V2.8)</span>
+            </div>
+            <div class="cadence-readout" id="cadence-readout"></div>
+            <div class="stack-list" id="stack-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" aria-label="Phase 1~11 전체 진화 연대기">
+        <div class="section-head">
+          <h2 class="section-title">Phase 1 ~ Phase 11 개발 연대기</h2>
+          <p class="section-caption" id="phase-count-caption"></p>
+        </div>
+        <div class="filter-bar">
+          <div class="filter-pills" id="phase-filter-pills" role="group" aria-label="영역 필터"></div>
+          <input
+            type="search"
+            id="phase-search-input"
+            class="search-input"
+            placeholder="키워드 검색 (예: WASM, 한자, OTA, Dual-Clock)"
+            aria-label="연대기 검색"
+          />
+        </div>
+        <div class="phase-list" id="phase-list"></div>
+      </section>
+
+      <section class="section" aria-label="콘텐츠 정제 및 변이 테스트 실증">
+        <div class="proof-grid">
+          <article class="card">
+            <div class="section-head">
+              <h2 class="section-title">콘텐츠·보안·게이트 전후 실증</h2>
+              <p class="section-caption">발견된 결함을 0건으로 닫은 정량 기록</p>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>점검 항목</th>
+                  <th>개선 전</th>
+                  <th>현재 (실측)</th>
+                </tr>
+              </thead>
+              <tbody id="qa-proof-tbody"></tbody>
+            </table>
+          </article>
+
+          <article class="card">
+            <div class="section-head">
+              <h2 class="section-title">변이 테스트 게이트 (M1 ~ M15)</h2>
+              <p class="section-caption" id="mutant-summary-caption"></p>
+            </div>
+            <div class="filter-pills" id="mutant-filter-pills" style="margin-bottom: 12px"></div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>대상 모듈 및 주입 결함</th>
+                  <th>러너</th>
+                  <th>결과</th>
+                </tr>
+              </thead>
+              <tbody id="mutant-tbody"></tbody>
+            </table>
+          </article>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span id="footer-source">데이터 출처: BrainDeck Git History (124 commits), DEVELOPMENT_HISTORY_MASTER.md, V2_RELEASE_MANIFEST.json, run_v2_mutation_suite.py</span>
+        <span class="num" id="footer-collected"></span>
+      </footer>
+    </main>
+
+    <script src="./evolution_data.js"></script>
+    <script src="./evolution_viewmodel.js"></script>
+    <script src="./evolution_view.js"></script>
+  </body>
+</html>
