@@ -7,7 +7,7 @@ import {
   formatOptionalMetric,
   summarizeDueCards,
 } from "./voxprep-viewmodel.js";
-import { $, apiForm, apiJson, escapeHtml, getApiBaseUrl, setApiBaseUrl } from "./api-client.js";
+import { $, apiForm, apiJson, escapeHtml, getApiBaseUrl, setApiBaseUrl, showToast } from "./api-client.js";
 import {
   MicrophoneRecorder,
   drawDualShadowCanvas,
@@ -70,7 +70,7 @@ export function initShadowAndFsrsView({ getProfileId, onActivityChanged }) {
             await refreshFsrsCards();
             onActivityChanged?.();
           } catch (err) {
-            alert(`복습 기록 실패: ${err.message}`);
+            showToast(`복습 기록 실패: ${err.message}`, "crit");
           }
         });
       });
@@ -200,7 +200,7 @@ export function initShadowAndFsrsView({ getProfileId, onActivityChanged }) {
       await shadowRec.start();
       $("recordShadowBtn").textContent = "쉐도잉 녹음 중지 · 비교";
     } catch (err) {
-      alert(`쉐도잉 마이크 오류: ${err.message}`);
+      showToast(`쉐도잉 마이크 오류: ${err.message}`, "crit");
     }
   });
 
@@ -210,52 +210,64 @@ export function initShadowAndFsrsView({ getProfileId, onActivityChanged }) {
     const meaning_ko = $("newCardMeaning").value.trim();
     const example_en = $("newCardExample").value.trim();
     if (!expression || !meaning_ko) return;
-    await apiJson(
-      "/api/v1/cards",
-      { method: "POST", body: JSON.stringify({ profile_id: getProfileId(), expression, meaning_ko, example_en }) },
-      getProfileId(),
-    );
-    $("newCardExpr").value = "";
-    $("newCardMeaning").value = "";
-    $("newCardExample").value = "";
-    await refreshFsrsCards();
-    onActivityChanged?.();
+    try {
+      await apiJson(
+        "/api/v1/cards",
+        { method: "POST", body: JSON.stringify({ profile_id: getProfileId(), expression, meaning_ko, example_en }) },
+        getProfileId(),
+      );
+      $("newCardExpr").value = "";
+      $("newCardMeaning").value = "";
+      $("newCardExample").value = "";
+      showToast("새 FSRS-5 표현 카드가 저장되었습니다.", "good");
+      await refreshFsrsCards();
+      onActivityChanged?.();
+    } catch (err) {
+      showToast(`카드 등록 실패: ${err.message}`, "crit");
+    }
   });
 
   $("saveProfileBtn")?.addEventListener("click", async () => {
-    if (!currentProfile) await refreshProfile();
-    const stories = [...(currentProfile?.story_bank || [])];
-    const stTitle = $("newStoryTitle").value.trim();
-    const stTopic = $("newStoryTopic").value.trim() || "general";
-    const stKeywords = $("newStoryKeywords").value.split(",").map((s) => s.trim()).filter(Boolean);
-    if (stTitle) {
-      stories.push({ title: stTitle, topic: stTopic, keywords: stKeywords });
+    try {
+      if (!currentProfile) await refreshProfile();
+      const stories = [...(currentProfile?.story_bank || [])];
+      const stTitle = $("newStoryTitle").value.trim();
+      const stTopic = $("newStoryTopic").value.trim() || "general";
+      const stKeywords = $("newStoryKeywords").value.split(",").map((s) => s.trim()).filter(Boolean);
+      if (stTitle) {
+        stories.push({ title: stTitle, topic: stTopic, keywords: stKeywords });
+      }
+      const payload = {
+        profile_id: getProfileId(),
+        display_name: $("profDisplayName").value.trim() || currentProfile?.display_name || "Owner",
+        current_grade: $("profCurrentGrade").value,
+        target_grade: $("profTargetGrade").value,
+        default_difficulty: Number($("profDefaultDiff").value),
+        selected_surveys: currentProfile?.selected_surveys || ["home", "movies", "cafe", "music", "travel"],
+        story_bank: stories,
+        mistake_patterns: currentProfile?.mistake_patterns || [],
+      };
+      await apiJson("/api/v1/profile", { method: "PUT", body: JSON.stringify(payload) }, getProfileId());
+      $("newStoryTitle").value = "";
+      $("newStoryTopic").value = "";
+      $("newStoryKeywords").value = "";
+      $("profileSaveStatus").classList.remove("hidden");
+      $("profileSaveStatus").textContent = "프로파일과 Personal Story Bank가 SQLite에 저장되었습니다.";
+      showToast("프로파일과 Personal Story Bank가 저장되었습니다.", "good");
+      await refreshProfile();
+    } catch (err) {
+      showToast(`프로파일 저장 실패: ${err.message}`, "crit");
     }
-    const payload = {
-      profile_id: getProfileId(),
-      display_name: $("profDisplayName").value.trim() || currentProfile?.display_name || "Owner",
-      current_grade: $("profCurrentGrade").value,
-      target_grade: $("profTargetGrade").value,
-      default_difficulty: Number($("profDefaultDiff").value),
-      selected_surveys: currentProfile?.selected_surveys || ["home", "movies", "cafe", "music", "travel"],
-      story_bank: stories,
-      mistake_patterns: currentProfile?.mistake_patterns || [],
-    };
-    await apiJson("/api/v1/profile", { method: "PUT", body: JSON.stringify(payload) }, getProfileId());
-    $("newStoryTitle").value = "";
-    $("newStoryTopic").value = "";
-    $("newStoryKeywords").value = "";
-    $("profileSaveStatus").classList.remove("hidden");
-    $("profileSaveStatus").textContent = "프로파일과 Personal Story Bank가 SQLite에 저장되었습니다.";
-    await refreshProfile();
   });
 
   $("saveApiBaseBtn")?.addEventListener("click", () => {
     try {
       const saved = setApiBaseUrl($("apiBaseInput").value);
       $("apiBaseStatus").textContent = saved ? `저장됨: ${saved} (새로고침 시 반영)` : "기본 로컬 origin 사용";
+      showToast(saved ? `서버 주소가 저장되었습니다: ${saved}` : "기본 로컬 서버 주소를 사용합니다.", "good");
     } catch (err) {
       $("apiBaseStatus").textContent = err.message;
+      showToast(err.message, "crit");
     }
   });
 

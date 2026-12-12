@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: data: http://127.0.0.1:* http://localhost:* https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:;" />
-  <title>VoxPrep v2.1 — IL~AL 오픽 실전 AI 스피킹 코치 &amp; 네이티브 앱</title>
+  <title>VoxPrep v2.2 — IL~AL 오픽 실전 AI 스피킹 코치 &amp; 네이티브 앱</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -14,15 +14,15 @@
       <div class="brand">
         <div class="brand-mark">VP</div>
         <div>
-          <div class="brand-title">VoxPrep v2.1</div>
+          <div class="brand-title">VoxPrep v2.2</div>
           <div class="brand-sub" id="engineStatusMeta">IL~AL (2-2~6-6) · 18-서비스 BM 전 기능 · BrainDeck FSRS-5</div>
         </div>
       </div>
       <nav class="tabs" role="tablist" aria-label="학습 모드">
-        <button type="button" class="tab-btn active" data-tab="exam" role="tab">1. 실전 · 10분진단</button>
-        <button type="button" class="tab-btn" data-tab="drill" role="tab">2. 패턴·스토리·롤플레이·발음</button>
-        <button type="button" class="tab-btn" data-tab="shadow" role="tab">3. 파형 쉐도잉</button>
-        <button type="button" class="tab-btn" data-tab="fsrs" role="tab">4. FSRS-5 · 프로파일</button>
+        <button type="button" class="tab-btn active" data-tab="exam" role="tab" aria-selected="true">1. 실전 · 10분진단</button>
+        <button type="button" class="tab-btn" data-tab="drill" role="tab" aria-selected="false">2. 패턴·스토리·롤플레이·발음</button>
+        <button type="button" class="tab-btn" data-tab="shadow" role="tab" aria-selected="false">3. 파형 쉐도잉</button>
+        <button type="button" class="tab-btn" data-tab="fsrs" role="tab" aria-selected="false">4. FSRS-5 · 프로파일</button>
       </nav>
       <div class="action-bar m-0">
         <button type="button" class="btn" id="layoutToggle">2-Pane</button>
@@ -71,8 +71,25 @@
       </div>
     </section>
 
+    <!-- Daily 15-Min OPIc Routine 3-Step Quickstart Bar -->
+    <section class="routine-bar" aria-label="오늘의 15분 오픽 루틴">
+      <div class="routine-head">
+        <span class="routine-title">오늘의 15분 오픽 루틴</span>
+        <span class="text-muted-sm">매일 15분 3단계 루틴으로 인출 속도와 실전 감각을 유지하세요</span>
+      </div>
+      <div class="routine-actions">
+        <button type="button" class="btn routine-btn" data-routine="fsrs">1. FSRS 복습 5분</button>
+        <button type="button" class="btn routine-btn" data-routine="patterns">2. 패턴 3개</button>
+        <button type="button" class="btn btn-primary routine-btn" data-routine="exam">3. 실전·진단</button>
+      </div>
+    </section>
+
     <!-- TAB 1: REAL MOCK EXAM + RINGLE PREP 10-MIN FAST DIAGNOSTIC -->
     <section id="tab-exam" class="tab-panel active">
+      <div class="subtab-bar" role="tablist" aria-label="실전 및 진단 서브탭">
+        <button type="button" class="chip selected" data-exam-subtab="mock">실전 12/15문항 모의고사</button>
+        <button type="button" class="chip" data-exam-subtab="fast10">10분 쾌속 CAFP 진단</button>
+      </div>
       <div class="split-pane" id="examSplitPane" data-layout="two-pane">
         <div>
           <div class="card" id="examSetupCard">
@@ -158,16 +175,25 @@
                 <span class="tag" id="examTimerTag">00:00</span>
               </div>
             </div>
+            <div class="pipeline-steps" id="examPipelineStep" aria-label="스피킹 진행 단계">
+              <span class="step-pill active" data-step="idle">1. 대기·청취</span>
+              <span class="step-pill" data-step="recording">2. 발화 녹음</span>
+              <span class="step-pill" data-step="transcribing">3. 음성 전사</span>
+              <span class="step-pill" data-step="scoring">4. DSP 채점</span>
+            </div>
             <div class="prompt-box">
               <div class="prompt-en" id="examPromptEn">질문을 불러오는 중입니다...</div>
               <div class="prompt-ko" id="examPromptKo"></div>
             </div>
-            <canvas class="waveform" id="examWaveformCanvas" width="560" height="68" aria-label="음성 파형"></canvas>
-            <div class="action-bar">
-              <button type="button" class="btn" id="playPromptBtn">EVA 음성 재생</button>
-              <button type="button" class="btn" id="replayPromptBtn">다시 듣기 (5초 내 1회)</button>
-              <button type="button" class="btn btn-danger" id="recordToggleBtn">녹음 시작</button>
-              <button type="button" class="btn btn-primary" id="submitAnswerBtn">답변 제출 &amp; 다음</button>
+            <div class="studio-stage">
+              <canvas class="waveform m-0" id="examWaveformCanvas" width="560" height="68" aria-label="음성 파형"></canvas>
+              <div class="studio-controls">
+                <button type="button" class="btn" id="playPromptBtn">EVA 음성 재생</button>
+                <button type="button" class="btn" id="replayPromptBtn">다시 듣기 (5초 내 1회)</button>
+                <button type="button" class="record-orb" id="recordToggleBtn" aria-label="녹음 시작 및 중지">녹음 시작</button>
+                <button type="button" class="btn btn-primary" id="submitAnswerBtn">답변 제출 &amp; 다음</button>
+              </div>
+              <audio id="examPlaybackAudio" controls class="playback-audio hidden"></audio>
             </div>
             <label class="field mt-8">
               전사 텍스트 (마이크 음성 인식 자동 입력 또는 직접 입력 가능)
@@ -177,7 +203,7 @@
           </div>
 
           <!-- Ringle Prep BM: 10-Min Fast Diagnostic (3 Compressed Qs -> CAFP + Recommended Difficulty) -->
-          <div class="card" id="fast10Card">
+          <div class="card hidden" id="fast10Card">
             <div class="card-head">
               <h2>10분 쾌속 레벨 진단 · CAFP 4대 지표 (Ringle Prep BM)</h2>
               <span class="tag tag-accent">3문항 압축 · 초기 난이도 추천</span>
@@ -225,151 +251,163 @@
 
     <!-- TAB 2: SKELETON + ROLEPLAY + SPEAK PATTERNS + PRAKTIKA STORY GENERATOR + ELSA/OPICNOJAM -->
     <section id="tab-drill" class="tab-panel">
-      <div class="split-pane" data-layout="two-pane">
-        <div>
-          <div class="card">
-            <div class="card-head">
-              <h2>탈(脫)통암기 4-Block 뼈대 &amp; 한국어 직역 2단 단순화 코치</h2>
-              <div class="action-bar m-0">
-                <button type="button" class="chip selected" data-blind="1">Lv.1 전체</button>
-                <button type="button" class="chip" data-blind="2">Lv.2 키워드만</button>
-                <button type="button" class="chip" data-blind="3">Lv.3 블라인드</button>
-              </div>
-            </div>
-            <div class="form-grid">
-              <label class="field">
-                주제
-                <select id="drillTopic">
-                  <option value="home">집 · 가족 (home)</option>
-                  <option value="movies">영화 (movies)</option>
-                  <option value="cafe">카페 (cafe)</option>
-                  <option value="music">음악 (music)</option>
-                  <option value="travel">여행 (travel)</option>
-                  <option value="roleplay">롤플레이 (roleplay)</option>
-                </select>
-              </label>
-              <label class="field">
-                현재 등급
-                <select id="drillCurrentGrade">
-                  <option value="IL">IL</option>
-                  <option value="IM1">IM1</option>
-                  <option value="IM2" selected>IM2</option>
-                  <option value="IM3">IM3</option>
-                  <option value="IH">IH</option>
-                  <option value="AL">AL</option>
-                </select>
-              </label>
-              <label class="field">
-                목표 등급
-                <select id="drillTargetGrade">
-                  <option value="IL">IL</option>
-                  <option value="IM1">IM1</option>
-                  <option value="IM2">IM2</option>
-                  <option value="IM3">IM3</option>
-                  <option value="IH" selected>IH</option>
-                  <option value="AL">AL</option>
-                </select>
-              </label>
-            </div>
-            <label class="field">
-              내 영어 답변 입력 (직역·복잡문 진단 테스트)
-              <textarea id="drillTranscriptInput">Actually I do stress release by going to my room which is the place where I am very satisfied and I want to cancel our appointment because my body condition is not good today.</textarea>
-            </label>
-            <div class="action-bar">
-              <button type="button" class="btn btn-primary" id="runSkeletonDrillBtn">2-Step 단순화 &amp; 4-Block 뼈대 생성</button>
-              <button type="button" class="btn" id="pickCurveballBtn">돌발 Curveball 기습 질문</button>
-            </div>
-            <div id="curveballBox" class="prompt-box hidden mt-8"></div>
-            <div id="skeletonDrillOutput"></div>
-          </div>
+      <div class="subtab-bar" role="tablist" aria-label="집중 훈련 서브탭">
+        <button type="button" class="chip selected" data-drill-subtab="skeleton">4-Block 뼈대 · 직역교정</button>
+        <button type="button" class="chip" data-drill-subtab="roleplay">롤플레이 Q11·Q12</button>
+        <button type="button" class="chip" data-drill-subtab="patterns">고발화 핵심 패턴</button>
+        <button type="button" class="chip" data-drill-subtab="story">맞춤 Story · 3콤보</button>
+        <button type="button" class="chip" data-drill-subtab="phonemes">발음 최소대립쌍 · 필러</button>
+      </div>
 
-          <!-- Praktika BM: Custom Note/CV -> Story Bank & 3-Combo Generator -->
-          <div class="card">
-            <div class="card-head">
-              <h2>내 노트·이력서 → 맞춤 Story Bank &amp; 3단 콤보 자동 생성 (Praktika BM)</h2>
-              <span class="tag tag-accent">Personal Story 자동 추출</span>
+      <div data-drill-panel="skeleton">
+        <div class="card">
+          <div class="card-head">
+            <h2>탈(脫)통암기 4-Block 뼈대 &amp; 한국어 직역 2단 단순화 코치</h2>
+            <div class="action-bar m-0">
+              <button type="button" class="chip selected" data-blind="1">Lv.1 전체</button>
+              <button type="button" class="chip" data-blind="2">Lv.2 키워드만</button>
+              <button type="button" class="chip" data-blind="3">Lv.3 블라인드</button>
             </div>
-            <label class="field mb-8">
-              스토리 제목
-              <input type="text" id="storySourceTitle" value="주말 코딩 및 카페 프로젝트" />
-            </label>
-            <label class="field mb-8">
-              내 메모·이력서·일기 텍스트 붙여넣기 (최대 32KB)
-              <textarea id="storySourceText">I usually visit a quiet neighborhood coffee shop on Saturday mornings to work on my Python AI side project. I order an iced latte, review my architecture notes, and last week I fixed a tricky audio recording bug that made me really proud.</textarea>
-            </label>
-            <button type="button" class="btn btn-primary" id="generateStoryComboBtn">스토리 추출 &amp; 맞춤 3단 콤보 생성</button>
-            <div id="storyComboOutput" class="mt-10"></div>
           </div>
+          <div class="form-grid">
+            <label class="field">
+              주제
+              <select id="drillTopic">
+                <option value="home">집 · 가족 (home)</option>
+                <option value="movies">영화 (movies)</option>
+                <option value="cafe">카페 (cafe)</option>
+                <option value="music">음악 (music)</option>
+                <option value="travel">여행 (travel)</option>
+                <option value="roleplay">롤플레이 (roleplay)</option>
+              </select>
+            </label>
+            <label class="field">
+              현재 등급
+              <select id="drillCurrentGrade">
+                <option value="IL">IL</option>
+                <option value="IM1">IM1</option>
+                <option value="IM2" selected>IM2</option>
+                <option value="IM3">IM3</option>
+                <option value="IH">IH</option>
+                <option value="AL">AL</option>
+              </select>
+            </label>
+            <label class="field">
+              목표 등급
+              <select id="drillTargetGrade">
+                <option value="IL">IL</option>
+                <option value="IM1">IM1</option>
+                <option value="IM2">IM2</option>
+                <option value="IM3">IM3</option>
+                <option value="IH" selected>IH</option>
+                <option value="AL">AL</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            내 영어 답변 입력 (직역·복잡문 진단 테스트)
+            <textarea id="drillTranscriptInput">Actually I do stress release by going to my room which is the place where I am very satisfied and I want to cancel our appointment because my body condition is not good today.</textarea>
+          </label>
+          <div class="action-bar">
+            <button type="button" class="btn btn-primary" id="runSkeletonDrillBtn">2-Step 단순화 &amp; 4-Block 뼈대 생성</button>
+            <button type="button" class="btn" id="pickCurveballBtn">돌발 Curveball 기습 질문</button>
+          </div>
+          <div id="curveballBox" class="prompt-box hidden mt-8"></div>
+          <div id="skeletonDrillOutput"></div>
         </div>
+      </div>
 
-        <div>
-          <div class="card">
-            <div class="card-head">
-              <h2>롤플레이 Q11 · Q12 4-Slot 실시간 검증 &amp; 멀티턴 압박</h2>
-              <span class="tag tag-warn">절대 스킵 금지 파트</span>
-            </div>
-            <div class="form-grid">
-              <label class="field">
-                롤플레이 유형
-                <select id="rpKind">
-                  <option value="Q11_ASK">Q11. 질문 3~4개 하기</option>
-                  <option value="Q12_PROBLEM" selected>Q12. 문제 설명·사과·대안 2개·확인 (4-Slot)</option>
-                </select>
-              </label>
-              <label class="field">
-                난이도
-                <select id="rpDifficulty">
-                  <option value="2">2단계 (초급)</option>
-                  <option value="5" selected>5단계 (IH/AL)</option>
-                  <option value="6">6단계 (AL)</option>
-                </select>
-              </label>
-            </div>
+      <div data-drill-panel="roleplay" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <h2>롤플레이 Q11 · Q12 4-Slot 실시간 검증 &amp; 멀티턴 압박</h2>
+            <span class="tag tag-warn">절대 스킵 금지 파트</span>
+          </div>
+          <div class="form-grid">
             <label class="field">
-              롤플레이 답변 입력
-              <textarea id="rpTranscriptInput">Hi Mike, I'm really sorry, but I'm feeling under the weather and can't make it to dinner tonight. Could we take a rain check and reschedule for Friday, or maybe grab lunch tomorrow instead? Let me know what works for you!</textarea>
+              롤플레이 유형
+              <select id="rpKind">
+                <option value="Q11_ASK">Q11. 질문 3~4개 하기</option>
+                <option value="Q12_PROBLEM" selected>Q12. 문제 설명·사과·대안 2개·확인 (4-Slot)</option>
+              </select>
             </label>
-            <div class="action-bar">
-              <button type="button" class="btn btn-primary" id="runRoleplayBtn">4-Slot 실시간 검증</button>
-              <button type="button" class="btn" id="runRoleplayFollowupBtn">EVA 후속 압박 질문 받기</button>
-            </div>
-            <div id="roleplayOutput"></div>
-            <div id="roleplayFollowupOutput" class="mt-8"></div>
+            <label class="field">
+              난이도
+              <select id="rpDifficulty">
+                <option value="2">2단계 (초급)</option>
+                <option value="5" selected>5단계 (IH/AL)</option>
+                <option value="6">6단계 (AL)</option>
+              </select>
+            </label>
           </div>
-
-          <!-- ELSA Minimal Pairs + OPIcNoJam Fillers -->
-          <div class="card">
-            <div class="card-head">
-              <h2>L1 발음 최소대립쌍 (ELSA BM) · 필러 &amp; 리액션 (OPIcNoJam BM)</h2>
-              <span class="tag tag-warn">GOP UNAVAILABLE 정직 고지</span>
-            </div>
-            <div id="gopDisclosureBanner" class="rewrite-box alert-warn mb-8"></div>
-            <h3 class="mt-8">한국인 취약 음소 최소대립쌍 5세트</h3>
-            <div class="pattern-grid" id="minimalPairList"></div>
-            <h3 class="mt-12">원어민 필러 · 리액션 · 자기수정 뱅크</h3>
-            <div class="pattern-grid" id="fillerReactionList"></div>
+          <label class="field">
+            롤플레이 답변 입력
+            <textarea id="rpTranscriptInput">Hi Mike, I'm really sorry, but I'm feeling under the weather and can't make it to dinner tonight. Could we take a rain check and reschedule for Friday, or maybe grab lunch tomorrow instead? Let me know what works for you!</textarea>
+          </label>
+          <div class="action-bar">
+            <button type="button" class="btn btn-primary" id="runRoleplayBtn">4-Slot 실시간 검증</button>
+            <button type="button" class="btn" id="runRoleplayFollowupBtn">EVA 후속 압박 질문 받기</button>
           </div>
+          <div id="roleplayOutput"></div>
+          <div id="roleplayFollowupOutput" class="mt-8"></div>
         </div>
       </div>
 
       <!-- Speak BM: High-Output Pattern Drill (Learn -> Practice -> Apply) -->
-      <div class="card">
-        <div class="card-head">
-          <h2>고발화 핵심 패턴 드릴 — Learn → Practice → Apply (Speak BM)</h2>
-          <label class="field m-0">
-            등급 필터
-            <select id="patternGradeFilter">
-              <option value="">전체 (IL ~ AL 18개)</option>
-              <option value="IL">IL</option>
-              <option value="IM1">IM1</option>
-              <option value="IM2">IM2</option>
-              <option value="IM3">IM3</option>
-              <option value="IH">IH</option>
-              <option value="AL">AL</option>
-            </select>
-          </label>
+      <div data-drill-panel="patterns" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <h2>고발화 핵심 패턴 드릴 — Learn → Practice → Apply (Speak BM)</h2>
+            <label class="field m-0">
+              등급 필터
+              <select id="patternGradeFilter">
+                <option value="">전체 (IL ~ AL 18개)</option>
+                <option value="IL">IL</option>
+                <option value="IM1">IM1</option>
+                <option value="IM2">IM2</option>
+                <option value="IM3">IM3</option>
+                <option value="IH">IH</option>
+                <option value="AL">AL</option>
+              </select>
+            </label>
+          </div>
+          <div class="pattern-grid" id="patternDrillList"></div>
         </div>
-        <div class="pattern-grid" id="patternDrillList"></div>
+      </div>
+
+      <!-- Praktika BM: Custom Note/CV -> Story Bank & 3-Combo Generator -->
+      <div data-drill-panel="story" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <h2>내 노트·이력서 → 맞춤 Story Bank &amp; 3단 콤보 자동 생성 (Praktika BM)</h2>
+            <span class="tag tag-accent">Personal Story 자동 추출</span>
+          </div>
+          <label class="field mb-8">
+            스토리 제목
+            <input type="text" id="storySourceTitle" value="주말 코딩 및 카페 프로젝트" />
+          </label>
+          <label class="field mb-8">
+            내 메모·이력서·일기 텍스트 붙여넣기 (최대 32KB)
+            <textarea id="storySourceText">I usually visit a quiet neighborhood coffee shop on Saturday mornings to work on my Python AI side project. I order an iced latte, review my architecture notes, and last week I fixed a tricky audio recording bug that made me really proud.</textarea>
+          </label>
+          <button type="button" class="btn btn-primary" id="generateStoryComboBtn">스토리 추출 &amp; 맞춤 3단 콤보 생성</button>
+          <div id="storyComboOutput" class="mt-10"></div>
+        </div>
+      </div>
+
+      <!-- ELSA Minimal Pairs + OPIcNoJam Fillers -->
+      <div data-drill-panel="phonemes" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <h2>L1 발음 최소대립쌍 (ELSA BM) · 필러 &amp; 리액션 (OPIcNoJam BM)</h2>
+            <span class="tag tag-warn">GOP UNAVAILABLE 정직 고지</span>
+          </div>
+          <div id="gopDisclosureBanner" class="rewrite-box alert-warn mb-8"></div>
+          <h3 class="mt-8">한국인 취약 음소 최소대립쌍 5세트</h3>
+          <div class="pattern-grid" id="minimalPairList"></div>
+          <h3 class="mt-12">원어민 필러 · 리액션 · 자기수정 뱅크</h3>
+          <div class="pattern-grid" id="fillerReactionList"></div>
+        </div>
       </div>
     </section>
 
@@ -503,6 +541,15 @@
       <pre class="pre-notices" id="noticesContent">로딩 중...</pre>
     </div>
   </div>
+
+  <div id="voxToast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <nav class="bottom-nav" aria-label="모바일 하단 메뉴">
+    <button type="button" class="tab-btn bottom-nav-btn active" data-tab="exam">실전·진단</button>
+    <button type="button" class="tab-btn bottom-nav-btn" data-tab="drill">패턴·훈련</button>
+    <button type="button" class="tab-btn bottom-nav-btn" data-tab="shadow">파형 쉐도잉</button>
+    <button type="button" class="tab-btn bottom-nav-btn" data-tab="fsrs">FSRS·설정</button>
+  </nav>
 
   <script type="module" src="./src/app.js"></script>
 </body>

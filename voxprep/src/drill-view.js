@@ -4,7 +4,7 @@
  */
 
 import { computeSkeletonVisibility } from "./voxprep-viewmodel.js";
-import { $, apiJson, escapeHtml } from "./api-client.js";
+import { $, apiJson, escapeHtml, showToast } from "./api-client.js";
 import { speakEnglishText } from "./audio-bridge.js";
 
 export function initDrillView({ getProfileId, onActivityChanged, onProfileChanged }) {
@@ -65,20 +65,26 @@ export function initDrillView({ getProfileId, onActivityChanged, onProfileChange
       box.querySelectorAll("[data-complete-pattern]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           btn.disabled = true;
-          btn.textContent = "완료 기록됨 (+3문장)";
-          await apiJson(
-            "/api/v1/progress/record",
-            {
-              method: "POST",
-              body: JSON.stringify({
-                profile_id: getProfileId(),
-                sentences_delta: 3,
-                patterns_delta: 1,
-              }),
-            },
-            getProfileId(),
-          );
-          onActivityChanged?.();
+          try {
+            await apiJson(
+              "/api/v1/progress/record",
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  profile_id: getProfileId(),
+                  sentences_delta: 3,
+                  patterns_delta: 1,
+                }),
+              },
+              getProfileId(),
+            );
+            btn.textContent = "완료 기록됨 (+3문장)";
+            showToast("패턴 연습 완료! 오늘 발화 +3문장이 기록되었습니다.", "good");
+            onActivityChanged?.();
+          } catch (err) {
+            btn.disabled = false;
+            showToast(`패턴 완료 기록 실패: ${err.message}`, "crit");
+          }
         });
       });
     } catch (err) {
@@ -178,7 +184,7 @@ export function initDrillView({ getProfileId, onActivityChanged, onProfileChange
         <div class="prompt-ko">${escapeHtml(cb.prompt_hint_ko)} · 뱅크 총 ${cb.total_bank_questions}문항</div>
       `;
     } catch (err) {
-      alert(`돌발 질문 로드 실패: ${err.message}`);
+      showToast(`돌발 질문 로드 실패: ${err.message}`, "crit");
     }
   });
 
@@ -268,6 +274,10 @@ export function initDrillView({ getProfileId, onActivityChanged, onProfileChange
         </div>
         <div class="skeleton-grid">${combosHtml}</div>
       `;
+      showToast(
+        res.saved_to_profile ? "맞춤 스토리와 3단 콤보가 Story Bank에 저장되었습니다." : "맞춤 3단 콤보가 생성되었습니다.",
+        "good",
+      );
       onProfileChanged?.();
     } catch (err) {
       $("storyComboOutput").innerHTML = `<div class="rewrite-box alert-crit">${escapeHtml(err.message)}</div>`;

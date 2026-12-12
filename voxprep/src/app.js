@@ -1,19 +1,66 @@
 /**
- * VoxPrep v2.0 App Bootstrapper — BrainDeck V2.0 HUD (2-Tier Progress, 4-Color Mastery Bar, 10-Slot Star Stamps, 14-Day Streak).
+ * VoxPrep v2.2 App Bootstrapper — BrainDeck V2.0 HUD, Dual Nav Sync, 15-Min Routine & Subtabs.
  */
 
-import {
-  buildStarSlotStates,
-  computeMasteryBarSegments,
-  resolveResponsiveLayout,
-} from "./voxprep-viewmodel.js";
-import { $, apiJson, isNativeAndroidShell } from "./api-client.js";
+import { buildStarSlotStates, computeMasteryBarSegments, resolveResponsiveLayout } from "./voxprep-viewmodel.js";
+import { $, apiJson, isNativeAndroidShell, showToast } from "./api-client.js";
 import { initExamView } from "./exam-view.js";
 import { initDrillView } from "./drill-view.js";
 import { initShadowAndFsrsView } from "./shadow-fsrs-view.js";
 
 const PROFILE_ID = "owner_dogfooding";
 let userLayoutPref = "two-pane";
+let mockShowActiveCard = false;
+
+export function activateTab(tabName) {
+  if (!tabName) return;
+  document.querySelectorAll(".tab-btn, .bottom-nav-btn").forEach((b) => {
+    const active = b.dataset.tab === tabName;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === `tab-${tabName}`);
+  });
+}
+
+export function activateDrillSubtab(subtab) {
+  if (!subtab) return;
+  document.querySelectorAll("[data-drill-subtab]").forEach((chip) => {
+    const selected = chip.dataset.drillSubtab === subtab;
+    chip.classList.toggle("selected", selected);
+    chip.setAttribute("aria-selected", selected ? "true" : "false");
+  });
+  document.querySelectorAll("[data-drill-panel]").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.dataset.drillPanel !== subtab);
+  });
+}
+
+export function activateExamSubtab(subtab) {
+  if (!subtab) return;
+  document.querySelectorAll("[data-exam-subtab]").forEach((chip) => {
+    const selected = chip.dataset.examSubtab === subtab;
+    chip.classList.toggle("selected", selected);
+    chip.setAttribute("aria-selected", selected ? "true" : "false");
+  });
+  const setupCard = $("examSetupCard");
+  const activeCard = $("examActiveCard");
+  const fast10Card = $("fast10Card");
+  if (activeCard && !activeCard.classList.contains("hidden")) {
+    mockShowActiveCard = true;
+  } else if (setupCard && !setupCard.classList.contains("hidden")) {
+    mockShowActiveCard = false;
+  }
+  if (subtab === "fast10") {
+    setupCard?.classList.add("hidden");
+    activeCard?.classList.add("hidden");
+    fast10Card?.classList.remove("hidden");
+  } else {
+    fast10Card?.classList.add("hidden");
+    setupCard?.classList.toggle("hidden", mockShowActiveCard);
+    activeCard?.classList.toggle("hidden", !mockShowActiveCard);
+  }
+}
 
 function drawMasteryBarCanvas(mastery) {
   const canvas = $("masteryBarCanvas");
@@ -78,19 +125,39 @@ function applyLayout() {
 }
 
 function bindGlobalChrome() {
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.tab;
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${target}`));
-    });
+  document.querySelectorAll(".tab-btn, .bottom-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+  });
+  document.querySelectorAll("[data-drill-subtab]").forEach((chip) => {
+    chip.addEventListener("click", () => activateDrillSubtab(chip.dataset.drillSubtab));
+  });
+  document.querySelectorAll("[data-exam-subtab]").forEach((chip) => {
+    chip.addEventListener("click", () => activateExamSubtab(chip.dataset.examSubtab));
+  });
+  const routines = {
+    fsrs: () => {
+      activateTab("fsrs");
+      showToast("루틴 1단계: FSRS-5 약점 표현을 3초 내 음성으로 인출하세요.", "good");
+    },
+    patterns: () => {
+      activateTab("drill");
+      activateDrillSubtab("patterns");
+      showToast("루틴 2단계: 고발화 핵심 패턴 3개를 소리내어 연습하세요.", "good");
+    },
+    exam: () => {
+      activateTab("exam");
+      activateExamSubtab("mock");
+      showToast("루틴 3단계: 실전 모의고사 또는 10분 쾌속 진단을 진행하세요.", "good");
+    },
+  };
+  document.querySelectorAll("[data-routine]").forEach((btn) => {
+    btn.addEventListener("click", () => routines[btn.dataset.routine]?.());
   });
 
   $("layoutToggle")?.addEventListener("click", () => {
     userLayoutPref = userLayoutPref === "two-pane" ? "one-pane" : "two-pane";
     applyLayout();
   });
-
   $("themeToggle")?.addEventListener("click", () => {
     const html = document.documentElement;
     const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
@@ -98,6 +165,7 @@ function bindGlobalChrome() {
     $("themeToggle").textContent = next === "dark" ? "라이트 모드" : "다크 모드";
   });
 
+  activateTab("exam");
   window.addEventListener("resize", applyLayout);
   applyLayout();
 }

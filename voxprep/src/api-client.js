@@ -139,3 +139,41 @@ export function escapeHtml(str) {
 export function $(id) {
   return document.getElementById(id);
 }
+
+let toastTimer = null;
+let boundToastEl = null;
+
+export function showToast(message, tone = "info", durationMs = 4000) {
+  if (typeof document === "undefined") return;
+  const el = $("voxToast");
+  if (!el) return;
+  if (boundToastEl !== el) {
+    el.addEventListener("click", () => {
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      el.classList.add("hidden");
+    });
+    boundToastEl = el;
+  }
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  el.textContent = String(message ?? "");
+  el.classList.remove("hidden", "toast-good", "toast-warn", "toast-crit");
+  if (tone === "good" || tone === "toast-good") {
+    el.classList.add("toast-good");
+  } else if (tone === "warn" || tone === "warning" || tone === "toast-warn") {
+    el.classList.add("toast-warn");
+  } else if (tone === "crit" || tone === "error" || tone === "danger" || tone === "toast-crit") {
+    el.classList.add("toast-crit");
+  }
+  if (durationMs > 0) {
+    toastTimer = setTimeout(() => {
+      el.classList.add("hidden");
+      toastTimer = null;
+    }, durationMs);
+  }
+}

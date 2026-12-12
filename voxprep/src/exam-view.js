@@ -3,74 +3,81 @@
  */
 
 import {
-  GUKRUL_SURVEY_TOPICS,
-  computeQuestionPaceTone,
-  computeReplayEligibility,
-  formatElapsedTimer,
-  formatGradeBadge,
-  formatOptionalMetric,
-  formatRemainingExamClock,
-  formatReplayButtonLabel,
-  mapSevenFactorsToBars,
-  plannedQuestionCountForDifficulty,
+  GUKRUL_SURVEY_TOPICS, computeQuestionPaceTone, computeReplayEligibility, formatElapsedTimer,
+  formatGradeBadge, formatOptionalMetric, formatRemainingExamClock, formatReplayButtonLabel,
+  mapSevenFactorsToBars, plannedQuestionCountForDifficulty,
 } from "./voxprep-viewmodel.js";
-import { $, apiForm, apiJson, escapeHtml } from "./api-client.js";
-import {
-  MicrophoneRecorder,
-  drawWaveformCanvas,
-  playBeep,
-  speakEnglishText,
-  startSpeechDictation,
-} from "./audio-bridge.js";
+import { $, apiForm, apiJson, escapeHtml, showToast } from "./api-client.js";
+import { MicrophoneRecorder, drawWaveformCanvas, playBeep, speakEnglishText, startSpeechDictation } from "./audio-bridge.js";
+
+const PIPELINE_STEPS = ["idle", "recording", "transcribing", "scoring"];
+
+export function setPipelineStep(step) {
+  const targetIdx = Math.max(0, PIPELINE_STEPS.indexOf(step));
+  document.querySelectorAll("#examPipelineStep [data-step]").forEach((el) => {
+    const idx = PIPELINE_STEPS.indexOf(el.dataset.step);
+    el.classList.toggle("active", idx === targetIdx);
+    el.classList.toggle("done", idx >= 0 && idx < targetIdx);
+  });
+}
 
 function renderFactorBarsHtml(factors) {
   const bars = mapSevenFactorsToBars(factors);
   if (!bars.length) return "";
-  return `
-    <div class="factor-bar-list">
-      ${bars
-        .map(
-          (b) => `
-        <div class="factor-row">
-          <div class="factor-name">${escapeHtml(b.labelKo)}</div>
-          <progress class="factor-meter ${b.score !== null && b.score >= 80 ? "good" : ""}" max="100" value="${b.widthPct}"></progress>
-          <div class="factor-score">${escapeHtml(b.displayValue)}</div>
-        </div>`,
-        )
-        .join("")}
-    </div>`;
+  const rows = bars.map((b) => `<div class="factor-row">
+    <div class="factor-name">${escapeHtml(b.labelKo)}</div>
+    <progress class="factor-meter ${b.score !== null && b.score >= 80 ? "good" : ""}" max="100" value="${b.widthPct}"></progress>
+    <div class="factor-score">${escapeHtml(b.displayValue)}</div>
+  </div>`).join("");
+  return `<div class="factor-bar-list">${rows}</div>`;
 }
 
 function renderCafpCardsHtml(cafp) {
   if (!cafp) return "";
-  return `
-    <div class="cafp-grid">
-      ${Object.values(cafp)
-        .map(
-          (item) => `
-        <div class="cafp-card">
-          <div class="cafp-title">${escapeHtml(item.label_ko)}</div>
-          <div class="cafp-val">${item.score !== null && item.score !== undefined ? `${item.score}점` : "UNAVAILABLE"}</div>
-          <div class="cafp-note">${escapeHtml(item.note_ko || "")}</div>
-        </div>`,
-        )
-        .join("")}
-    </div>`;
+  const cards = Object.values(cafp).map((item) => `<div class="cafp-card">
+    <div class="cafp-title">${escapeHtml(item.label_ko)}</div>
+    <div class="cafp-val">${item.score !== null && item.score !== undefined ? `${item.score}점` : "UNAVAILABLE"}</div>
+    <div class="cafp-note">${escapeHtml(item.note_ko || "")}</div>
+  </div>`).join("");
+  return `<div class="cafp-grid">${cards}</div>`;
 }
 
 export function initExamView({ getProfileId, onActivityChanged }) {
   const state = {
-    session: null,
-    examStartedAtMs: null,
-    questionStartedAtMs: null,
-    timerHandle: null,
-    replayTimer: null,
-    pendingWavBlob: null,
-    pendingDurationSec: 0,
-    livePeaks: [],
-    recorder: new MicrophoneRecorder(),
-    speechRec: null,
+    session: null, examStartedAtMs: null, questionStartedAtMs: null,
+    timerHandle: null, replayTimer: null, pendingWavBlob: null, pendingDurationSec: 0,
+    playbackUrl: null, livePeaks: [], recorder: new MicrophoneRecorder(), speechRec: null,
   };
+
+  function updatePlaybackAudio(wavBlob) {
+    if (state.playbackUrl) {
+      URL.revokeObjectURL(state.playbackUrl);
+      state.playbackUrl = null;
+    }
+    const audioEl = $("examPlaybackAudio");
+    if (!audioEl) return;
+    if (wavBlob) {
+      state.playbackUrl = URL.createObjectURL(wavBlob);
+      audioEl.src = state.playbackUrl;
+      audioEl.classList.remove("hidden");
+    } else {
+      audioEl.removeAttribute("src");
+      audioEl.classList.add("hidden");
+    }
+  }
+
+  function stopActiveRecording() {
+    const res = state.recorder.stop();
+    state.pendingWavBlob = res.wavBlob;
+    state.pendingDurationSec = res.durationSec;
+    try { state.speechRec?.stop(); } catch { /* ignore */ }
+    const recBtn = $("recordToggleBtn");
+    if (recBtn) {
+      recBtn.textContent = "녹음 시작";
+      recBtn.classList.remove("recording");
+    }
+    updatePlaybackAudio(res.wavBlob);
+  }
 
   function renderSurveyCount() {
     const selected = [...document.querySelectorAll("#surveyChips .chip.selected")].length;
@@ -169,18 +176,21 @@ export function initExamView({ getProfileId, onActivityChanged }) {
         ${report.tail_fade_warning ? '<span class="tag tag-warn">말끝 감쇠 감지</span>' : ""}
         ${report.robot_tone_warning ? '<span class="tag tag-warn">로봇 톤 주의</span>' : ""}
       </div>
-      <div class="kpi-row">
-        <div class="kpi-cell"><div class="kpi-label">단어 수</div><div class="kpi-val">${report.word_count}</div></div>
-        <div class="kpi-cell"><div class="kpi-label">발화 속도</div><div class="kpi-val">${formatOptionalMetric(report.wpm, " WPM")}</div></div>
-        <div class="kpi-cell"><div class="kpi-label">시제 일관성</div><div class="kpi-val">${formatOptionalMetric(report.tense_consistency_score, "%")}</div></div>
-        <div class="kpi-cell"><div class="kpi-label">통암기 위험</div><div class="kpi-val">${formatOptionalMetric(report.memorization_risk_score, "점")}</div></div>
-        <div class="kpi-cell"><div class="kpi-label">음량 (RMS)</div><div class="kpi-val">${formatOptionalMetric(acoustic?.rms_dbfs, " dB")}</div></div>
-        <div class="kpi-cell"><div class="kpi-label">음소 GOP</div><div class="kpi-val">${acoustic?.gop_status === "MEASURED" ? formatOptionalMetric(acoustic.gop_score, "점") : "UNAVAILABLE"}</div></div>
-      </div>
-      ${renderCafpCardsHtml(report.cafp)}
-      ${renderFactorBarsHtml(report.seven_factors)}
       <div class="rewrite-box"><strong>1단계 단순화 (직역 교정):</strong><br/>${escapeHtml(report.step1_simple_rewrite)}</div>
       <div class="rewrite-box step2"><strong>2단계 목표 등급 업그레이드:</strong><br/>${escapeHtml(report.step2_target_rewrite)}</div>
+      <details class="feedback-details" open>
+        <summary>실측 DSP · CAFP · 7대 채점 상세 보기</summary>
+        <div class="kpi-row">
+          <div class="kpi-cell"><div class="kpi-label">단어 수</div><div class="kpi-val">${report.word_count}</div></div>
+          <div class="kpi-cell"><div class="kpi-label">발화 속도</div><div class="kpi-val">${formatOptionalMetric(report.wpm, " WPM")}</div></div>
+          <div class="kpi-cell"><div class="kpi-label">시제 일관성</div><div class="kpi-val">${formatOptionalMetric(report.tense_consistency_score, "%")}</div></div>
+          <div class="kpi-cell"><div class="kpi-label">통암기 위험</div><div class="kpi-val">${formatOptionalMetric(report.memorization_risk_score, "점")}</div></div>
+          <div class="kpi-cell"><div class="kpi-label">음량 (RMS)</div><div class="kpi-val">${formatOptionalMetric(acoustic?.rms_dbfs, " dB")}</div></div>
+          <div class="kpi-cell"><div class="kpi-label">음소 GOP</div><div class="kpi-val">${acoustic?.gop_status === "MEASURED" ? formatOptionalMetric(acoustic.gop_score, "점") : "UNAVAILABLE"}</div></div>
+        </div>
+        ${renderCafpCardsHtml(report.cafp)}
+        ${renderFactorBarsHtml(report.seven_factors)}
+      </details>
     `;
   }
 
@@ -203,6 +213,8 @@ export function initExamView({ getProfileId, onActivityChanged }) {
       `;
       $("resetExamBtn")?.addEventListener("click", () => {
         state.session = null;
+        updatePlaybackAudio(null);
+        setPipelineStep("idle");
         $("finalReportCard").classList.add("hidden");
         $("examActiveCard").classList.add("hidden");
         $("examSetupCard").classList.remove("hidden");
@@ -235,29 +247,25 @@ export function initExamView({ getProfileId, onActivityChanged }) {
     $("startExamBtn")?.addEventListener("click", async () => {
       const selected = [...document.querySelectorAll("#surveyChips .chip.selected")].map((c) => c.dataset.topic);
       if (selected.length < 2) {
-        alert("서베이 주제를 최소 2개 이상 선택해 주세요.");
+        showToast("서베이 주제를 최소 2개 이상 선택해 주세요.", "warn");
         return;
       }
       try {
-        state.session = await apiJson(
-          "/api/v1/exams/start",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              profile_id: getProfileId(),
-              initial_difficulty: Number($("examDifficulty").value),
-              selected_surveys: selected,
-            }),
-          },
-          getProfileId(),
-        );
+        const body = JSON.stringify({
+          profile_id: getProfileId(),
+          initial_difficulty: Number($("examDifficulty").value),
+          selected_surveys: selected,
+        });
+        state.session = await apiJson("/api/v1/exams/start", { method: "POST", body }, getProfileId());
         state.examStartedAtMs = Date.now();
+        updatePlaybackAudio(null);
+        setPipelineStep("idle");
         $("finalReportCard").classList.add("hidden");
         $("examTranscriptInput").value = "";
         startClocks();
         renderSession();
       } catch (err) {
-        alert(`모의고사 시작 실패: ${err.message}`);
+        showToast(`모의고사 시작 실패: ${err.message}`, "crit");
       }
     });
 
@@ -281,15 +289,13 @@ export function initExamView({ getProfileId, onActivityChanged }) {
 
     $("recordToggleBtn")?.addEventListener("click", async () => {
       if (state.recorder.isRecording) {
-        const res = state.recorder.stop();
-        state.pendingWavBlob = res.wavBlob;
-        state.pendingDurationSec = res.durationSec;
-        try { state.speechRec?.stop(); } catch { /* ignore */ }
-        $("recordToggleBtn").textContent = "녹음 시작";
+        stopActiveRecording();
         $("sttStatusTag").textContent = "녹음 완료";
-        // v2.1.1: Trigger local Whisper if transcript is empty or has < 3 words (guards against noise tokens)
         const wordCountNow = $("examTranscriptInput").value.trim().split(/\s+/).filter(Boolean).length;
         if (state.pendingWavBlob && wordCountNow < 3) {
+          const submitBtn = $("submitAnswerBtn");
+          if (submitBtn) submitBtn.disabled = true;
+          setPipelineStep("transcribing");
           $("sttStatusTag").textContent = "로컬 Whisper 전사 중...";
           try {
             const sttFd = new FormData();
@@ -304,7 +310,12 @@ export function initExamView({ getProfileId, onActivityChanged }) {
             }
           } catch {
             $("sttStatusTag").textContent = "로컬 STT 미연결 (직접 입력 가능)";
+          } finally {
+            if (submitBtn) submitBtn.disabled = false;
+            setPipelineStep("idle");
           }
+        } else {
+          setPipelineStep("idle");
         }
         return;
       }
@@ -326,30 +337,31 @@ export function initExamView({ getProfileId, onActivityChanged }) {
           },
         });
         $("recordToggleBtn").textContent = "녹음 중지";
+        $("recordToggleBtn").classList.add("recording");
+        setPipelineStep("recording");
         state.speechRec = startSpeechDictation(
           (txt) => { $("examTranscriptInput").value = txt; },
           (st) => { $("sttStatusTag").textContent = st; },
         );
       } catch (err) {
-        alert(`마이크 녹음 시작 실패: ${err.message}`);
+        $("recordToggleBtn")?.classList.remove("recording");
+        setPipelineStep("idle");
+        showToast(`마이크 녹음 시작 실패: ${err.message}`, "crit");
       }
     });
 
     $("submitAnswerBtn")?.addEventListener("click", async () => {
       if (!state.session) return;
-      if (state.recorder.isRecording) {
-        const res = state.recorder.stop();
-        state.pendingWavBlob = res.wavBlob;
-        state.pendingDurationSec = res.durationSec;
-        try { state.speechRec?.stop(); } catch { /* ignore */ }
-        $("recordToggleBtn").textContent = "녹음 시작";
-      }
+      if (state.recorder.isRecording) stopActiveRecording();
+      const submitBtn = $("submitAnswerBtn");
       const fd = new FormData();
       fd.append("transcript", $("examTranscriptInput").value.trim());
       fd.append("duration_s", String(state.pendingDurationSec || 25));
       fd.append("current_grade", $("examCurrentGrade").value);
       fd.append("target_grade", $("examTargetGrade").value);
       if (state.pendingWavBlob) fd.append("audio", state.pendingWavBlob, "answer.wav");
+      if (submitBtn) submitBtn.disabled = true;
+      setPipelineStep("scoring");
       try {
         const data = await apiForm(`/api/v1/exams/${state.session.session_id}/answer`, fd, getProfileId());
         state.session = data;
@@ -368,7 +380,10 @@ export function initExamView({ getProfileId, onActivityChanged }) {
         }
         renderSession();
       } catch (err) {
-        alert(`답변 제출 실패: ${err.message}`);
+        showToast(`답변 제출 실패: ${err.message}`, "crit");
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+        setPipelineStep("idle");
       }
     });
 
@@ -395,19 +410,13 @@ export function initExamView({ getProfileId, onActivityChanged }) {
         { transcript: $("fast10Q3").value.trim(), duration_s: 40 },
       ];
       try {
-        const res = await apiJson(
-          "/api/v1/diagnostics/fast10",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              profile_id: getProfileId(),
-              current_grade: $("examCurrentGrade").value,
-              target_grade: $("examTargetGrade").value,
-              answers,
-            }),
-          },
-          getProfileId(),
-        );
+        const body = JSON.stringify({
+          profile_id: getProfileId(),
+          current_grade: $("examCurrentGrade").value,
+          target_grade: $("examTargetGrade").value,
+          answers,
+        });
+        const res = await apiJson("/api/v1/diagnostics/fast10", { method: "POST", body }, getProfileId());
         const rec = res.recommendation || {};
         $("fast10Output").innerHTML = `
           <div class="rewrite-box step2">
