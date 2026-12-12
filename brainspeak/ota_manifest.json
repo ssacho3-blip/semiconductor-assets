@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "bundle_version_code": 310,
+  "bundle_version_name": "3.1.0",
+  "min_apk_version_code": 310,
+  "manifest_sha256": "974ea6c16a9debb9d0d12faa61f56b7603b0a46df6ceef9222a5dc467b74804f",
+  "files": {
+    "index.html": {
+      "sha256": "3a345bd433a75d8e7a29384c8ca344c1a504f4975414d54f9315574087eb84d9",
+      "bytes": 39958
+    },
+    "manifest.webmanifest": {
+      "sha256": "d93d666292b5ca922e0a02db7e52c541f91e4ea2fb5a96c295949cc08b355e31",
+      "bytes": 365
+    },
+    "src/api-client.js": {
+      "sha256": "47b1b6e861e475a4322212db607ad0aca98a6209e40c4889f5a4b4f9c14e950a",
+      "bytes": 9127
+    },
+    "src/app.js": {
+      "sha256": "56e3f18ff45003353b1ff7f20127e1d642f568c4fe02c600996378bdc4beab22",
+      "bytes": 10632
+    },
+    "src/audio-bridge.js": {
+      "sha256": "14e1ca137a6710c34550d321f025c19d9127d55f642b0f83fe1f50a4b0463cb9",
+      "bytes": 13888
+    },
+    "src/brainspeak-viewmodel.js": {
+      "sha256": "0d678857947347591b4d6a4b1ad8dccf226dc4158287750145370c5b300db05a",
+      "bytes": 6786
+    },
+    "src/cbt-arena-view.js": {
+      "sha256": "09005664eb2c0bde7660920306127049c95f34243e36977b552fb813737bb605",
+      "bytes": 16255
+    },
+    "src/cbt-hub-helpers.js": {
+      "sha256": "e67f187c69bf19512d1d2920ddd73085bf0330f2a7b3a4e229f20ea97e3f7528",
+      "bytes": 4857
+    },
+    "src/fsrs-arena-view.js": {
+      "sha256": "ecebc5c30c66549934486629715eae947809dc80344c1309dc53e555ca526bc1",
+      "bytes": 16179
+    },
+    "src/generated/exam-phases.js": {
+      "sha256": "cdfc5d31e4c0da6007fe69faba80467a3e81abb92200ca906de439c04baed393",
+      "bytes": 1003
+    },
+    "src/home-view.js": {
+      "sha256": "e4161fbb74bbb0136ce2f6a3ee6d19b168758b786b00a18185ebdb2f52ffa507",
+      "bytes": 5613
+    },
+    "src/idb-outbox.js": {
+      "sha256": "db2e95b9592003087f2310e6492bbe58b47b11715b660271372984ac15ff8340",
+      "bytes": 10214
+    },
+    "src/offline-core.js": {
+      "sha256": "1e4447052aac63bb4d1bee28f78293181031d948403c17159aedc4c843b14a26",
+      "bytes": 34771
+    },
+    "src/onboarding-view.js": {
+      "sha256": "82a3d3e00ddc9df572637b44af81d17db96ef0e604c47f63fef9e319d506914a",
+      "bytes": 7926
+    },
+    "src/recorder-worklet.js": {
+      "sha256": "4410e169b0215730092fffa7f9c4010ab929380cc2922245ee656ae30a288ac3",
+      "bytes": 417
+    },
+    "src/report-view.js": {
+      "sha256": "5e03dd93ae0a339b7e7b61c7c38427f83223e2dbb0be8860f2100da1a6266ee0",
+      "bytes": 14107
+    },
+    "src/roleplay-view.js": {
+      "sha256": "9926c92c0baba2aefece4a3fbaacc49d619e9fc1040b675ffc8b4c067c300501",
+      "bytes": 6728
+    },
+    "src/shadow-lab-view.js": {
+      "sha256": "85c92a037073749beb0828b2fe179441daa684d9bc210777b1da7e7ea6c5ba11",
+      "bytes": 9806
+    },
+    "src/speech-playback.js": {
+      "sha256": "a504ac737ba1b9235566decc459960e4446807882bf9ad9219bf594a44f030c6",
+      "bytes": 5466
+    },
+    "src/story-view.js": {
+      "sha256": "ef44739fd3ac1b3e93fad3b29331e1e2d103707cbf8f093e8085ab252b5d0b2a",
+      "bytes": 5797
+    },
+    "src/v3-arena-viewmodel.js": {
+      "sha256": "bfd97f5d92751860d4674cec0ea4c7984c13d40dfcd7868a2cc0430a3a9d6c5b",
+      "bytes": 11650
+    },
+    "src/wizard-view.js": {
+      "sha256": "d9716a10b8cad523bc01cd2def5a249d7e5f7b0aed304b5bbea34d8c8f440aa7",
+      "bytes": 17255
+    },
+    "styles.css": {
+      "sha256": "267251ab4ca8d570395061593010bcf1f4d86e99485377bbdb0dbd64ec5ee473",
+      "bytes": 34998
+    },
+    "sw.js": {
+      "sha256": "e1471f1f9451f3132d0addd111fa285c1783eb7a234ccdec74957e6eb0f339a2",
+      "bytes": 1876
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "sha256": "3efdf22dc2b8e6c21580522e935e1a4ed4080258a9a71d82f639fb542ab312d5",
+      "bytes": 1730
+    }
+  },
+  "manifest_sig_alg": "SHA256withECDSA",
+  "manifest_sig_ecdsa_p256": "MEUCIQDboFck3Uy7qNzJSUU5eBiSGXFZZupLO+wzbBCx1VGDwQIgWXehxDfFcdzVBBZQxnxpEY8O9yr/T651GfLVqX5LVgI=",
+  "manifest_pub_spki_sha256": "77f64aec41a24f85cb20971f61aaea7d5624ebdacb8016600f559b38d93fa9d6"
+}

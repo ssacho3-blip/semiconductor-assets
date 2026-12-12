@@ -1,0 +1,10 @@
+{
+  "name": "BrainSpeak — 오픽(OPIc) 실전 AI 스피킹 코치",
+  "short_name": "BrainSpeak",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#1d4ed8",
+  "lang": "ko",
+  "description": "IL~AL 전 등급 12/15문항 실전 모의고사 · 실측 DSP · 통암기 감지기 · BrainDeck FSRS-5 음성 복습"
+}
