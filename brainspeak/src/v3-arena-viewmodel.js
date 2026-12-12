@@ -292,3 +292,35 @@ export function formatDdayHeader(examDdayYmd, todayYmd, targetGrade) {
   if (diff === 0) return `D-Day · 목표 ${grade}`;
   return diff > 0 ? `D-${diff} · 목표 ${grade}` : `D+${Math.abs(diff)} · 목표 ${grade}`;
 }
+
+export function tokenizeSpokenBeat(text, keywords = []) {
+  const raw = String(text || "");
+  if (!raw) return [];
+  const escapedKws = [...new Set((keywords || []).map((k) => String(k || "").trim()).filter(Boolean))]
+    .sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const slashParts = raw.split(/(\s+\/\s+)/);
+  const tokens = [];
+  const kwRe = escapedKws.length ? new RegExp(`(${escapedKws.join("|")})`, "gi") : null;
+  for (const part of slashParts) {
+    if (!part) continue;
+    if (/^\s+\/\s+$/.test(part)) {
+      tokens.push({ kind: "slash", value: "/" });
+      continue;
+    }
+    if (!kwRe) {
+      tokens.push({ kind: "text", value: part });
+      continue;
+    }
+    let lastIdx = 0;
+    kwRe.lastIndex = 0;
+    let m;
+    while ((m = kwRe.exec(part)) !== null) {
+      if (m.index > lastIdx) tokens.push({ kind: "text", value: part.slice(lastIdx, m.index) });
+      tokens.push({ kind: "kw", value: m[0] });
+      lastIdx = m.index + m[0].length;
+    }
+    if (lastIdx < part.length) tokens.push({ kind: "text", value: part.slice(lastIdx) });
+  }
+  return tokens;
+}

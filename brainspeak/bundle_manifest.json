@@ -1,6 +1,6 @@
 {
-  "version": "3.1.1",
-  "version_code": 311,
+  "version": "3.2.0",
+  "version_code": 320,
   "files": {
     "audio/fast10_q1_survey_desc.mp3": "e2281b60232ee70909e1553ebc3e8c315a197fd4d50eccf543b8c7d9aea60350",
     "audio/fast10_q2_unexpected_past.mp3": "724274e97d4fd9b23374b0a8b4ea06cf6f3239b8f0cf88c7aad42e8dae3e9a68",
@@ -12,10 +12,10 @@
     "icon.svg": "fa11ce36d6266e4b0f94c91c8560edef6d8f92cc95301997f5293db15275c968",
     "icons/icon-192.png": "d3c5686a336dffd316780b973e45b91f410b6c338b443370b74d00f00cbe769c",
     "icons/icon-512.png": "0eb1cec79d422044978e58613c026975aa4f8ece9fbeb32b58f1a49d00f34b01",
-    "index.html": "f1bb9d86812dceef3d8cbe72c9056d45f9efc47473a8f14d5efe23c79db7bd39",
+    "index.html": "bcd9510ecd334b64a375dbc4456bb88ab6fd2fe89217547c886745aada800156",
     "manifest.webmanifest": "ccf118b341f7792aedc268001a6e427bc914eec2d093a899f2c9f93756bc2963",
     "src/api-client.js": "47b1b6e861e475a4322212db607ad0aca98a6209e40c4889f5a4b4f9c14e950a",
-    "src/app.js": "9a7a9b6a65cc23f1c66065f91ddf7762f01fd4530de8c5eec4dc15161bfea0f2",
+    "src/app.js": "ca9c6c3de3e5cf367d5e31dc906f062897242d73d5ac2188a461f74827c1b90d",
     "src/audio-bridge.js": "14e1ca137a6710c34550d321f025c19d9127d55f642b0f83fe1f50a4b0463cb9",
     "src/backup-settings-view.js": "ffb6e694a3c182055db32f6046822f5ebd6272bb617e070e8b8eb61cd289b58e",
     "src/brainspeak-viewmodel.js": "0d678857947347591b4d6a4b1ad8dccf226dc4158287750145370c5b300db05a",
@@ -25,18 +25,20 @@
     "src/generated/exam-phases.js": "cdfc5d31e4c0da6007fe69faba80467a3e81abb92200ca906de439c04baed393",
     "src/home-view.js": "e4161fbb74bbb0136ce2f6a3ee6d19b168758b786b00a18185ebdb2f52ffa507",
     "src/idb-outbox.js": "db2e95b9592003087f2310e6492bbe58b47b11715b660271372984ac15ff8340",
-    "src/offline-core.js": "0e852d850a4a5ad033c47ca969f916694442f7638a39ba578a39adb9f4e0a4d4",
+    "src/offline-core.js": "6b1e590c7306678f2df7ec7dbcbea1e3e4816d8cbc5d6b906ef15339a96e5bac",
+    "src/offline-script-fallback.js": "2cfb2e492172ea38ae2170579763f74b9d436b7cf137549cc036aa85cb3c9fb6",
     "src/onboarding-view.js": "82a3d3e00ddc9df572637b44af81d17db96ef0e604c47f63fef9e319d506914a",
     "src/recorder-worklet.js": "4410e169b0215730092fffa7f9c4010ab929380cc2922245ee656ae30a288ac3",
     "src/report-view.js": "5e03dd93ae0a339b7e7b61c7c38427f83223e2dbb0be8860f2100da1a6266ee0",
     "src/roleplay-view.js": "9926c92c0baba2aefece4a3fbaacc49d619e9fc1040b675ffc8b4c067c300501",
+    "src/script-studio-view.js": "2c64e5fc980c98f2d26bf9e2da2bd7189ca86ee68082f2b47779ddb4657c50c0",
     "src/shadow-lab-view.js": "85c92a037073749beb0828b2fe179441daa684d9bc210777b1da7e7ea6c5ba11",
     "src/speech-playback.js": "fa2c3ed54612f95b0eae2076ee2c1a70a9e33e2b4a4ce92faa6c80c1f7e43d0e",
     "src/story-view.js": "ef44739fd3ac1b3e93fad3b29331e1e2d103707cbf8f093e8085ab252b5d0b2a",
-    "src/v3-arena-viewmodel.js": "bfd97f5d92751860d4674cec0ea4c7984c13d40dfcd7868a2cc0430a3a9d6c5b",
+    "src/v3-arena-viewmodel.js": "d136149db1ccc6f8321c4c3a147de3e39c9fd4d44ca2a34fd24d670cc0ada4dc",
     "src/wizard-view.js": "d9716a10b8cad523bc01cd2def5a249d7e5f7b0aed304b5bbea34d8c8f440aa7",
-    "styles.css": "267251ab4ca8d570395061593010bcf1f4d86e99485377bbdb0dbd64ec5ee473",
-    "sw.js": "06f6074938ca9cec53cdfa0e2986335a4b3b2145a567e5fcbfdfe69796ede444",
-    "THIRD_PARTY_NOTICES.md": "2c6b3adb8c19fb59d119832f2a6527417c9420783d9d2f8cca7ebd04bbeea034"
+    "styles.css": "69d21387072996636869fc28763c9d8acd2d93863295e6695487ec2c0739130e",
+    "sw.js": "a280918b767e631c9ec0438661d9a6b916f30b1560a3288970b47f1236d08e19",
+    "THIRD_PARTY_NOTICES.md": "c2da07ab054841ee26f08929b12779c45845b6fc8eb60b2b006dd6785f9faf3d"
   }
 }

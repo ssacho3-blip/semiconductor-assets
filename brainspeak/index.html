@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: data: http://127.0.0.1:* http://localhost:* https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:;" />
-  <title>BrainSpeak v3.1 — 오픽(IL~AL) 음성 학습 OS</title>
+  <title>BrainSpeak v3.2 — 오픽(IL~AL) 음성 학습 OS</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -17,7 +17,7 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">BS</div>
         <span class="brand-title">BrainSpeak</span>
-        <span class="brand-ver">v3.1</span>
+        <span class="brand-ver">v3.2</span>
         <span class="dday-pill" id="headerDdayBadge">일정 미설정 · 목표 IH</span>
       </div>
       <nav class="tabs" role="tablist" aria-label="주요 학습 메뉴">
@@ -216,6 +216,7 @@
     <section id="view-train" class="dest-panel" aria-label="음성 훈련 허브">
       <div class="subtab-bar" role="tablist" aria-label="음성 훈련 종류">
         <button type="button" class="seg-btn selected" data-train-subtab="patterns">3-Step 패턴 (60)</button>
+        <button type="button" class="seg-btn" data-train-subtab="script">AI 맞춤 스크립트</button>
         <button type="button" class="seg-btn" data-train-subtab="roleplay">턴제 롤플레이</button>
         <button type="button" class="seg-btn" data-train-subtab="fast10">10분 음성 진단</button>
         <button type="button" class="seg-btn" data-train-subtab="story">매직 스토리 뱅크</button>
@@ -240,6 +241,94 @@
             </div>
           </div>
           <div class="pattern-grid" id="patternDrillList"></div>
+        </div>
+      </div>
+
+      <!-- Subpanel E: AI Spoken Script Studio (Survey + Target Grade + Keywords -> Natural Delivery) -->
+      <div data-train-panel="script" class="hidden">
+        <div class="card">
+          <div class="card-head">
+            <h2>AI 맞춤 스크립트 스튜디오 (서베이 · 등급 · 키워드 기반 자연 발화)</h2>
+            <span class="tag tag-accent">탈통암기 · AI API</span>
+          </div>
+          <p class="text-muted-sm mb-12">선택한 서베이 주제(★)와 목표 등급에 맞춰 핵심 키워드 3~5개 중심의 자연스러운 구어체 스크립트를 생성하고, 키워드 블라인드 모드·원어민 발화·실발화 일치율까지 한 번에 연습합니다.</p>
+
+          <div class="field-label mb-8">1. 서베이 주제 선택 (★ = 내 프로파일 서베이 주제)</div>
+          <div class="chip-grid mb-12" id="scriptTopicChips"></div>
+
+          <div class="form-grid-3 mb-12">
+            <label class="field">
+              <span>2. 질문 유형</span>
+              <select id="scriptRoleSelect">
+                <option value="description" selected>묘사 (장소·최애 설명)</option>
+                <option value="routine">루틴 (평소 습관·빈도)</option>
+                <option value="past">과거 경험 (기억에 남는 돌발)</option>
+                <option value="compare">과거 vs 현재 비교</option>
+                <option value="roleplay">롤플레이 (질문·대안 제시)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>3. 목표 등급</span>
+              <select id="scriptGradeSelect">
+                <option value="IL">IL</option>
+                <option value="IM1">IM1</option>
+                <option value="IM2">IM2</option>
+                <option value="IM3">IM3</option>
+                <option value="IH" selected>IH</option>
+                <option value="AL">AL</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>원어민 청취 속도</span>
+              <select id="scriptSpeedSelect">
+                <option value="-15%">0.85x 천천히</option>
+                <option value="+0%" selected>1.0x 표준</option>
+                <option value="+15%">1.15x 빠르게</option>
+              </select>
+            </label>
+          </div>
+          <div class="text-muted-sm mb-12" id="scriptGradeHint">IH (중상급 · 문단형 스토리텔링 + 필러·구동사) · 권장 125~160단어</div>
+
+          <div class="form-grid-2 mb-12">
+            <label class="field">
+              <span>4. 핵심 키워드 3~5개 (쉼표 구분 또는 음성 구술)</span>
+              <input type="text" id="scriptKeywordsInput" placeholder="neighborhood roastery, iced Americano, quiet jazz, recharge my batteries" />
+            </label>
+            <label class="field">
+              <span>5. 나만의 실제 경험 한 줄 메모 (선택)</span>
+              <input type="text" id="scriptNoteInput" placeholder="예: 주말 아침 혼자 노트북 들고 가는 동네 단골 로스터리" />
+            </label>
+          </div>
+
+          <details class="ai-config-details mb-12" id="scriptAiConfigDetails">
+            <summary>외부/커스텀 AI API 직접 연동 설정 (선택 · 기본값은 서버 로컬 oMLX 자동 연결)</summary>
+            <div class="form-grid-3 mt-8">
+              <label class="field">
+                <span>AI API Endpoint (OpenAI 호환)</span>
+                <input type="url" id="scriptAiBaseUrl" placeholder="https://api.openai.com/v1 또는 http://100.90.132.85:8000" />
+              </label>
+              <label class="field">
+                <span>모델명 (Model ID)</span>
+                <input type="text" id="scriptAiModel" placeholder="예: gpt-4o-mini / mtplx-flash-next-optimized-speed" />
+              </label>
+              <label class="field">
+                <span>API Key (메모리 전용 · 브라우저/DB 미저장)</span>
+                <input type="password" id="scriptAiApiKey" autocomplete="off" placeholder="sk-... (로컬 oMLX는 생략 가능)" />
+              </label>
+            </div>
+            <label class="inline-meta mt-8">
+              <input type="checkbox" id="scriptAiCloudConsent" />
+              <span class="text-muted-sm">외부 HTTPS 클라우드 AI API로 스크립트 키워드를 전송하는 데 동의합니다.</span>
+            </label>
+          </details>
+
+          <div class="action-bar m-0">
+            <button type="button" class="btn" id="scriptFillPresetKwBtn">추천 키워드 채우기</button>
+            <button type="button" class="btn" id="scriptVoiceKwBtn">음성으로 키워드 구술</button>
+            <button type="button" class="btn btn-primary" id="generateScriptBtn">AI 자연 발화 스크립트 생성</button>
+          </div>
+
+          <div id="scriptOutputBox" class="mt-16"></div>
         </div>
       </div>
 

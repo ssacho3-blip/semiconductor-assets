@@ -1,4 +1,4 @@
-const CACHE_NAME = "brainspeak-v3.1.1-static";
+const CACHE_NAME = "brainspeak-v3.2.0-static";
 const ASSETS = [
   "./",
   "./index.html",
@@ -18,6 +18,7 @@ const ASSETS = [
   "./src/brainspeak-viewmodel.js",
   "./src/idb-outbox.js",
   "./src/api-client.js",
+  "./src/offline-script-fallback.js",
   "./src/offline-core.js",
   "./src/speech-playback.js",
   "./src/audio-bridge.js",
@@ -29,6 +30,7 @@ const ASSETS = [
   "./src/report-view.js",
   "./src/wizard-view.js",
   "./src/roleplay-view.js",
+  "./src/script-studio-view.js",
   "./src/story-view.js",
   "./src/shadow-lab-view.js",
   "./src/fsrs-arena-view.js",

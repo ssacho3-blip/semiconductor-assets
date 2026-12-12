@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "bundle_version_code": 311,
-  "bundle_version_name": "3.1.1",
+  "bundle_version_code": 320,
+  "bundle_version_name": "3.2.0",
   "min_apk_version_code": 310,
-  "manifest_sha256": "f3e6e649101077548378906a497d546fdbc7ab4163283d467a1f8f9a464b7e92",
+  "manifest_sha256": "609b037840107fd0b9186a390e143827000dc97c63a68c41223baeca1e808fec",
   "files": {
     "audio/fast10_q1_survey_desc.mp3": {
       "sha256": "e2281b60232ee70909e1553ebc3e8c315a197fd4d50eccf543b8c7d9aea60350",
@@ -46,8 +46,8 @@
       "bytes": 60040
     },
     "index.html": {
-      "sha256": "f1bb9d86812dceef3d8cbe72c9056d45f9efc47473a8f14d5efe23c79db7bd39",
-      "bytes": 40705
+      "sha256": "bcd9510ecd334b64a375dbc4456bb88ab6fd2fe89217547c886745aada800156",
+      "bytes": 45805
     },
     "manifest.webmanifest": {
       "sha256": "ccf118b341f7792aedc268001a6e427bc914eec2d093a899f2c9f93756bc2963",
@@ -58,8 +58,8 @@
       "bytes": 9127
     },
     "src/app.js": {
-      "sha256": "9a7a9b6a65cc23f1c66065f91ddf7762f01fd4530de8c5eec4dc15161bfea0f2",
-      "bytes": 10875
+      "sha256": "ca9c6c3de3e5cf367d5e31dc906f062897242d73d5ac2188a461f74827c1b90d",
+      "bytes": 11147
     },
     "src/audio-bridge.js": {
       "sha256": "14e1ca137a6710c34550d321f025c19d9127d55f642b0f83fe1f50a4b0463cb9",
@@ -98,8 +98,12 @@
       "bytes": 10214
     },
     "src/offline-core.js": {
-      "sha256": "0e852d850a4a5ad033c47ca969f916694442f7638a39ba578a39adb9f4e0a4d4",
-      "bytes": 35928
+      "sha256": "6b1e590c7306678f2df7ec7dbcbea1e3e4816d8cbc5d6b906ef15339a96e5bac",
+      "bytes": 36110
+    },
+    "src/offline-script-fallback.js": {
+      "sha256": "2cfb2e492172ea38ae2170579763f74b9d436b7cf137549cc036aa85cb3c9fb6",
+      "bytes": 15527
     },
     "src/onboarding-view.js": {
       "sha256": "82a3d3e00ddc9df572637b44af81d17db96ef0e604c47f63fef9e319d506914a",
@@ -117,6 +121,10 @@
       "sha256": "9926c92c0baba2aefece4a3fbaacc49d619e9fc1040b675ffc8b4c067c300501",
       "bytes": 6728
     },
+    "src/script-studio-view.js": {
+      "sha256": "2c64e5fc980c98f2d26bf9e2da2bd7189ca86ee68082f2b47779ddb4657c50c0",
+      "bytes": 18925
+    },
     "src/shadow-lab-view.js": {
       "sha256": "85c92a037073749beb0828b2fe179441daa684d9bc210777b1da7e7ea6c5ba11",
       "bytes": 9806
@@ -130,27 +138,27 @@
       "bytes": 5797
     },
     "src/v3-arena-viewmodel.js": {
-      "sha256": "bfd97f5d92751860d4674cec0ea4c7984c13d40dfcd7868a2cc0430a3a9d6c5b",
-      "bytes": 11650
+      "sha256": "d136149db1ccc6f8321c4c3a147de3e39c9fd4d44ca2a34fd24d670cc0ada4dc",
+      "bytes": 12785
     },
     "src/wizard-view.js": {
       "sha256": "d9716a10b8cad523bc01cd2def5a249d7e5f7b0aed304b5bbea34d8c8f440aa7",
       "bytes": 17255
     },
     "styles.css": {
-      "sha256": "267251ab4ca8d570395061593010bcf1f4d86e99485377bbdb0dbd64ec5ee473",
-      "bytes": 34998
+      "sha256": "69d21387072996636869fc28763c9d8acd2d93863295e6695487ec2c0739130e",
+      "bytes": 35888
     },
     "sw.js": {
-      "sha256": "06f6074938ca9cec53cdfa0e2986335a4b3b2145a567e5fcbfdfe69796ede444",
-      "bytes": 2212
+      "sha256": "a280918b767e631c9ec0438661d9a6b916f30b1560a3288970b47f1236d08e19",
+      "bytes": 2283
     },
     "THIRD_PARTY_NOTICES.md": {
-      "sha256": "2c6b3adb8c19fb59d119832f2a6527417c9420783d9d2f8cca7ebd04bbeea034",
+      "sha256": "c2da07ab054841ee26f08929b12779c45845b6fc8eb60b2b006dd6785f9faf3d",
       "bytes": 1730
     }
   },
   "manifest_sig_alg": "SHA256withECDSA",
-  "manifest_sig_ecdsa_p256": "MEUCIQCriLW53sZ5UBati5ZmxdnVUgG83boNZEnc48JZ/ItwBAIgVbsXhxRnyAfEzG42MTM48qMd+9RTzzJfDxl+FSIYAQI=",
+  "manifest_sig_ecdsa_p256": "MEQCIASk663GmCE/REG9OeyJwIvfolivSuIfqp5UUeqREZn/AiBJJBg34F8z2bBvhxvhFrIFsNL9ybNTAYICfd36Fh6t2g==",
   "manifest_pub_spki_sha256": "77f64aec41a24f85cb20971f61aaea7d5624ebdacb8016600f559b38d93fa9d6"
 }

@@ -1,4 +1,4 @@
-# BrainSpeak — Third-Party Licenses & Clean-Room Notices (v3.1.1)
+# BrainSpeak — Third-Party Licenses & Clean-Room Notices (v3.2.0)
 
 ## 1. Clean-Room & Non-Affiliation Disclaimer
 - **BrainSpeak (`OPIC-1212-07`)** is an independent, clean-room language learning application.

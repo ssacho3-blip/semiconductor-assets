@@ -29,6 +29,7 @@ import { initSyncChannel } from "./idb-outbox.js";
 import { initOnboardingView } from "./onboarding-view.js";
 import { initReportView } from "./report-view.js";
 import { initRoleplayView } from "./roleplay-view.js";
+import { initScriptStudioView } from "./script-studio-view.js";
 import { initShadowLabView } from "./shadow-lab-view.js";
 import { initStoryView } from "./story-view.js";
 import { initWizardView } from "./wizard-view.js";
@@ -97,7 +98,7 @@ async function refreshCapabilitiesFooter() {
     }
   } catch {
     if ($("modeBadgeContainer")) {
-      $("modeBadgeContainer").textContent = `v3.1.1 · 오프라인 자립 모드 · ${shellLabel}`;
+      $("modeBadgeContainer").textContent = `v3.2.0 · 오프라인 자립 모드 · ${shellLabel}`;
     }
   }
 }
@@ -110,6 +111,7 @@ async function bootstrap() {
   let reportCtl;
   let wizardCtl;
   let roleplayCtl;
+  let scriptCtl;
   let shadowCtl;
   let fsrsCtl;
   let onboardingCtl;
@@ -118,6 +120,7 @@ async function bootstrap() {
     await Promise.all([
       homeCtl?.refreshHome(),
       fsrsCtl?.refreshHubAndCards(),
+      scriptCtl?.refreshPresets(),
     ]);
   };
 
@@ -145,6 +148,11 @@ async function bootstrap() {
   roleplayCtl = initRoleplayView({
     getProfileId: () => PROFILE_ID,
     onActivityChanged: refreshAllMetrics,
+  });
+
+  scriptCtl = initScriptStudioView({
+    getProfileId: () => PROFILE_ID,
+    onDataChanged: refreshAllMetrics,
   });
 
   initStoryView({
@@ -212,6 +220,7 @@ async function bootstrap() {
     cbtCtl.onSilentModeChanged();
     wizardCtl.onSilentModeChanged();
     roleplayCtl.onSilentModeChanged();
+    scriptCtl?.onSilentModeChanged();
     shadowCtl.onSilentModeChanged();
     fsrsCtl.onSilentModeChanged();
     showToast(next ? "지하철 무음 모드 활성화: 청취·MP 4-Block 조립 모드로 전환되었습니다." : "음성 마이크 모드로 복귀했습니다.", "good");
@@ -279,7 +288,7 @@ async function bootstrap() {
   if (isNativeAndroidShell()) {
     try { window.BrainSpeakNative?.confirmOtaBoot?.(); } catch { /* ignore */ }
     window.addEventListener("brainspeak:ota-ready", (ev) => {
-      const ver = ev?.detail?.versionName || "3.1.1";
+      const ver = ev?.detail?.versionName || "3.2.0";
       showToast(`OTA 업데이트(v${ver}) 준비됨 — 활성 시험 종료 후 탭하여 즉시 반영`, "good", 0);
       const toastEl = $("bsToast");
       if (toastEl) {

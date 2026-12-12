@@ -757,3 +757,31 @@ body[data-arena="fsrs"] .toast {
   .retrieval-cue-ko { font-size: 1.08rem; }
   .rate-btn { min-height: 44px; padding: 5px 4px; }
 }
+
+/* v3.2 AI Spoken Script Studio */
+.script-beat-list {
+  display: flex; flex-direction: column; gap: 8px;
+}
+.script-beat-item {
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  font-size: 0.96rem; line-height: 1.55;
+}
+.kw-highlight {
+  background: var(--accent-soft); color: var(--accent);
+  padding: 1px 6px; border-radius: 6px; font-weight: 800;
+}
+.breath-slash {
+  color: var(--accent); font-weight: 800; padding: 0 3px; opacity: 0.85;
+}
+.script-blind-card {
+  padding: 14px; border-radius: 12px;
+  background: var(--bg-subtle); border: 1.5px dashed var(--accent-border);
+}
+.ai-config-details {
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+}
+.ai-config-details > summary {
+  cursor: pointer; font-size: 0.84rem; font-weight: 700; color: var(--text-secondary);
+}
