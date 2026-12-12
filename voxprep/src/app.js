@@ -90,12 +90,12 @@ function drawMasteryBarCanvas(mastery) {
 async function refreshBrainDeckHud() {
   try {
     const prog = await apiJson(`/api/v1/progress/${PROFILE_ID}`, {}, PROFILE_ID);
-    if ($("hudTodayPct")) $("hudTodayPct").textContent = `${prog.today_progress_pct}% (${prog.today_sentences_spoken}/${prog.daily_sentence_goal}문장)`;
+    if ($("hudTodayPct")) $("hudTodayPct").textContent = `${prog.today_progress_pct}% (${prog.today_sentences_spoken}/${prog.daily_sentence_goal})`;
     if ($("hudTodayMeter")) $("hudTodayMeter").value = Math.round(prog.today_progress_pct);
     if ($("hudOverallPct")) $("hudOverallPct").textContent = `${prog.overall_progress_pct}%`;
     if ($("hudOverallMeter")) $("hudOverallMeter").value = Math.round(prog.overall_progress_pct);
     if ($("hudStreakBadge")) {
-      $("hudStreakBadge").textContent = `2주 챌린지 ${prog.challenge_14d_active_days}/${prog.challenge_14d_target}일 · 연속 ${prog.streak_days}일`;
+      $("hudStreakBadge").textContent = `${prog.challenge_14d_active_days}/${prog.challenge_14d_target}일 · ${prog.streak_days}연속`;
     }
 
     const m = prog.mastery || { total: 0, lv1_new: 0, lv2_learning: 0, lv3_review: 0, lv4_mastered: 0 };
@@ -120,7 +120,7 @@ function applyLayout() {
   const mode = resolveResponsiveLayout(window.innerWidth, userLayoutPref);
   document.querySelectorAll(".split-pane").forEach((el) => el.setAttribute("data-layout", mode));
   if ($("layoutToggle")) {
-    $("layoutToggle").textContent = mode === "two-pane" ? "2-Pane (Fold/PC)" : "1-Column 집중";
+    $("layoutToggle").textContent = mode === "two-pane" ? "2단" : "1단";
   }
 }
 
@@ -162,7 +162,7 @@ function bindGlobalChrome() {
     const html = document.documentElement;
     const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
     html.setAttribute("data-theme", next);
-    $("themeToggle").textContent = next === "dark" ? "라이트 모드" : "다크 모드";
+    $("themeToggle").textContent = next === "dark" ? "라이트" : "다크";
   });
 
   activateTab("exam");
@@ -180,16 +180,11 @@ async function checkHealth() {
     const gopSt = diag.gop?.status || "UNAVAILABLE";
     const modeTag = h.offline_standalone ? "tag-warn" : llmEng === "RULE_BASED" ? "tag-accent" : "tag-good";
     if ($("modeBadgeContainer")) {
-      $("modeBadgeContainer").innerHTML = `
-        <span class="tag ${modeTag}">v${h.version} · ${shellLabel}</span>
-        <span class="tag ${llmEng === "RULE_BASED" ? "tag-warn" : "tag-good"}">LLM: ${llmEng}</span>
-        <span class="tag ${diag.stt?.installed ? "tag-good" : "tag-warn"}">STT: ${sttEng}</span>
-        <span class="tag">GOP: ${gopSt}</span>
-      `;
+      $("modeBadgeContainer").textContent = `v${h.version} · LLM ${llmEng} · STT ${sttEng} · GOP ${gopSt} · ${shellLabel}`;
     }
   } catch {
     if ($("modeBadgeContainer")) {
-      $("modeBadgeContainer").innerHTML = `<span class="tag tag-warn">오프라인 자립 모드 (${shellLabel})</span>`;
+      $("modeBadgeContainer").textContent = `오프라인 자립 모드 · ${shellLabel}`;
     }
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "voxprep-v2.3.0-static";
+const CACHE_NAME = "voxprep-v2.4.0-static";
 const ASSETS = [
   "./",
   "./index.html",

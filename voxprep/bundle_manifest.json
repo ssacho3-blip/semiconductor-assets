@@ -1,11 +1,11 @@
 {
-  "version": "2.3.0",
-  "version_code": 230,
+  "version": "2.4.0",
+  "version_code": 240,
   "files": {
-    "index.html": "9f78be8bd5b4fb6d6ff0f359b434353911808ab87c35a17c93d0560357b61d6e",
+    "index.html": "3cfc213e8fb256c2b8447238de6495d1d2c5002318e5aae7229bb0b3fddfa23a",
     "manifest.webmanifest": "cfc24a72aef443e137bd6278c809e2d37c98d25f37097691cabddf8c74d4c00b",
     "src/api-client.js": "838b600be205571f8a38e2b485599c8d47afa845690db5e0ac55cd1094b07167",
-    "src/app.js": "f3147dfb69c462bf5a0ea8ab5843e9a10845629708050f4624d4586cbaee0222",
+    "src/app.js": "51c2425ac1ba68a6ddd4db2bb2c7b40ee23474531ccf38e02bd688c191124869",
     "src/audio-bridge.js": "277140f0dec0d4ae1792c4a4a52c76d14c56640b80f483f58665746f8fd27c21",
     "src/drill-view.js": "064ecf6eb8acb93df3213c74ec6ecd5cc54ad1bd6e58bbedf8a74fccd3ae2e16",
     "src/exam-view.js": "de893cd024dbca42e0882f4ef11cc9d03d954fd15e021c541625079b2c6ae99c",
@@ -13,8 +13,8 @@
     "src/recorder-worklet.js": "a46c5c14f630d92c9f28a06d9079fc9401b30096d369dbeee505f16ba1132d7c",
     "src/shadow-fsrs-view.js": "7aec12909723556894e69f3463a69e8c8cd8d237875f9823954cc2322e0ea059",
     "src/voxprep-viewmodel.js": "d1125e9fb3c4b28448ae5af170ba008698505c3578b6092fb66d09bf46cf6813",
-    "styles.css": "347cee1c74897d66110164d07b74ea091c1249491ba9dfbe16a3a8ad9df98a61",
-    "sw.js": "693ae311e6d7801d1ecd6e7daf9fcc282fd25282e9c89fdcbb289cfd66f1a32b",
+    "styles.css": "55ba5ba34a83c17b655f335d8357df85b423c711669c490ee0f37940be344a76",
+    "sw.js": "1e56ecef09d7ac7476f2639459d3cb66d6a46a591e36bfdee2fc658886d8151e",
     "THIRD_PARTY_NOTICES.md": "402a9b3788fc4f19e1774bb9e907e6d6091a46e45efc0f13149e60f5628b5aeb"
   }
 }
