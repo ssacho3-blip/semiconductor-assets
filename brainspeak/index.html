@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: data: http://127.0.0.1:* http://localhost:* https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:;" />
   <title>BrainSpeak v3.1 — 오픽(IL~AL) 음성 학습 OS</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -420,9 +422,17 @@
           <h3 class="section-sub">원격 코어 서버 게이트웨이 (Tailscale HTTPS / Localhost)</h3>
           <div class="action-bar m-0 mb-8">
             <input type="text" id="apiBaseInput" placeholder="https://your-mac.ts.net" aria-label="API 서버 주소" />
+            <button type="button" class="btn" id="testApiBaseBtn">연결 테스트</button>
             <button type="button" class="btn" id="saveApiBaseBtn">연결 저장</button>
           </div>
-          <div class="text-muted-sm" id="capabilitiesSummary">능력 협상 확인 중...</div>
+          <div class="text-muted-sm mb-16" id="capabilitiesSummary">능력 협상 확인 중...</div>
+
+          <h3 class="section-sub">기기 간 학습 데이터 JSON 백업 · 복원 (MacBook ↔ Fold 7 ↔ PWA)</h3>
+          <div class="action-bar m-0">
+            <button type="button" class="btn" id="exportBackupBtn">학습 데이터 내보내기 (JSON)</button>
+            <button type="button" class="btn" id="importBackupBtn">백업 파일 불러오기</button>
+            <input type="file" id="importBackupFile" class="hidden" accept="application/json,.json" aria-label="백업 JSON 선택" />
+          </div>
         </div>
       </div>
     </section>

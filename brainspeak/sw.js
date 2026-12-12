@@ -1,9 +1,18 @@
-const CACHE_NAME = "brainspeak-v3.1.0-static";
+const CACHE_NAME = "brainspeak-v3.1.1-static";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./manifest.webmanifest",
+  "./icon.svg",
+  "./icons/icon-192.png",
+  "./audio/q01_intro.mp3",
+  "./audio/q01_intro_daily.mp3",
+  "./audio/q01_intro_interests.mp3",
+  "./audio/q01_intro_neighborhood.mp3",
+  "./audio/fast10_q1_survey_desc.mp3",
+  "./audio/fast10_q2_unexpected_past.mp3",
+  "./audio/fast10_q3_roleplay_q12.mp3",
   "./src/generated/exam-phases.js",
   "./src/v3-arena-viewmodel.js",
   "./src/brainspeak-viewmodel.js",
@@ -23,6 +32,7 @@ const ASSETS = [
   "./src/story-view.js",
   "./src/shadow-lab-view.js",
   "./src/fsrs-arena-view.js",
+  "./src/backup-settings-view.js",
   "./src/app.js",
 ];
 

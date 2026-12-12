@@ -266,7 +266,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
 
   if (path === "/api/v1/health") {
     return {
-      status: "ok", version: "3.1.0-standalone", build: 310, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
+      status: "ok", version: "3.1.1-standalone", build: 311, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
       pipeline_diagnostics: {
         stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" },
         llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -278,7 +278,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/capabilities") {
     return {
-      version: "3.1.0-standalone", build: 310,
+      version: "3.1.1-standalone", build: 311,
       capabilities: {
         stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false },
         llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -432,6 +432,17 @@ export function handleOfflineApiRequest(path, opts = {}) {
     return { gop_engine_status: "UNAVAILABLE", gop_disclosure_ko: "오프라인 모드: GOP=UNAVAILABLE", minimal_pairs: [{ pair_id: "mp_rl", contrast_label: "R vs L", phoneme_pair: "/r/-/l/", word_a: "right", word_b: "light", ipa_a: "/raɪt/", ipa_b: "/laɪt/", mouth_tip_ko: "혀끝 위치 대조", drill_sentence_en: "Turn right at the bright red light." }], fillers_and_reactions: [{ item_id: "fil_01", kind: "opening", phrase_en: "Well, to be honest, ...", meaning_ko: "솔직히 말하면", usage_example_en: "Well, to be honest, I'm a homebody." }] };
   }
   if (path === "/api/v1/presets/surveys") return { gukrul: { topics: store.profile.selected_surveys }, fast10_prompts: OFFLINE_QUESTIONS.slice(1, 4), total_bank_questions: 220 };
-  if (path === "/api/v1/notices") return { filename: "THIRD_PARTY_NOTICES.md", content: "BrainSpeak v3.1.0 Standalone Mode — ACTFL/LTI 비제휴 독자 Clean-Room SW · BrainDeck FSRS-5 19-param parity." };
+  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return { schema_version: 1, app_version: "3.1.1-standalone", exported_at_ms: Date.now(), profile: store.profile, cards: store.cards };
+  if (path.endsWith("/import") && path.startsWith("/api/v1/profile/")) {
+    if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
+    let imported = 0;
+    for (const c of (body.cards || []).slice(0, 500)) {
+      if (!c?.expression || !c?.meaning_ko || store.cards.some((x) => x.expression.toLowerCase() === String(c.expression).toLowerCase())) continue;
+      store.cards.push({ card_id: `imp-${Date.now()}-${imported++}`, expression: String(c.expression), meaning_ko: String(c.meaning_ko), example_en: String(c.example_en || ""), source_tag: String(c.source_tag || "IMPORTED"), difficulty: 5, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: Date.now(), last_review_ms: Date.now() });
+    }
+    saveStore(store);
+    return { ok: true, profile_id: store.profile.profile_id || "owner_dogfooding", imported_cards: imported, story_count: (store.profile.story_bank || []).length };
+  }
+  if (path === "/api/v1/notices") return { filename: "THIRD_PARTY_NOTICES.md", content: "BrainSpeak v3.1.1 Standalone Mode — ACTFL/LTI 비제휴 독자 Clean-Room SW · BrainDeck FSRS-5 19-param parity." };
   throw new Error("오프라인 자립 모드에서 지원되지 않는 원격 요청입니다.");
 }

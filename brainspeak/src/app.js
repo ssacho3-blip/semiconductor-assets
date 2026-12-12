@@ -21,6 +21,7 @@ import {
   showToast,
 } from "./api-client.js";
 import { recoverInterruptedRecordingIfAny } from "./audio-bridge.js";
+import { initBackupAndGatewayControls } from "./backup-settings-view.js";
 import { initCbtArenaView } from "./cbt-arena-view.js";
 import { initFsrsArenaView } from "./fsrs-arena-view.js";
 import { initHomeView } from "./home-view.js";
@@ -96,7 +97,7 @@ async function refreshCapabilitiesFooter() {
     }
   } catch {
     if ($("modeBadgeContainer")) {
-      $("modeBadgeContainer").textContent = `v3.1.0 · 오프라인 자립 모드 · ${shellLabel}`;
+      $("modeBadgeContainer").textContent = `v3.1.1 · 오프라인 자립 모드 · ${shellLabel}`;
     }
   }
 }
@@ -179,6 +180,12 @@ async function bootstrap() {
     getProfileId: () => PROFILE_ID,
     onCompleted: refreshAllMetrics,
     onLaunchFast10: () => wizardCtl.startFast10Wizard(),
+  });
+
+  initBackupAndGatewayControls({
+    getProfileId: () => PROFILE_ID,
+    onDataRestored: refreshAllMetrics,
+    onCapabilitiesUpdated: refreshCapabilitiesFooter,
   });
 
   homeCtl = initHomeView({
@@ -272,7 +279,7 @@ async function bootstrap() {
   if (isNativeAndroidShell()) {
     try { window.BrainSpeakNative?.confirmOtaBoot?.(); } catch { /* ignore */ }
     window.addEventListener("brainspeak:ota-ready", (ev) => {
-      const ver = ev?.detail?.versionName || "3.1.0";
+      const ver = ev?.detail?.versionName || "3.1.1";
       showToast(`OTA 업데이트(v${ver}) 준비됨 — 활성 시험 종료 후 탭하여 즉시 반영`, "good", 0);
       const toastEl = $("bsToast");
       if (toastEl) {

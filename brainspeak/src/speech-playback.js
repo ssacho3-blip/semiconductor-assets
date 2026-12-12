@@ -142,12 +142,26 @@ export function playAudioUrlOrSpeak(audioUrl, fallbackText, rate = 1.0, onDone =
   }
 }
 
+const BUNDLED_OFFLINE_AUDIO_KEYS = new Set([
+  "q01_intro",
+  "q01_intro_daily",
+  "q01_intro_interests",
+  "q01_intro_neighborhood",
+  "fast10_q1_survey_desc",
+  "fast10_q2_unexpected_past",
+  "fast10_q3_roleplay_q12",
+]);
+
 export function playStaticKeyOrSpeak(itemKey, fallbackText, rate = 1.0, onDone = null) {
+  const key = String(itemKey || "").trim().toLowerCase();
   if (isStaticHostedOrigin() && !getApiBaseUrl()) {
+    if (key && BUNDLED_OFFLINE_AUDIO_KEYS.has(key)) {
+      playAudioUrlOrSpeak(`./audio/${encodeURIComponent(key)}.mp3`, fallbackText, rate, onDone);
+      return;
+    }
     speakEnglishText(fallbackText, rate, onDone);
     return;
   }
-  const key = String(itemKey || "").trim().toLowerCase();
   const url = key ? `/api/v1/audio/static/${encodeURIComponent(key)}` : null;
   playAudioUrlOrSpeak(url, fallbackText, rate, onDone);
 }
