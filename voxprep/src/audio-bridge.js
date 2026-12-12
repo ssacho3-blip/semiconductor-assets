@@ -1,35 +1,71 @@
 /**
- * Browser / macOS WKWebView / Android WebView Audio & Canvas Bridge.
- * Handles AudioWorklet WAV recording, SpeechRecognition, hall-noise mixer, dual waveform canvas, and TTS.
+ * Browser / macOS WKWebView / Android WebView Audio & Canvas Bridge (v2.1.1 Clean Audio Hardened).
+ *
+ * Audio hygiene:
+ * - Explicit echoCancellation + noiseSuppression + autoGainControl + mono capture
+ * - Soft-envelope beep (zero DC pop/click)
+ * - Low-pass filtered brownian ambient hall noise (never harsh raw white noise)
+ * - DC-offset removal + 16kHz Mono linear resampling before PCM16 WAV encoding (optimal for Whisper & DSP)
+ * - High-quality en-US voice selector + text-length-proportional watchdog + TTS cancel before mic start
  */
 
 import { mapHallNoiseGain } from "./voxprep-viewmodel.js";
 import { buildApiUrl, isNativeAndroidShell } from "./api-client.js";
 
 const WORKLET_MODULE_URL = new URL("./recorder-worklet.js", import.meta.url).href;
+const TARGET_WAV_SAMPLE_RATE = 16000;
+
+export function downsampleAndCleanMono(samples, srcRate, dstRate = TARGET_WAV_SAMPLE_RATE) {
+  if (!samples || !samples.length) return new Float32Array(0);
+  // 1. Remove DC offset to eliminate start/end click/pop noise
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) sum += samples[i];
+  const mean = sum / samples.length;
+  const cleaned = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) {
+    cleaned[i] = Math.max(-1, Math.min(1, samples[i] - mean));
+  }
+  if (!srcRate || srcRate <= dstRate) return cleaned;
+
+  // 2. Anti-aliased box-filter downsample to 16kHz mono
+  const ratio = srcRate / dstRate;
+  const outLen = Math.max(1, Math.floor(cleaned.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i += 1) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(cleaned.length, Math.floor((i + 1) * ratio));
+    let acc = 0;
+    const count = Math.max(1, end - start);
+    for (let j = start; j < end; j += 1) acc += cleaned[j];
+    out[i] = acc / count;
+  }
+  return out;
+}
 
 export function encodeWavPcm16(samples, sampleRate) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const mono16k = downsampleAndCleanMono(samples, sampleRate, TARGET_WAV_SAMPLE_RATE);
+  const outRate = sampleRate > TARGET_WAV_SAMPLE_RATE ? TARGET_WAV_SAMPLE_RATE : sampleRate;
+  const buffer = new ArrayBuffer(44 + mono16k.length * 2);
   const view = new DataView(buffer);
   const writeStr = (off, s) => {
     for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i));
   };
   writeStr(0, "RIFF");
-  view.setUint32(4, 36 + samples.length * 2, true);
+  view.setUint32(4, 36 + mono16k.length * 2, true);
   writeStr(8, "WAVE");
   writeStr(12, "fmt ");
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
+  view.setUint32(24, outRate, true);
+  view.setUint32(28, outRate * 2, true);
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   writeStr(36, "data");
-  view.setUint32(40, samples.length * 2, true);
+  view.setUint32(40, mono16k.length * 2, true);
   let offset = 44;
-  for (let i = 0; i < samples.length; i += 1) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
+  for (let i = 0; i < mono16k.length; i += 1) {
+    const s = Math.max(-1, Math.min(1, mono16k[i]));
     view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
     offset += 2;
   }
@@ -87,38 +123,51 @@ export function drawDualShadowCanvas(canvas, refPeaks, userPeaks) {
   drawLayer(userPeaks, half, "#0f766e", true);
 }
 
-export function playBeep(freq = 880, durMs = 130) {
+export function playBeep(freq = 660, durMs = 110) {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.frequency.value = freq;
-    gain.gain.value = 0.08;
+    const now = ctx.currentTime;
+    const durSec = Math.max(0.06, durMs / 1000);
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    // Soft attack & release envelope prevents click/pop noise
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.045, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start();
-    setTimeout(() => {
-      osc.stop();
-      ctx.close();
-    }, durMs);
+    osc.start(now);
+    osc.stop(now + durSec + 0.02);
+    setTimeout(() => { ctx.close().catch(() => {}); }, Math.round((durSec + 0.12) * 1000));
   } catch {
     // Ignore autoplay restriction
   }
 }
 
+function pickCleanEnglishVoice() {
+  if (!("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  const preferred = ["Samantha", "Google US English", "Jenny", "Aria", "Ava", "Allison", "Alex"];
+  for (const name of preferred) {
+    const found = voices.find((v) => v.lang?.startsWith("en") && v.name?.includes(name));
+    if (found) return found;
+  }
+  return voices.find((v) => v.lang === "en-US") || voices.find((v) => v.lang?.startsWith("en")) || null;
+}
+
 export function speakEnglishText(text, rate = 1.0, onDone = null) {
-  const safeRate = Number.isFinite(rate) ? Math.max(0.6, Math.min(1.5, rate)) : 1.0;
-  // Prefer Android native TTS bridge when running inside Android WebViewShell
+  const safeRate = Number.isFinite(rate) ? Math.max(0.6, Math.min(1.4, rate)) : 1.0;
+  const cleanText = String(text || "").trim();
   if (isNativeAndroidShell() && typeof window.VoxPrepNative.speak === "function") {
     try {
-      window.VoxPrepNative.speak(String(text || ""), safeRate);
-      if (onDone) setTimeout(onDone, Math.min(3000, Math.max(400, String(text).length * 25)));
+      window.VoxPrepNative.speak(cleanText, safeRate);
+      if (onDone) setTimeout(onDone, Math.min(8000, Math.max(1200, cleanText.length * 60)));
       return;
-    } catch {
-      // Fallback to Web Speech API
-    }
+    } catch { /* fallback */ }
   }
   if (!("speechSynthesis" in window)) {
     if (onDone) setTimeout(onDone, 300);
@@ -132,13 +181,19 @@ export function speakEnglishText(text, rate = 1.0, onDone = null) {
   };
   try {
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(String(text || ""));
+    const utter = new SpeechSynthesisUtterance(cleanText);
     utter.lang = "en-US";
     utter.rate = safeRate;
+    const voice = pickCleanEnglishVoice();
+    if (voice) utter.voice = voice;
     utter.onend = finishOnce;
     utter.onerror = finishOnce;
     window.speechSynthesis.speak(utter);
-    setTimeout(finishOnce, 1800);
+    // Watchdog scaled to text length so long prompts are never cut off prematurely
+    // (In headless Playwright where speechSynthesis never fires onend, cap at 1200ms when voices are empty)
+    const hasVoices = (window.speechSynthesis.getVoices() || []).length > 0;
+    const watchdogMs = hasVoices ? Math.min(18000, Math.max(3500, cleanText.length * 85)) : 800;
+    setTimeout(finishOnce, watchdogMs);
   } catch {
     finishOnce();
   }
@@ -159,6 +214,7 @@ export class MicrophoneRecorder {
     this.audioCtx = null;
     this.stream = null;
     this.workletNode = null;
+    this.silentSink = null;
     this.noiseNode = null;
     this.chunks = [];
     this.sampleRate = 16000;
@@ -169,9 +225,21 @@ export class MicrophoneRecorder {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error("마이크 권한 또는 미디어 API를 사용할 수 없습니다.");
     }
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Always stop active TTS before opening microphone to prevent echo/HFP audio distortion
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+    }
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     this.audioCtx = new AudioCtx();
+    if (this.audioCtx.state === "suspended") await this.audioCtx.resume();
     this.sampleRate = this.audioCtx.sampleRate;
     const src = this.audioCtx.createMediaStreamSource(this.stream);
     this.chunks = [];
@@ -186,20 +254,37 @@ export class MicrophoneRecorder {
         this.chunks.push(samples);
         if (onPeakChunk) onPeakChunk(samples);
       };
+      // Route to zero-gain sink so WebKit/Chromium keeps worklet clock smooth without microphone loopback!
+      this.silentSink = this.audioCtx.createGain();
+      this.silentSink.gain.value = 0.0;
       src.connect(this.workletNode);
+      this.workletNode.connect(this.silentSink);
+      this.silentSink.connect(this.audioCtx.destination);
     }
 
-    const noiseGainVal = mapHallNoiseGain(hallNoisePercent);
+    // Soft low-pass brownian hall ambience (ONLY when user explicitly selects >0%)
+    const noiseGainVal = mapHallNoiseGain(hallNoisePercent) * 0.4;
     if (noiseGainVal > 0) {
-      const buf = this.audioCtx.createBuffer(1, this.sampleRate * 2, this.sampleRate);
+      const len = this.sampleRate * 3;
+      const buf = this.audioCtx.createBuffer(1, len, this.sampleRate);
       const data = buf.getChannelData(0);
-      for (let i = 0; i < data.length; i += 1) data[i] = (Math.random() * 2 - 1) * 0.5;
+      let last = 0;
+      for (let i = 0; i < len; i += 1) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.02 * white) / 1.02;
+        data[i] = last * 2.0;
+      }
       const noise = this.audioCtx.createBufferSource();
       noise.buffer = buf;
       noise.loop = true;
+      const lpf = this.audioCtx.createBiquadFilter();
+      lpf.type = "lowpass";
+      lpf.frequency.value = 520;
       const g = this.audioCtx.createGain();
-      g.gain.value = noiseGainVal;
-      noise.connect(g);
+      g.gain.setValueAtTime(0.0001, this.audioCtx.currentTime);
+      g.gain.linearRampToValueAtTime(noiseGainVal, this.audioCtx.currentTime + 0.4);
+      noise.connect(lpf);
+      lpf.connect(g);
       g.connect(this.audioCtx.destination);
       noise.start();
       this.noiseNode = noise;
@@ -212,6 +297,7 @@ export class MicrophoneRecorder {
     const durSec = this.startedAt ? Math.max(0.5, (Date.now() - this.startedAt) / 1000) : 0;
     try {
       this.workletNode?.disconnect();
+      this.silentSink?.disconnect();
       this.noiseNode?.stop();
       this.stream?.getTracks().forEach((t) => t.stop());
       this.audioCtx?.close();
@@ -231,7 +317,7 @@ export class MicrophoneRecorder {
 export function startSpeechDictation(onTranscript, onStatus) {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRec) {
-    if (onStatus) onStatus("STT 미지원 (텍스트 직접 입력)");
+    if (onStatus) onStatus("로컬 Whisper 전사 대기");
     return null;
   }
   try {
@@ -256,7 +342,7 @@ export function startSpeechDictation(onTranscript, onStatus) {
     if (onStatus) onStatus("실시간 STT 인식 중");
     return rec;
   } catch {
-    if (onStatus) onStatus("STT 시작 실패");
+    if (onStatus) onStatus("로컬 Whisper 전사 대기");
     return null;
   }
 }

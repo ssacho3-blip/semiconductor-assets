@@ -287,8 +287,9 @@ export function initExamView({ getProfileId, onActivityChanged }) {
         try { state.speechRec?.stop(); } catch { /* ignore */ }
         $("recordToggleBtn").textContent = "녹음 시작";
         $("sttStatusTag").textContent = "녹음 완료";
-        // v2.1: If WAV exists & transcript is empty (e.g. macOS WKWebView without SpeechRecognition), call local Whisper STT
-        if (state.pendingWavBlob && !$("examTranscriptInput").value.trim()) {
+        // v2.1.1: Trigger local Whisper if transcript is empty or has < 3 words (guards against noise tokens)
+        const wordCountNow = $("examTranscriptInput").value.trim().split(/\s+/).filter(Boolean).length;
+        if (state.pendingWavBlob && wordCountNow < 3) {
           $("sttStatusTag").textContent = "로컬 Whisper 전사 중...";
           try {
             const sttFd = new FormData();
@@ -309,7 +310,8 @@ export function initExamView({ getProfileId, onActivityChanged }) {
       }
       try {
         state.livePeaks = [];
-        playBeep(880, 110);
+        playBeep(660, 100);
+        await new Promise((r) => setTimeout(r, 150));
         await state.recorder.start({
           hallNoisePercent: Number($("hallNoiseLevel")?.value || 0),
           onPeakChunk: (samples) => {
