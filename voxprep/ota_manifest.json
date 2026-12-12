@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "bundle_version_code": 230,
+  "bundle_version_name": "2.3.0",
+  "min_apk_version_code": 200,
+  "manifest_sha256": "21fe232e5213c450ae15b4d73287db56f2f3a0e30cee76d37ebb53699b11857d",
+  "files": {
+    "index.html": {
+      "sha256": "9f78be8bd5b4fb6d6ff0f359b434353911808ab87c35a17c93d0560357b61d6e",
+      "bytes": 30747
+    },
+    "manifest.webmanifest": {
+      "sha256": "cfc24a72aef443e137bd6278c809e2d37c98d25f37097691cabddf8c74d4c00b",
+      "bytes": 359
+    },
+    "src/api-client.js": {
+      "sha256": "838b600be205571f8a38e2b485599c8d47afa845690db5e0ac55cd1094b07167",
+      "bytes": 5504
+    },
+    "src/app.js": {
+      "sha256": "f3147dfb69c462bf5a0ea8ab5843e9a10845629708050f4624d4586cbaee0222",
+      "bytes": 9380
+    },
+    "src/audio-bridge.js": {
+      "sha256": "277140f0dec0d4ae1792c4a4a52c76d14c56640b80f483f58665746f8fd27c21",
+      "bytes": 12734
+    },
+    "src/drill-view.js": {
+      "sha256": "064ecf6eb8acb93df3213c74ec6ecd5cc54ad1bd6e58bbedf8a74fccd3ae2e16",
+      "bytes": 12862
+    },
+    "src/exam-view.js": {
+      "sha256": "de893cd024dbca42e0882f4ef11cc9d03d954fd15e021c541625079b2c6ae99c",
+      "bytes": 19603
+    },
+    "src/offline-core.js": {
+      "sha256": "21c2e5ea32a94abb2b3ad12bec91b3ecf509d6ab523c9b6d0d885c5e5b122c88",
+      "bytes": 27426
+    },
+    "src/recorder-worklet.js": {
+      "sha256": "a46c5c14f630d92c9f28a06d9079fc9401b30096d369dbeee505f16ba1132d7c",
+      "bytes": 405
+    },
+    "src/shadow-fsrs-view.js": {
+      "sha256": "7aec12909723556894e69f3463a69e8c8cd8d237875f9823954cc2322e0ea059",
+      "bytes": 13755
+    },
+    "src/voxprep-viewmodel.js": {
+      "sha256": "d1125e9fb3c4b28448ae5af170ba008698505c3578b6092fb66d09bf46cf6813",
+      "bytes": 6742
+    },
+    "styles.css": {
+      "sha256": "347cee1c74897d66110164d07b74ea091c1249491ba9dfbe16a3a8ad9df98a61",
+      "bytes": 18915
+    },
+    "sw.js": {
+      "sha256": "693ae311e6d7801d1ecd6e7daf9fcc282fd25282e9c89fdcbb289cfd66f1a32b",
+      "bytes": 1548
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "sha256": "402a9b3788fc4f19e1774bb9e907e6d6091a46e45efc0f13149e60f5628b5aeb",
+      "bytes": 1715
+    }
+  }
+}

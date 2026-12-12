@@ -220,6 +220,23 @@ async function bootstrap() {
   if ("serviceWorker" in navigator && window.location.protocol.startsWith("http") && !isNativeAndroidShell()) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
+
+  // BrainDeck V2.3 OTA parity: confirm healthy boot to native Android OTA manager & listen for hot-swap updates
+  if (isNativeAndroidShell()) {
+    try {
+      window.VoxPrepNative?.confirmOtaBoot?.();
+    } catch { /* ignore */ }
+    window.addEventListener("voxprep:ota-ready", (ev) => {
+      const ver = ev?.detail?.versionName || "최신";
+      showToast(`OTA 업데이트(v${ver}) 준비됨 — 여기를 눌러 재설치 없이 즉시 적용`, "good", 0);
+      const toastEl = $("voxToast");
+      if (toastEl) {
+        toastEl.onclick = () => {
+          try { window.VoxPrepNative?.applyPendingOta?.(); } catch { /* ignore */ }
+        };
+      }
+    });
+  }
 }
 
 bootstrap();
