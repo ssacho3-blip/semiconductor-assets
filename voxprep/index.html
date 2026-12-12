@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: data: http://127.0.0.1:* http://localhost:* https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:;" />
+  <title>VoxPrep v2.1 — IL~AL 오픽 실전 AI 스피킹 코치 &amp; 네이티브 앱</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">VP</div>
+        <div>
+          <div class="brand-title">VoxPrep v2.1</div>
+          <div class="brand-sub" id="engineStatusMeta">IL~AL (2-2~6-6) · 18-서비스 BM 전 기능 · BrainDeck FSRS-5</div>
+        </div>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="학습 모드">
+        <button type="button" class="tab-btn active" data-tab="exam" role="tab">1. 실전 · 10분진단</button>
+        <button type="button" class="tab-btn" data-tab="drill" role="tab">2. 패턴·스토리·롤플레이·발음</button>
+        <button type="button" class="tab-btn" data-tab="shadow" role="tab">3. 파형 쉐도잉</button>
+        <button type="button" class="tab-btn" data-tab="fsrs" role="tab">4. FSRS-5 · 프로파일</button>
+      </nav>
+      <div class="action-bar m-0">
+        <button type="button" class="btn" id="layoutToggle">2-Pane</button>
+        <button type="button" class="btn" id="themeToggle">다크 모드</button>
+        <button type="button" class="btn" id="openNoticesBtn">라이선스</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="disclaimer-bar">
+      <div>
+        <strong>비공식 독립 SW 고지:</strong> VoxPrep은 OPIc® 실전 대비 학습 도구이며 ACTFL · LTI · 멀티캠퍼스와 제휴 관계가 아닙니다.
+      </div>
+      <div id="modeBadgeContainer"><span class="tag tag-accent">로컬 엔진 확인 중</span></div>
+    </div>
+
+    <!-- BrainDeck V2.0 2-Tier Progress HUD + 4-Color Mastery Bar + 10-Slot Star Stamps + 14-Day Streak -->
+    <section class="hud-bar" id="braindeckHud" aria-label="학습 진척도 요약">
+      <div class="hud-block">
+        <div class="hud-label-row">
+          <span>오늘 목표 진척률</span>
+          <span class="mono" id="hudTodayPct">0%</span>
+        </div>
+        <progress class="hud-meter" id="hudTodayMeter" max="100" value="0"></progress>
+        <div class="hud-label-row">
+          <span>전체 마스터리 진도율</span>
+          <span class="mono" id="hudOverallPct">0%</span>
+        </div>
+        <progress class="hud-meter good" id="hudOverallMeter" max="100" value="0"></progress>
+      </div>
+      <div class="hud-block">
+        <div class="hud-label-row">
+          <span>4색 마스터리 분포 (Lv.1~Lv.4)</span>
+          <span class="tag tag-accent" id="hudStreakBadge">2주 챌린지 0/14일</span>
+        </div>
+        <canvas class="mastery-canvas" id="masteryBarCanvas" width="320" height="10" aria-label="4색 마스터리 바"></canvas>
+        <div class="mastery-legend" id="hudMasteryLegend">Lv.1 신규 0 · Lv.2 학습 0 · Lv.3 복습 0 · Lv.4 마스터 0</div>
+      </div>
+      <div class="hud-block">
+        <div class="hud-label-row">
+          <span>일일 10-슬롯 별 스탬프</span>
+          <span class="text-xs-bold">BrainDeck 성취 루프</span>
+        </div>
+        <div class="star-strip" id="hudStarStrip"></div>
+      </div>
+    </section>
+
+    <!-- TAB 1: REAL MOCK EXAM + RINGLE PREP 10-MIN FAST DIAGNOSTIC -->
+    <section id="tab-exam" class="tab-panel active">
+      <div class="split-pane" id="examSplitPane" data-layout="two-pane">
+        <div>
+          <div class="card" id="examSetupCard">
+            <div class="card-head">
+              <h2>실전 12/15문항 모의고사 설정 (IL ~ AL)</h2>
+              <div class="action-bar m-0">
+                <span class="tag tag-good" id="plannedQBadge">15문항</span>
+                <span class="tag" id="surveyCountTag">선택 6/12</span>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label class="field">
+                초기 난이도 (2단계=12문항 · 3~6단계=15문항)
+                <select id="examDifficulty">
+                  <option value="2">2단계 (IL 입문 · 12문항)</option>
+                  <option value="3">3단계 (IL~IM1 · 15문항)</option>
+                  <option value="4">4단계 (IM2~IM3 · 15문항)</option>
+                  <option value="5" selected>5단계 (IM3~IH/AL · 15문항)</option>
+                  <option value="6">6단계 (AL 최고난도 · 15문항)</option>
+                </select>
+              </label>
+              <label class="field">
+                현재 등급
+                <select id="examCurrentGrade">
+                  <option value="IL">IL</option>
+                  <option value="IM1">IM1</option>
+                  <option value="IM2" selected>IM2</option>
+                  <option value="IM3">IM3</option>
+                  <option value="IH">IH</option>
+                  <option value="AL">AL</option>
+                </select>
+              </label>
+              <label class="field">
+                목표 등급
+                <select id="examTargetGrade">
+                  <option value="IL">IL</option>
+                  <option value="IM1">IM1</option>
+                  <option value="IM2">IM2</option>
+                  <option value="IM3">IM3</option>
+                  <option value="IH" selected>IH</option>
+                  <option value="AL">AL</option>
+                </select>
+              </label>
+              <label class="field">
+                고사장 배경 소음 믹서
+                <select id="hallNoiseLevel">
+                  <option value="0">0% (무음)</option>
+                  <option value="30">30% (키보드·잔잔한 소음)</option>
+                  <option value="60">60% (옆자리 발화 웅성거림)</option>
+                </select>
+              </label>
+            </div>
+            <div class="mb-12">
+              <div class="card-head m-0 mb-8">
+                <span class="text-xs-bold">서베이 주제 선택 (12개 풀 · 실전 12항목 권장)</span>
+                <button type="button" class="btn" id="gukrulPresetBtn">원탭 국룰 12개 적용</button>
+              </div>
+              <div class="chip-group" id="surveyChips">
+                <button type="button" class="chip selected" data-topic="home">집 · 주거</button>
+                <button type="button" class="chip selected" data-topic="family">가족</button>
+                <button type="button" class="chip selected" data-topic="movies">영화 보기</button>
+                <button type="button" class="chip selected" data-topic="cafe">카페 가기</button>
+                <button type="button" class="chip selected" data-topic="music">음악 감상</button>
+                <button type="button" class="chip selected" data-topic="travel">여행</button>
+                <button type="button" class="chip" data-topic="parks">공원 가기</button>
+                <button type="button" class="chip" data-topic="shopping">쇼핑하기</button>
+                <button type="button" class="chip" data-topic="jogging">조깅 · 걷기</button>
+                <button type="button" class="chip" data-topic="concerts">공연 · 콘서트</button>
+                <button type="button" class="chip" data-topic="staycation">집 휴가</button>
+                <button type="button" class="chip" data-topic="cooking">요리하기</button>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="startExamBtn">실전 모의고사 시작</button>
+          </div>
+
+          <div class="card hidden" id="examActiveCard">
+            <div class="card-head">
+              <h2 id="examProgressHeading">Q1 / 15 · WARMUP</h2>
+              <div class="action-bar m-0">
+                <span class="tag tag-accent" id="examTotalClockTag">남은 시험 40:00</span>
+                <span class="tag tag-accent" id="examPhaseTag">PLAYING_PROMPT</span>
+                <span class="tag" id="sttStatusTag">STT 대기</span>
+                <span class="tag" id="examTimerTag">00:00</span>
+              </div>
+            </div>
+            <div class="prompt-box">
+              <div class="prompt-en" id="examPromptEn">질문을 불러오는 중입니다...</div>
+              <div class="prompt-ko" id="examPromptKo"></div>
+            </div>
+            <canvas class="waveform" id="examWaveformCanvas" width="560" height="68" aria-label="음성 파형"></canvas>
+            <div class="action-bar">
+              <button type="button" class="btn" id="playPromptBtn">EVA 음성 재생</button>
+              <button type="button" class="btn" id="replayPromptBtn">다시 듣기 (5초 내 1회)</button>
+              <button type="button" class="btn btn-danger" id="recordToggleBtn">녹음 시작</button>
+              <button type="button" class="btn btn-primary" id="submitAnswerBtn">답변 제출 &amp; 다음</button>
+            </div>
+            <label class="field mt-8">
+              전사 텍스트 (마이크 음성 인식 자동 입력 또는 직접 입력 가능)
+              <textarea id="examTranscriptInput" placeholder="녹음하거나 영어 답변 텍스트를 입력한 뒤 제출하세요."></textarea>
+            </label>
+            <div id="examRetryAlert" class="rewrite-box alert-crit hidden"></div>
+          </div>
+
+          <!-- Ringle Prep BM: 10-Min Fast Diagnostic (3 Compressed Qs -> CAFP + Recommended Difficulty) -->
+          <div class="card" id="fast10Card">
+            <div class="card-head">
+              <h2>10분 쾌속 레벨 진단 · CAFP 4대 지표 (Ringle Prep BM)</h2>
+              <span class="tag tag-accent">3문항 압축 · 초기 난이도 추천</span>
+            </div>
+            <label class="field mb-8">
+              1/3 서베이 묘사 (현재 시제) — 주말에 쉬기 좋은 최애 공간은?
+              <textarea id="fast10Q1">My favorite place to unwind on weekends is my quiet neighborhood cafe. It has warm lighting and cozy seats, and I really enjoy reading and sipping iced americano there.</textarea>
+            </label>
+            <label class="field mb-8">
+              2/3 돌발 과거 경험 (과거 시제) — 최근 겪은 기술/여행 돌발 문제 해결은?
+              <textarea id="fast10Q2">Last month, my phone suddenly froze right before boarding a train. At first I panicked, so I restarted it twice and asked the station staff to look up my ticket confirmation. In the end, everything worked out smoothly.</textarea>
+            </label>
+            <label class="field mb-8">
+              3/3 롤플레이 Q12 (사과·대안 2개·확인) — 오늘 저녁 약속 취소 및 재조율
+              <textarea id="fast10Q3">Hi Mike, I'm really sorry about the short notice, but I'm feeling under the weather today and can't make it to dinner. Could we reschedule for Friday evening, or maybe grab lunch tomorrow instead? Let me know what works for you!</textarea>
+            </label>
+            <button type="button" class="btn btn-primary" id="runFast10Btn">10분 쾌속 CAFP 진단 실행</button>
+            <div id="fast10Output" class="mt-10"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card" id="liveFeedbackCard">
+            <div class="card-head">
+              <h2>실측 DSP · 7대 지표 바 · CAFP &amp; 2-Step 교정</h2>
+              <span class="tag" id="feedbackEngineTag">대기 중</span>
+            </div>
+            <div id="liveFeedbackBody">
+              <p class="text-muted-sm">
+                모의고사 답변을 제출하면 <strong>실측 음량(dBFS)·말끝 감쇠(dB)·피치(F0)·WPM·CAFP 4지표·7대 채점 막대·한국어 직역 2-Step 교정</strong>이 표시됩니다.
+              </p>
+            </div>
+          </div>
+
+          <div class="card hidden" id="finalReportCard">
+            <div class="card-head">
+              <h2>모의고사 종합 진단 리포트</h2>
+              <span class="tag tag-accent" id="finalGradeBadge">집계 중</span>
+            </div>
+            <div id="finalReportBody"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SKELETON + ROLEPLAY + SPEAK PATTERNS + PRAKTIKA STORY GENERATOR + ELSA/OPICNOJAM -->
+    <section id="tab-drill" class="tab-panel">
+      <div class="split-pane" data-layout="two-pane">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2>탈(脫)통암기 4-Block 뼈대 &amp; 한국어 직역 2단 단순화 코치</h2>
+              <div class="action-bar m-0">
+                <button type="button" class="chip selected" data-blind="1">Lv.1 전체</button>
+                <button type="button" class="chip" data-blind="2">Lv.2 키워드만</button>
+                <button type="button" class="chip" data-blind="3">Lv.3 블라인드</button>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label class="field">
+                주제
+                <select id="drillTopic">
+                  <option value="home">집 · 가족 (home)</option>
+                  <option value="movies">영화 (movies)</option>
+                  <option value="cafe">카페 (cafe)</option>
+                  <option value="music">음악 (music)</option>
+                  <option value="travel">여행 (travel)</option>
+                  <option value="roleplay">롤플레이 (roleplay)</option>
+                </select>
+              </label>
+              <label class="field">
+                현재 등급
+                <select id="drillCurrentGrade">
+                  <option value="IL">IL</option>
+                  <option value="IM1">IM1</option>
+                  <option value="IM2" selected>IM2</option>
+                  <option value="IM3">IM3</option>
+                  <option value="IH">IH</option>
+                  <option value="AL">AL</option>
+                </select>
+              </label>
+              <label class="field">
+                목표 등급
+                <select id="drillTargetGrade">
+                  <option value="IL">IL</option>
+                  <option value="IM1">IM1</option>
+                  <option value="IM2">IM2</option>
+                  <option value="IM3">IM3</option>
+                  <option value="IH" selected>IH</option>
+                  <option value="AL">AL</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              내 영어 답변 입력 (직역·복잡문 진단 테스트)
+              <textarea id="drillTranscriptInput">Actually I do stress release by going to my room which is the place where I am very satisfied and I want to cancel our appointment because my body condition is not good today.</textarea>
+            </label>
+            <div class="action-bar">
+              <button type="button" class="btn btn-primary" id="runSkeletonDrillBtn">2-Step 단순화 &amp; 4-Block 뼈대 생성</button>
+              <button type="button" class="btn" id="pickCurveballBtn">돌발 Curveball 기습 질문</button>
+            </div>
+            <div id="curveballBox" class="prompt-box hidden mt-8"></div>
+            <div id="skeletonDrillOutput"></div>
+          </div>
+
+          <!-- Praktika BM: Custom Note/CV -> Story Bank & 3-Combo Generator -->
+          <div class="card">
+            <div class="card-head">
+              <h2>내 노트·이력서 → 맞춤 Story Bank &amp; 3단 콤보 자동 생성 (Praktika BM)</h2>
+              <span class="tag tag-accent">Personal Story 자동 추출</span>
+            </div>
+            <label class="field mb-8">
+              스토리 제목
+              <input type="text" id="storySourceTitle" value="주말 코딩 및 카페 프로젝트" />
+            </label>
+            <label class="field mb-8">
+              내 메모·이력서·일기 텍스트 붙여넣기 (최대 32KB)
+              <textarea id="storySourceText">I usually visit a quiet neighborhood coffee shop on Saturday mornings to work on my Python AI side project. I order an iced latte, review my architecture notes, and last week I fixed a tricky audio recording bug that made me really proud.</textarea>
+            </label>
+            <button type="button" class="btn btn-primary" id="generateStoryComboBtn">스토리 추출 &amp; 맞춤 3단 콤보 생성</button>
+            <div id="storyComboOutput" class="mt-10"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2>롤플레이 Q11 · Q12 4-Slot 실시간 검증 &amp; 멀티턴 압박</h2>
+              <span class="tag tag-warn">절대 스킵 금지 파트</span>
+            </div>
+            <div class="form-grid">
+              <label class="field">
+                롤플레이 유형
+                <select id="rpKind">
+                  <option value="Q11_ASK">Q11. 질문 3~4개 하기</option>
+                  <option value="Q12_PROBLEM" selected>Q12. 문제 설명·사과·대안 2개·확인 (4-Slot)</option>
+                </select>
+              </label>
+              <label class="field">
+                난이도
+                <select id="rpDifficulty">
+                  <option value="2">2단계 (초급)</option>
+                  <option value="5" selected>5단계 (IH/AL)</option>
+                  <option value="6">6단계 (AL)</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              롤플레이 답변 입력
+              <textarea id="rpTranscriptInput">Hi Mike, I'm really sorry, but I'm feeling under the weather and can't make it to dinner tonight. Could we take a rain check and reschedule for Friday, or maybe grab lunch tomorrow instead? Let me know what works for you!</textarea>
+            </label>
+            <div class="action-bar">
+              <button type="button" class="btn btn-primary" id="runRoleplayBtn">4-Slot 실시간 검증</button>
+              <button type="button" class="btn" id="runRoleplayFollowupBtn">EVA 후속 압박 질문 받기</button>
+            </div>
+            <div id="roleplayOutput"></div>
+            <div id="roleplayFollowupOutput" class="mt-8"></div>
+          </div>
+
+          <!-- ELSA Minimal Pairs + OPIcNoJam Fillers -->
+          <div class="card">
+            <div class="card-head">
+              <h2>L1 발음 최소대립쌍 (ELSA BM) · 필러 &amp; 리액션 (OPIcNoJam BM)</h2>
+              <span class="tag tag-warn">GOP UNAVAILABLE 정직 고지</span>
+            </div>
+            <div id="gopDisclosureBanner" class="rewrite-box alert-warn mb-8"></div>
+            <h3 class="mt-8">한국인 취약 음소 최소대립쌍 5세트</h3>
+            <div class="pattern-grid" id="minimalPairList"></div>
+            <h3 class="mt-12">원어민 필러 · 리액션 · 자기수정 뱅크</h3>
+            <div class="pattern-grid" id="fillerReactionList"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Speak BM: High-Output Pattern Drill (Learn -> Practice -> Apply) -->
+      <div class="card">
+        <div class="card-head">
+          <h2>고발화 핵심 패턴 드릴 — Learn → Practice → Apply (Speak BM)</h2>
+          <label class="field m-0">
+            등급 필터
+            <select id="patternGradeFilter">
+              <option value="">전체 (IL ~ AL 18개)</option>
+              <option value="IL">IL</option>
+              <option value="IM1">IM1</option>
+              <option value="IM2">IM2</option>
+              <option value="IM3">IM3</option>
+              <option value="IH">IH</option>
+              <option value="AL">AL</option>
+            </select>
+          </label>
+        </div>
+        <div class="pattern-grid" id="patternDrillList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SHADOWING STUDIO -->
+    <section id="tab-shadow" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>원어민 강세 하이라이팅 &amp; 듀얼 파형 쉐도잉 스튜디오</h2>
+          <span class="tag tag-accent">상단: 원어민 강세 · 하단: 내 실측 WAV</span>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            재생 속도
+            <select id="shadowSpeed">
+              <option value="-15%">0.85x (천천히)</option>
+              <option value="+0%" selected>1.0x (실전 표준)</option>
+              <option value="+15%">1.15x (고속 리듬)</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          쉐도잉 문장
+          <textarea id="shadowTextInput">I'm quite satisfied with my cozy apartment, especially my study room which feels like my personal sanctuary after a long day.</textarea>
+        </label>
+        <div class="action-bar">
+          <button type="button" class="btn btn-primary" id="prepareShadowBtn">강세 분석 &amp; 기준 파형 생성</button>
+          <button type="button" class="btn" id="playShadowBtn">원어민 음성 재생</button>
+          <button type="button" class="btn btn-danger" id="recordShadowBtn">내 음성 녹음 · 비교</button>
+        </div>
+        <canvas class="waveform" id="shadowDualCanvas" width="760" height="120" aria-label="쉐도잉 듀얼 파형"></canvas>
+        <div id="shadowStressOutput"></div>
+        <div id="shadowCompareResult" class="mt-8"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: BRAINDECK FSRS-5 VOICE RETENTION & PROFILE / APP SERVER CONFIG -->
+    <section id="tab-fsrs" class="tab-panel">
+      <div class="split-pane" data-layout="two-pane">
+        <div class="card">
+          <div class="card-head">
+            <h2>BrainDeck FSRS-5 약점 표현 복습 (3초 음성 인출)</h2>
+            <span class="tag tag-accent" id="fsrsCountBadge">로딩 중</span>
+          </div>
+          <div class="card-list" id="fsrsCardList"></div>
+          <h3 class="mt-12">새 오픽 표현 카드 추가</h3>
+          <div class="form-grid">
+            <label class="field">영어 표현<input type="text" id="newCardExpr" placeholder="예: recharge my batteries" /></label>
+            <label class="field">한국어 뜻<input type="text" id="newCardMeaning" placeholder="예: 에너지를 재충전하다" /></label>
+          </div>
+          <label class="field mb-8">예문<input type="text" id="newCardExample" placeholder="Staying home helps me recharge my batteries." /></label>
+          <button type="button" class="btn btn-primary" id="addCardBtn">FSRS-5 카드 등록</button>
+        </div>
+
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2>학습자 프로파일 &amp; Personal Story Bank (Owner Dogfooding)</h2>
+              <span class="tag tag-good">SQLite WAL 영구 저장</span>
+            </div>
+            <div id="profileSummaryBody" class="mb-12"></div>
+            <div class="form-grid">
+              <label class="field">이름<input type="text" id="profDisplayName" /></label>
+              <label class="field">현재 등급
+                <select id="profCurrentGrade">
+                  <option value="IL">IL</option><option value="IM1">IM1</option><option value="IM2">IM2</option>
+                  <option value="IM3">IM3</option><option value="IH">IH</option><option value="AL">AL</option>
+                </select>
+              </label>
+              <label class="field">목표 등급
+                <select id="profTargetGrade">
+                  <option value="IL">IL</option><option value="IM1">IM1</option><option value="IM2">IM2</option>
+                  <option value="IM3">IM3</option><option value="IH">IH</option><option value="AL">AL</option>
+                </select>
+              </label>
+              <label class="field">기본 난이도
+                <select id="profDefaultDiff">
+                  <option value="2">2-2</option><option value="3">3-3</option><option value="4">4-4</option>
+                  <option value="5">5-5</option><option value="6">6-6</option>
+                </select>
+              </label>
+            </div>
+            <h3>Personal Story Bank 빠른 추가</h3>
+            <div class="form-grid">
+              <label class="field">스토리 제목<input type="text" id="newStoryTitle" placeholder="예: 주말 한강 조깅" /></label>
+              <label class="field">주제 태그<input type="text" id="newStoryTopic" placeholder="예: jogging" /></label>
+              <label class="field">핵심 키워드 (쉼표 구분)<input type="text" id="newStoryKeywords" placeholder="riverside, breeze, recharge" /></label>
+            </div>
+            <button type="button" class="btn btn-primary" id="saveProfileBtn">프로파일 · 스토리 저장</button>
+            <div id="profileSaveStatus" class="rewrite-box hidden mt-8"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>앱 백엔드 서버 연결 설정 (Android / macOS / Tailscale)</h2>
+              <span class="tag">오프라인·로컬 우선</span>
+            </div>
+            <label class="field mb-8">
+              API 서버 주소 (비우면 현재 호스트 사용 · Android에서 Mac Studio Tailscale IP 입력 가능)
+              <input type="text" id="apiBaseInput" placeholder="예: http://100.x.y.z:8780 또는 http://127.0.0.1:8780" />
+            </label>
+            <div class="action-bar m-0">
+              <button type="button" class="btn" id="saveApiBaseBtn">서버 주소 저장</button>
+              <span class="text-muted-sm" id="apiBaseStatus"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Q7 Mid-Exam Difficulty Gate Modal -->
+  <div class="modal-backdrop" id="q7GateModal" role="dialog" aria-modal="true" aria-label="Q7 난이도 재조정">
+    <div class="modal-card">
+      <h2 class="mb-8">7번 문항 종료 · 난이도 재조정</h2>
+      <p class="text-muted-sm mb-12">지금까지의 문항 난이도가 어떠셨나요? (실전과 동일하게 선택하거나 시간 초과 시 기존 난이도가 유지됩니다.)</p>
+      <div class="action-bar">
+        <button type="button" class="btn" data-q7-choice="-1">더 쉽게 (-1단계)</button>
+        <button type="button" class="btn btn-primary" data-q7-choice="0">비슷하게 유지</button>
+        <button type="button" class="btn btn-good" data-q7-choice="1">더 어렵게 (+1단계)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Offline THIRD_PARTY_NOTICES Modal (BrainDeck Parity) -->
+  <div class="modal-backdrop" id="noticesModal" role="dialog" aria-modal="true" aria-label="오픈소스 및 비공식 고지">
+    <div class="modal-card">
+      <div class="card-head">
+        <h2>오픈소스 라이선스 및 비공식 독립 SW 고지</h2>
+        <button type="button" class="btn" id="closeNoticesBtn">닫기</button>
+      </div>
+      <pre class="pre-notices" id="noticesContent">로딩 중...</pre>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

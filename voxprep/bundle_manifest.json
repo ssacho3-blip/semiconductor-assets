@@ -1,0 +1,18 @@
+{
+  "files": {
+    "index.html": "1282566821ccfbaaff0c90de4e96d67ccf81335ce413608d6338f24cd9ba5f5a",
+    "manifest.webmanifest": "cfc24a72aef443e137bd6278c809e2d37c98d25f37097691cabddf8c74d4c00b",
+    "src/api-client.js": "e14510e1d697f421a8266e149dc86c8710644db0e7ec1d726f1873f607fa47b6",
+    "src/app.js": "801aa7f47c67c53213768e559691abfba90d853a44062cff4964ce66c2629ab8",
+    "src/audio-bridge.js": "f36a64b62c7aad39a720f5440715dcae27cc3de3982a1a630529bd3468ce5fcc",
+    "src/drill-view.js": "802e0e9480e42f4c558b6a5bf45a917b8bfde4976398f2936b268bbb61b2d997",
+    "src/exam-view.js": "7d7d15f6983d4f2eb319be8619fc859ba3a0350e9daf752446490342b3ce3698",
+    "src/offline-core.js": "21c2e5ea32a94abb2b3ad12bec91b3ecf509d6ab523c9b6d0d885c5e5b122c88",
+    "src/recorder-worklet.js": "a46c5c14f630d92c9f28a06d9079fc9401b30096d369dbeee505f16ba1132d7c",
+    "src/shadow-fsrs-view.js": "8e927984587db8c40f63e9dae40ecc43f20e406fa047a1226dba4016c7125ccc",
+    "src/voxprep-viewmodel.js": "d1125e9fb3c4b28448ae5af170ba008698505c3578b6092fb66d09bf46cf6813",
+    "styles.css": "488cfb101e90840b6f69fd8c725563b5baf7bc8cf9715a0ebea419df5d216b80",
+    "sw.js": "83dc864fcaffdecd967fa585811d5261789a647b4e83acc8e64befed8fb5616d",
+    "THIRD_PARTY_NOTICES.md": "402a9b3788fc4f19e1774bb9e907e6d6091a46e45efc0f13149e60f5628b5aeb"
+  }
+}
