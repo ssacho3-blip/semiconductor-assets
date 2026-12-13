@@ -1,6 +1,6 @@
 {
-  "version": "5.0.0",
-  "version_code": 500,
+  "version": "5.0.1",
+  "version_code": 501,
   "files": {
     "audio/fast10_q1_survey_desc.mp3": "e2281b60232ee70909e1553ebc3e8c315a197fd4d50eccf543b8c7d9aea60350",
     "audio/fast10_q2_unexpected_past.mp3": "724274e97d4fd9b23374b0a8b4ea06cf6f3239b8f0cf88c7aad42e8dae3e9a68",
@@ -49,7 +49,7 @@
     "src/v4-app-viewmodel.js": "1a3b83607b7d9914a7f38f12962de238db63f0abe0667343ddc931a545c2e210",
     "src/v4-migration.js": "78754eff89f8ae4102dea52dcfe34e1eec411a5edcb87169d9c844c08234a542",
     "src/v4-prosody-chart.js": "d917b844a22094a4daf349917e71344d6b2eeea8da24fb21ff1215f9c5c8f3fb",
-    "src/v4-settings-drawer.js": "57089b4b9574998b6f5ccce456fdaa986e72bfd46d1a094e61bdb06d66661f41",
+    "src/v4-settings-drawer.js": "25201e56fc4bbbcbb70cd8e3cc03a1e0c879027caeaee8a8c77828285081fc7e",
     "src/v4-step1-view.js": "b9e9af99d827241e69d125ec9283e67f365e98d56bab2eb689e2c4c4aaecbee1",
     "src/v4-step2-draft-panel.js": "9375c154ce325ddfd3b90820888fd64d4b817c9a9ef7e397efc5c820d850109c",
     "src/v4-step2-drawers.js": "c83b283fd716d7e869ef7abaceded031cfce632f4edcbd450ac273a5e2abd5d2",
@@ -62,7 +62,7 @@
     "src/v4-sync-backup.js": "7a129c6b7282b5053827e71ab65e5cfea1b2c7fbf6335abc90c7f73f0192c121",
     "styles/v4-workbench.css": "96a4adb7eef175903c946ea52253f1ae0b579f5647f4e0877698f93ad3e00350",
     "styles.css": "69d21387072996636869fc28763c9d8acd2d93863295e6695487ec2c0739130e",
-    "sw.js": "f0963d7fe3e6bf4b0af9c5412d37f88010b14314a841a2ed975704995a9f3d36",
+    "sw.js": "3faf88df1fa2b8ae09d64e45ded5a187253b1539ce4d8dfbb8b36d65da329531",
     "THIRD_PARTY_NOTICES.md": "c2da07ab054841ee26f08929b12779c45845b6fc8eb60b2b006dd6785f9faf3d"
   }
 }

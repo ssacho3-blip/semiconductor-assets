@@ -29,8 +29,9 @@ import {
   syncPendingOfflineChangesToServer,
 } from "./v4-sync-backup.js";
 
-const APP_VERSION_NAME = "5.0.0";
-const APP_BUILD_CODE = 500;
+const APP_VERSION_NAME = "5.0.1";
+const APP_BUILD_CODE = 501;
+const STUDIO_TAILSCALE_URL = "https://ssacho3-mac-macstudio.tail8b8fc5.ts.net";
 const OTA_MANIFEST_URL = "https://ssacho3-blip.github.io/semiconductor-assets/brainspeak/ota_manifest.json";
 
 function readNativeOtaStatus() {
@@ -147,6 +148,7 @@ export async function mountSettingsDrawer(mountEl, ctx) {
         <div class="row-wrap">
           <button type="button" id="v4SaveApiBaseBtn" class="btn btn-primary">저장</button>
           <button type="button" id="v4TestSyncBtn" class="btn btn-good">연결 테스트 · 동기화</button>
+          <button type="button" id="v4PresetStudioBtn" class="btn">Mac Studio (Tailscale)</button>
           <button type="button" id="v4PresetLocalBtn" class="btn">로컬 Mac</button>
           <button type="button" id="v4PresetOfflineBtn" class="btn">오프라인 모드</button>
         </div>
@@ -290,20 +292,16 @@ export async function mountSettingsDrawer(mountEl, ctx) {
     if (badge) badge.textContent = "캐시 0개 (0 KiB)";
     showToast("음성 캐시를 비웠습니다.", "good");
   });
-  mountEl.querySelector("#v4PresetLocalBtn")?.addEventListener("click", () => {
+  const applyServerPreset = (url, toastMsg) => {
     const inp = mountEl.querySelector("#v4ApiBaseInput");
-    if (inp) inp.value = "http://127.0.0.1:8765";
-    setApiBaseUrl("http://127.0.0.1:8765");
+    if (inp) inp.value = url;
+    setApiBaseUrl(url);
     ctx.refreshFooter?.();
-    showToast("로컬 Mac 서버로 설정되었습니다.", "good");
-  });
-  mountEl.querySelector("#v4PresetOfflineBtn")?.addEventListener("click", () => {
-    const inp = mountEl.querySelector("#v4ApiBaseInput");
-    if (inp) inp.value = "";
-    setApiBaseUrl("");
-    ctx.refreshFooter?.();
-    showToast("오프라인 모드로 전환되었습니다.", "good");
-  });
+    showToast(toastMsg, "good");
+  };
+  mountEl.querySelector("#v4PresetStudioBtn")?.addEventListener("click", () => applyServerPreset(STUDIO_TAILSCALE_URL, "Mac Studio (Tailscale) 서버로 설정되었습니다."));
+  mountEl.querySelector("#v4PresetLocalBtn")?.addEventListener("click", () => applyServerPreset("http://127.0.0.1:8765", "로컬 Mac 서버로 설정되었습니다."));
+  mountEl.querySelector("#v4PresetOfflineBtn")?.addEventListener("click", () => applyServerPreset("", "오프라인 모드로 전환되었습니다."));
   const renderConflicts = () => {
     const box = mountEl.querySelector("#v5ConflictBanner");
     if (!box) return;

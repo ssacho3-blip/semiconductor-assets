@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "bundle_version_code": 500,
-  "bundle_version_name": "5.0.0",
+  "bundle_version_code": 501,
+  "bundle_version_name": "5.0.1",
   "min_apk_version_code": 310,
-  "manifest_sha256": "8041f9cc1352f4c841b2bea6a141e5d08159467ae206a3605eee108ace92ad7d",
+  "manifest_sha256": "20195cf0ca6d39e8fe8ee3a980a2c631fe4dba0de9e047dbfb4ce17030a69c6a",
   "files": {
     "audio/fast10_q1_survey_desc.mp3": {
       "sha256": "e2281b60232ee70909e1553ebc3e8c315a197fd4d50eccf543b8c7d9aea60350",
@@ -194,8 +194,8 @@
       "bytes": 4169
     },
     "src/v4-settings-drawer.js": {
-      "sha256": "57089b4b9574998b6f5ccce456fdaa986e72bfd46d1a094e61bdb06d66661f41",
-      "bytes": 20789
+      "sha256": "25201e56fc4bbbcbb70cd8e3cc03a1e0c879027caeaee8a8c77828285081fc7e",
+      "bytes": 21065
     },
     "src/v4-step1-view.js": {
       "sha256": "b9e9af99d827241e69d125ec9283e67f365e98d56bab2eb689e2c4c4aaecbee1",
@@ -246,7 +246,7 @@
       "bytes": 35888
     },
     "sw.js": {
-      "sha256": "f0963d7fe3e6bf4b0af9c5412d37f88010b14314a841a2ed975704995a9f3d36",
+      "sha256": "3faf88df1fa2b8ae09d64e45ded5a187253b1539ce4d8dfbb8b36d65da329531",
       "bytes": 3515
     },
     "THIRD_PARTY_NOTICES.md": {
@@ -255,6 +255,6 @@
     }
   },
   "manifest_sig_alg": "SHA256withECDSA",
-  "manifest_sig_ecdsa_p256": "MEUCIQDfQzziy9+zWzit/2ZWaGvNhmlI+Gr7aDV6mRZXVH2apQIgeh7Xg+sWFM3p3cDPNSZ2WEHeBifM9XwW2Zyr0+ojki0=",
+  "manifest_sig_ecdsa_p256": "MEUCIQCKGy8izp2m1RbMZVgOWz2YVIuSxXYxn/qUne3zbzejUAIge1aYTvNzU12A2JCaGaNwRi72xoz4ayZEnssm49wz+kQ=",
   "manifest_pub_spki_sha256": "77f64aec41a24f85cb20971f61aaea7d5624ebdacb8016600f559b38d93fa9d6"
 }
