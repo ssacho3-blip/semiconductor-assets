@@ -139,7 +139,7 @@ async function dispatchOfflineJson(path, opts) {
   if (opts?.body && typeof opts.body === "string") {
     try { body = JSON.parse(opts.body); } catch { body = null; }
   }
-  const v4 = await tryHandleOfflineV4Route(path, opts?.method || "GET", body);
+  const v4 = await tryHandleOfflineV4Route(path, opts?.method || "GET", body, opts?.headers || {});
   if (v4 !== null) return v4;
   if (path === "/api/v1/exams/start") {
     await loadOfflineCorpusPack().catch(() => null);

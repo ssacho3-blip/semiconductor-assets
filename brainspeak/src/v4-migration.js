@@ -95,6 +95,7 @@ export function mirrorScriptsReadThrough(serverScripts) {
   const existingById = new Map(existing.map((s) => [s?.script_id, s]));
   const mergedServer = serverScripts.map((srv) => {
     const loc = existingById.get(srv?.script_id);
+    if (loc?._syncPending) return loc;
     if (
       loc?._scheduleDirty &&
       Number(loc.schedule?.relearning_sessions_completed || 0) > Number(srv.schedule?.relearning_sessions_completed || 0)
@@ -141,11 +142,17 @@ export function mirrorPersonalCardsReadThrough(serverCards) {
   const existingRead = readJsonArraySafe(LS_V4_CARDS_KEY);
   if (!existingRead.ok) return { ok: false, reason: "CORRUPT_STORE_QUARANTINED" };
   const existing = existingRead.items;
+  const existingById = new Map(existing.map((c) => [c?.card_id, c]));
+  const mergedServer = serverCards.map((srv) => {
+    const loc = existingById.get(srv?.card_id);
+    if (loc?._syncPending) return loc;
+    return srv;
+  });
   const serverExprs = new Set(serverCards.map((c) => String(c?.expression || "").toLowerCase()));
   const pendingLocal = existing.filter(
     (c) => c && !serverExprs.has(String(c.expression || "").toLowerCase()) && (c._syncPending === true || String(c.card_id || "").startsWith("pc_loc_"))
   );
-  return saveMirroredPersonalCardsStrict([...pendingLocal, ...serverCards]);
+  return saveMirroredPersonalCardsStrict([...pendingLocal, ...mergedServer]);
 }
 
 export function loadOfflinePracticeLedgerStrict() {

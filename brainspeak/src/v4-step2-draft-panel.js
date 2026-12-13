@@ -5,7 +5,7 @@
 
 import { apiJson, escapeHtml, showToast } from "./api-client.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
-import { buildStep2RoleOptions, mapDrillRoleToStudioRole, Q1_SELF_INTRO_TEMPLATE, toggleKeywordInList } from "./v4-app-viewmodel.js";
+import { buildStep2RoleOptions, formatTopicLabelKo, mapDrillRoleToStudioRole, Q1_SELF_INTRO_TEMPLATE, toggleKeywordInList } from "./v4-app-viewmodel.js";
 
 const ROLE_BADGE_KO = {
   description: "묘사",
@@ -30,6 +30,8 @@ export function buildStep2DraftLibraryHtml({
   selectedQuestionId = "",
   recommendedKeywords = [],
   draftRecording = false,
+  libraryLimit = 10,
+  libTopicFilter = "",
 }) {
   const safeTopics = Array.isArray(topicOptions) && topicOptions.length > 0
     ? topicOptions
@@ -147,17 +149,33 @@ export function buildStep2DraftLibraryHtml({
           <button type="button" id="v4BedtimeFilterBtn" class="btn ${bedtimeOnly ? "btn-warn" : ""}">취침 전 3분</button>
           <button type="button" id="v4OpenFsrsLibBtn" class="btn">내 표현장 (${Number(personalCards.length)})</button>
         </div>
+        ${
+          scripts.length > 0
+            ? `<div class="field-row">
+                <select id="v4LibTopicFilter" aria-label="저장된 스크립트 주제 필터">
+                  <option value="" ${libTopicFilter === "" ? "selected" : ""}>전체 주제 (${Number(scripts.length)})</option>
+                  ${Array.from(new Set(scripts.map((s) => s.topic_id).filter(Boolean)))
+                    .map(
+                      (tid) =>
+                        `<option value="${escapeHtml(tid)}" ${libTopicFilter === tid ? "selected" : ""}>${escapeHtml(formatTopicLabelKo(tid))}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>`
+            : ""
+        }
         <div id="v4ScriptList">
           ${
             visibleScripts.length === 0
               ? `<p class="muted">저장된 스크립트가 없습니다. 왼쪽에서 질문을 골라 첫 스크립트를 만들어 보세요.</p>`
               : visibleScripts
-                  .slice(0, 8)
+                  .slice(0, libraryLimit)
                   .map(
                     (s) => `<div class="v4-card" data-open-script="${escapeHtml(s.script_id)}">
                       <div class="row-wrap">
                         <strong>${escapeHtml(s.title)}</strong>
                         <span class="badge badge-accent">${escapeHtml(s.target_grade || profileTargetGrade)}</span>
+                        <span class="badge">${escapeHtml(formatTopicLabelKo(s.topic_id))}</span>
                         <span class="badge badge-good">${Number(s.schedule?.relearning_sessions_completed || 0)}/3</span>
                       </div>
                       <div class="muted">${escapeHtml(s.personal_anchor_cue || "")}</div>
@@ -166,6 +184,11 @@ export function buildStep2DraftLibraryHtml({
                   .join("")
           }
         </div>
+        ${
+          visibleScripts.length > libraryLimit
+            ? `<div class="row-wrap"><button type="button" id="v4MoreScriptsBtn" class="btn">더 보기 (+${visibleScripts.length - libraryLimit})</button></div>`
+            : ""
+        }
       </section>
     </div>
   `;
@@ -173,9 +196,9 @@ export function buildStep2DraftLibraryHtml({
 
 export function bindStep2DraftEvents(mountEl, hooks) {
   const {
-    state, questionPicker, getMode, onGoStep1, onTopicChange, onRoleChange,
+    questionPicker, selectedQuestionId, getMode, onGoStep1, onTopicChange, onRoleChange,
     onMoreQuestions, onSelectQuestion, onKeywordsChange, onToggleVoiceDraft,
-    onToggleBedtime, onOpenFsrs, onOpenScriptById, onQuickQ1, onGenerateScript,
+    onToggleBedtime, onLibTopicFilterChange, onMoreScripts, onOpenFsrs, onOpenScriptById, onQuickQ1, onGenerateScript,
   } = hooks;
 
   mountEl.querySelector("#v4GoStep1Btn")?.addEventListener("click", onGoStep1);
@@ -208,6 +231,8 @@ export function bindStep2DraftEvents(mountEl, hooks) {
   });
   mountEl.querySelector("#v4VoiceDraftBtn")?.addEventListener("click", onToggleVoiceDraft);
   mountEl.querySelector("#v4BedtimeFilterBtn")?.addEventListener("click", onToggleBedtime);
+  mountEl.querySelector("#v4LibTopicFilter")?.addEventListener("change", (ev) => onLibTopicFilterChange?.(ev.target.value));
+  mountEl.querySelector("#v4MoreScriptsBtn")?.addEventListener("click", () => onMoreScripts?.());
   mountEl.querySelector("#v4OpenFsrsLibBtn")?.addEventListener("click", onOpenFsrs);
   mountEl.querySelector("#v4ScriptList")?.addEventListener("click", (ev) => {
     const card = ev.target.closest("[data-open-script]");
@@ -224,7 +249,12 @@ export function bindStep2DraftEvents(mountEl, hooks) {
       showToast("내 대답 한 줄과 추천 영어 키워드 3~5개를 선택해 주세요.", "warn");
       return;
     }
-    onGenerateScript({ topicId, role, anchor, kws, note });
+    const activeQ = (questionPicker?.visible || []).find((q) => q.question_id === selectedQuestionId) || (questionPicker?.visible || [])[0] || null;
+    onGenerateScript({
+      topicId, role, anchor, kws, note,
+      promptEn: activeQ?.prompt_en || "",
+      comboRole: activeQ?.combo_role || "",
+    });
   });
 }
 
@@ -239,22 +269,26 @@ export async function createQuickQ1Script(profileId, targetGrade) {
   }, profileId);
 }
 
-export async function previewAndSaveScript(profileId, targetGrade, { topicId, role, anchor, kws, note }) {
+export async function previewAndSaveScript(profileId, targetGrade, { topicId, role, anchor, kws, note, promptEn = "", comboRole = "" }) {
   const preview = await apiJson(`/api/v1/profile/${profileId}/scripts/preview`, {
     method: "POST",
-    body: JSON.stringify({ topic_id: topicId, question_role: role, target_grade: targetGrade, personal_anchor_cue: anchor, keywords: kws, custom_note: note }),
+    body: JSON.stringify({
+      topic_id: topicId, question_role: role, combo_role: comboRole, target_grade: targetGrade,
+      personal_anchor_cue: anchor, keywords: kws, custom_note: note, prompt_en: promptEn,
+    }),
   }, profileId);
   if (preview.blocked_korean_input) {
     const chips = (preview.suggested_chips || []).map((c) => c.en).slice(0, 4).join(", ");
     showToast(`${preview.message_ko} 추천: ${chips}`, "warn", 6000);
     return null;
   }
+  const delivery = preview.delivery ? { ...preview.delivery, source_prompt_en: promptEn || preview.delivery.source_prompt_en || "" } : null;
   return apiJson(`/api/v1/profile/${profileId}/scripts`, {
     method: "POST",
     body: JSON.stringify({
       title: anchor.slice(0, 48), topic_id: topicId, question_role: role, target_grade: preview.target_grade || targetGrade,
       personal_anchor_cue: anchor, keywords: kws, main_point_en: preview.main_point_en || "",
-      natural_script_en: preview.natural_script_en, origin: preview.origin || "manual", rag: preview.rag || null, delivery: preview.delivery || null,
+      natural_script_en: preview.natural_script_en, origin: preview.origin || "manual", rag: preview.rag || null, delivery,
     }),
   }, profileId);
 }

@@ -67,6 +67,7 @@ export function reducePracticeState(
           fadeLevel: 0,
           smartReviewOnly: false,
           microRestRemainingSec: 0,
+          microRestCompleted: false,
           recordingStatus: "IDLE",
           lastHandledEndId: null,
         },
@@ -223,6 +224,12 @@ export function reducePracticeState(
     case "TOGGLE_LOOP_SINGLE":
       return { state: { ...state, loopSingleBeat: !state.loopSingleBeat }, effects };
 
+    case "TOGGLE_PARAGRAPH_MODE":
+      return { state: { ...state, paragraphMode: !state.paragraphMode }, effects };
+
+    case "TOGGLE_SHADOWING_GAP":
+      return { state: { ...state, shadowingGapEnabled: !state.shadowingGapEnabled }, effects };
+
     case "TOGGLE_HANDSFREE": {
       if (state.mode === "SILENT") return { state, effects };
       const active = !state.handsfreeActive;
@@ -294,6 +301,14 @@ export function reducePracticeState(
           playbackStatus: "IDLE",
           activePlaybackId: null,
         },
+        effects,
+      };
+    }
+
+    case "COMPLETE_MICRO_REST": {
+      effects.push({ type: "CANCEL_MICRO_REST_TIMER" });
+      return {
+        state: { ...state, phase: "VOICE_CHECK", microRestRemainingSec: 0, microRestCompleted: true },
         effects,
       };
     }

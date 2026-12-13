@@ -223,6 +223,9 @@ input[type="text"], input[type="date"], select {
 .badge-accent { background: var(--accent-soft); color: var(--accent); }
 .badge-good { background: var(--good-soft); color: var(--good); }
 .badge-warn { background: var(--warn-soft); color: var(--warn); }
+.badge-crit { background: rgba(239, 68, 68, 0.16); color: #ef4444; }
+.active-beat-line { color: var(--ink); font-weight: 700; margin: 0 0 8px; }
+[contenteditable="true"].beat-stage { font-size: 15px; line-height: 1.65; min-height: 120px; background: var(--surface); }
 
 .beat-stage {
   background: var(--muted);

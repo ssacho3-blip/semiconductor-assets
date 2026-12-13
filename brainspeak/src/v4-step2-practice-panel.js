@@ -73,50 +73,25 @@ function renderBeatHtml(state) {
     .join("");
 }
 
-export function renderStep2Drawer(mountEl, { drawerMode, personalCards, gradeVariants, onClose }) {
-  const safeCards = Array.isArray(personalCards) ? personalCards : [];
-  if (drawerMode === "fsrs") {
-    mountEl.innerHTML = `<section class="v4-card">
-      <div class="row-wrap">
-        <h2>내 표현장 (${Number(safeCards.length)})</h2>
-        <button type="button" id="v4CloseDrawerBtn" class="btn">닫기</button>
-      </div>
-      ${
-        safeCards.length === 0
-          ? `<p class="muted">저장된 표현이 없습니다. 연습 중 단어를 탭하거나 표현 저장을 눌러 추가하세요.</p>`
-          : safeCards
-              .slice(0, 12)
-              .map(
-                (c) => `<div class="v4-card">
-                  <strong>${escapeHtml(c.expression)}</strong>
-                  <div class="muted">${escapeHtml(c.meaning_ko)} · ${escapeHtml(c.example_en)}</div>
-                </div>`
-              )
-              .join("")
-      }
-    </section>`;
-  } else if (drawerMode === "grades") {
-    mountEl.innerHTML = `<section class="v4-card">
-      <div class="row-wrap">
-        <h2>등급별 비교 (IM2 · IH · AL)</h2>
-        <button type="button" id="v4CloseDrawerBtn" class="btn">닫기</button>
-      </div>
-      ${
-        gradeVariants
-          ? ["IM2", "IH", "AL"]
-              .filter((g) => gradeVariants[g])
-              .map(
-                (g) => `<div class="v4-card">
-                  <span class="badge badge-accent">${g}</span>
-                  <p>${escapeHtml(gradeVariants[g].script_en || "")}</p>
-                </div>`
-              )
-              .join("")
-          : `<p class="muted">불러오는 중...</p>`
-      }
-    </section>`;
-  }
-  mountEl.querySelector("#v4CloseDrawerBtn")?.addEventListener("click", onClose);
+function renderParagraphHtml(state) {
+  if (!state.script) return "";
+  if (state.fadeLevel === 3) return renderBeatHtml(state);
+  return state.script.beats
+    .map((b, i) => {
+      const tokens = tokenizeBeat(state.script.id, state.script.revision, i, b, state.script.keywords, state.fadeLevel);
+      const html = tokens
+        .map((t, idx) => {
+          const prev = idx > 0 ? tokens[idx - 1] : null;
+          if (t.kind === "SLASH") return ` <span class="breath-slash">/</span> `;
+          if (t.kind === "PUNCTUATION") return escapeHtml(t.text);
+          const safeText = t.hiddenAtFade ? "____" : escapeHtml(t.text);
+          const leadSpace = prev && prev.kind !== "SLASH" ? " " : "";
+          return `${leadSpace}<span class="word-tok ${t.isKeyword ? "kw" : ""} ${t.hiddenAtFade ? "cloze" : ""}">${safeText}</span>`;
+        })
+        .join("");
+      return `<p class="${i === state.beatIndex ? "active-beat-line" : "muted"}">${html}</p>`;
+    })
+    .join("");
 }
 
 function findSelectedWordText(state) {
@@ -144,6 +119,7 @@ export function renderStep2PracticePanel(
     dispatch,
     onBackToDraft,
     onOpenFsrs,
+    onOpenEdit,
     onOpenGrades,
     onToggleRecord,
     onPlayRecordedVoice,
@@ -181,12 +157,14 @@ export function renderStep2PracticePanel(
         ${state.fadeLevel === 3 ? "" : `<span class="badge badge-accent">${escapeHtml(s.title)}</span>`}
         <span class="badge">${Number(state.beatIndex) + 1} / ${Number(s.beats.length)}</span>
         <span class="badge badge-good">${FADE_LABELS[state.fadeLevel]}</span>
+        <button type="button" id="v4EditScriptBtn" class="btn">편집</button>
         <button type="button" id="v4OpenFsrsBtn" class="btn">표현장 (${Number(safeCards.length)})</button>
       </div>
+      ${s.sourcePromptEn ? `<p class="muted"><strong>Q.</strong> ${escapeHtml(s.sourcePromptEn)}</p>` : ""}
 
       ${
         state.handsfreeActive
-          ? `<div class="handsfree-dim">핸즈프리 재생 중</div>`
+          ? `<div class="handsfree-dim">핸즈프리 재생 중${state.shadowingGapEnabled ? " (문장 뒤 2.5초 쉐도잉 간격)" : ""}</div>`
           : ""
       }
 
@@ -197,9 +175,9 @@ export function renderStep2PracticePanel(
               <p class="muted">방금 말한 장면을 머릿속으로 떠올려 보세요</p>
               <button type="button" id="v4SkipRestBtn" class="btn btn-primary">바로 진행</button>
             </div>`
-          : `<div id="v4BeatStage" class="beat-stage">${renderBeatHtml(state)}</div>
+          : `<div id="v4BeatStage" class="beat-stage">${state.paragraphMode ? renderParagraphHtml(state) : renderBeatHtml(state)}</div>
              ${
-               selectedWordText
+               selectedWordText && !state.paragraphMode
                  ? `<div class="row-wrap" id="v4WordFocusBar">
                       <span class="badge badge-accent">${escapeHtml(selectedWordText)}</span>
                       <button type="button" id="v4SaveTappedWordBtn" class="btn btn-good">표현장에 저장</button>
@@ -215,7 +193,9 @@ export function renderStep2PracticePanel(
         <button type="button" id="v4LoopSingleBtn" class="btn ${state.loopSingleBeat ? "btn-warn" : ""}">반복</button>
         <button type="button" id="v4SpeedBtn" class="btn">${Number(state.playbackRate)}x</button>
         <button type="button" id="v4FadeBtn" class="btn">${FADE_LABELS[state.fadeLevel]}</button>
+        <button type="button" id="v4ParagraphModeBtn" class="btn ${state.paragraphMode ? "btn-accent" : ""}">${state.paragraphMode ? "문장 보기" : "문단 보기"}</button>
         <button type="button" id="v4HandsfreeBtn" class="btn ${state.handsfreeActive ? "btn-good" : ""}">핸즈프리</button>
+        <button type="button" id="v4ShadowGapBtn" class="btn ${state.shadowingGapEnabled ? "btn-good" : ""}">간격 2.5s</button>
         <button type="button" id="v4RestStartBtn" class="btn">10초 복기</button>
         <button type="button" id="v4GradeCompareBtn" class="btn">등급 비교</button>
         <button type="button" id="v4SaveCardBtn" class="btn">표현 저장</button>
@@ -227,6 +207,7 @@ export function renderStep2PracticePanel(
             ? `<button type="button" id="v4SelfVerifyBtn" class="btn btn-good">무음 연습 기록</button>`
             : `
               <button type="button" id="v4RecordVoiceBtn" class="btn ${ev.recording ? "btn-crit" : "btn-warn"}">${ev.recording ? "녹음 종료" : "녹음 시작"}</button>
+              ${ev.recording ? `<span class="badge badge-crit" id="v4LiveRecTimer">녹음 00:00</span>` : ""}
               <button type="button" id="v4PlayMyVoiceBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>내 녹음 듣기${ev.playbackDone ? " ✓" : ""}</button>
               <button type="button" id="v4CompareVoiceBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>원어민 비교</button>
               <button type="button" id="v4CheckKwBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>키워드 확인${ev.keywordsChecked ? " ✓" : ""}</button>
@@ -236,13 +217,14 @@ export function renderStep2PracticePanel(
       </div>
       ${
         !isSilent && !canSubmitLog
-          ? `<p class="v4-subtle-status">키워드·기억 장면 단계에서 15초 이상 녹음(${Math.round(ev.durationMs / 1000)}s) · 듣기 · 키워드 확인 후 완료할 수 있습니다</p>`
+          ? `<p class="v4-subtle-status">키워드·기억 장면 단계에서 실제 발화 15초 이상 녹음(녹음 ${Math.round(ev.durationMs / 1000)}s · 실발화 ${Math.round(ev.activeSpeechMs / 1000)}s) · 듣기 · 키워드 확인 후 완료할 수 있습니다</p>`
           : ""
       }
     </section>
   `;
 
   mountEl.querySelector("#v4BackDraftBtn")?.addEventListener("click", onBackToDraft);
+  mountEl.querySelector("#v4EditScriptBtn")?.addEventListener("click", onOpenEdit);
   mountEl.querySelector("#v4OpenFsrsBtn")?.addEventListener("click", onOpenFsrs);
   mountEl.querySelector("#v4BeatStage")?.addEventListener("click", (evClick) => {
     const tok = evClick.target.closest("[data-word-token]");
@@ -262,7 +244,9 @@ export function renderStep2PracticePanel(
   mountEl.querySelector("#v4LoopSingleBtn")?.addEventListener("click", () => dispatch({ type: "TOGGLE_LOOP_SINGLE" }));
   mountEl.querySelector("#v4SpeedBtn")?.addEventListener("click", () => dispatch({ type: "CYCLE_SPEED" }));
   mountEl.querySelector("#v4FadeBtn")?.addEventListener("click", () => dispatch({ type: "SET_FADE_LEVEL" }));
+  mountEl.querySelector("#v4ParagraphModeBtn")?.addEventListener("click", () => dispatch({ type: "TOGGLE_PARAGRAPH_MODE" }));
   mountEl.querySelector("#v4HandsfreeBtn")?.addEventListener("click", () => dispatch({ type: "TOGGLE_HANDSFREE" }));
+  mountEl.querySelector("#v4ShadowGapBtn")?.addEventListener("click", () => dispatch({ type: "TOGGLE_SHADOWING_GAP" }));
   mountEl.querySelector("#v4RestStartBtn")?.addEventListener("click", () => dispatch({ type: "START_MICRO_REST" }));
   mountEl.querySelector("#v4SkipRestBtn")?.addEventListener("click", () => dispatch({ type: "SKIP_MICRO_REST" }));
   mountEl.querySelector("#v4SaveCardBtn")?.addEventListener("click", () => {

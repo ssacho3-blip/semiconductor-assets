@@ -15,8 +15,8 @@ import { getLastVoiceEngine, getVoiceSpriteMeta, loadVoiceSpriteIndex } from "./
 import { clearTtsCache, getTtsCacheStats } from "./tts-cache.js";
 import { evaluateOtaCheckComparison, formatVoiceEngineKo } from "./v4-app-viewmodel.js";
 
-const APP_VERSION_NAME = "4.4.0";
-const APP_BUILD_CODE = 440;
+const APP_VERSION_NAME = "4.5.0";
+const APP_BUILD_CODE = 450;
 const OTA_MANIFEST_URL = "https://ssacho3-blip.github.io/semiconductor-assets/brainspeak/ota_manifest.json";
 
 function readNativeOtaStatus() {

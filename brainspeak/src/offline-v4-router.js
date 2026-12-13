@@ -20,6 +20,12 @@ import {
   suggestEnglishChipsForTopic,
 } from "./v4-app-viewmodel.js";
 import { setCachedOfflineCorpusPack } from "./offline-exam-helper.js";
+import {
+  buildOfflineGradeVariants,
+  buildOfflineRichScript,
+  splitBeatsMax12,
+  stepPersonalCardFsrs5,
+} from "./offline-script-builder.js";
 import { canPromoteCriterionToday } from "./script-practice-viewmodel.js";
 
 let cachedCorpusPack = null;
@@ -51,19 +57,6 @@ function loadOfflineSelectedSurveys() {
   }
 }
 
-function splitBeatsMax12(text) {
-  const sents = String(text || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
-  const out = [];
-  for (const s of sents) {
-    const words = s.split(/\s+/);
-    if (words.length <= 12) out.push(s);
-    else {
-      for (let i = 0; i < words.length; i += 12) out.push(words.slice(i, i + 12).join(" "));
-    }
-  }
-  return out;
-}
-
 function makeOfflinePayloadFingerprint(body) {
   return JSON.stringify({
     script_revision: Number(body?.script_revision || 1),
@@ -85,7 +78,7 @@ function makeConflictError(code) {
   return err;
 }
 
-export async function tryHandleOfflineV4Route(path, method = "GET", body = null) {
+export async function tryHandleOfflineV4Route(path, method = "GET", body = null, headers = {}) {
   const cleanPath = String(path || "").split("?")[0];
   const qs = new URLSearchParams(String(path || "").includes("?") ? String(path).split("?")[1] : "");
   const m = String(method || "GET").toUpperCase();
@@ -161,41 +154,17 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null)
         suggested_chips: chips,
       };
     }
-    const grade = String(body?.target_grade || "IH").toUpperCase();
-    const role = String(body?.question_role || "description").toLowerCase();
-    const noteRaw = String(body?.custom_note || "").trim();
-    const enNote = noteRaw && !hasUntranslatedKorean(noteRaw) && noteRaw.length >= 15
-      ? (/[.!?]$/.test(noteRaw) ? noteRaw : `${noteRaw}.`)
-      : "";
-    const k3 = kws[3] ? ` Along with that, ${kws[3]} always adds a nice touch.` : "";
-    let scriptEn = "";
-    if (role === "past") {
-      scriptEn = `Looking back, one memorable experience with ${kws[0]} really stands out to me. At the time, ${kws[1]} caught me completely off guard, so I ended up focusing on ${kws[2]}.${k3} ${enNote || "Even now, I still smile whenever I think back on that day."}`;
-    } else if (role === "routine") {
-      scriptEn = `Whenever I have some free time, I usually start with ${kws[0]}. After that, I take my time enjoying ${kws[1]} and wrap things up with ${kws[2]}.${k3} ${enNote || "Following that simple routine really helps me unwind."}`;
-    } else if (role === "compare") {
-      scriptEn = `Compared to a few years ago, my approach to ${kws[0]} has changed quite a bit. These days I pay much more attention to ${kws[1]} rather than just ${kws[2]}.${k3} ${enNote || "Overall, that shift has made a noticeable difference in my daily life."}`;
-    } else if (role === "roleplay") {
-      scriptEn = `Hi, I'm calling to ask a few quick questions about ${kws[0]}. First, could you share the details regarding ${kws[1]} and let me know if ${kws[2]} is available?${k3} ${enNote || "I'd really appreciate it so I can plan ahead."}`;
-    } else if (role === "issue") {
-      scriptEn = `Lately, ${kws[0]} has become a big talking point for a lot of people. On one hand, ${kws[1]} brings clear convenience, while on the other hand, ${kws[2]} raises real concerns.${k3} ${enNote || "Personally, I think finding a practical balance is the smartest way forward."}`;
-    } else if (grade === "IM2" || grade === "IM1" || grade === "IL") {
-      scriptEn = `I really enjoy ${kws[0]}. What I like most about it is ${kws[1]}. Usually, I spend time with ${kws[2]} when I want to relax.${k3} ${enNote || "Overall, it always puts me in a great mood."}`;
-    } else {
-      scriptEn = `Honestly, when it comes to ${kws[0]}, a few vivid details immediately come to mind. What draws me in most is ${kws[1]}, and on top of that, ${kws[2]} makes the whole experience memorable.${k3} ${enNote || "All things considered, it's one of my favorite ways to recharge my batteries."}`;
-    }
-    scriptEn = scriptEn.replace(/\s+/g, " ").trim();
-    return {
-      topic_id: topicId,
-      question_role: role,
-      target_grade: grade,
-      personal_anchor_cue: anchor,
+    return buildOfflineRichScript({
+      pack,
+      topicId,
+      questionRole: body?.question_role || "description",
+      comboRole: body?.combo_role || "",
+      targetGrade: body?.target_grade || "IH",
+      anchor,
       keywords: kws,
-      natural_script_en: scriptEn,
-      delivery: { spoken_beats: splitBeatsMax12(scriptEn), key_expressions: [], grade_variants: {} },
-      origin: "manual",
-      source: "LOCAL_TEMPLATE",
-    };
+      customNote: body?.custom_note || "",
+      promptEn: body?.prompt_en || "",
+    });
   }
 
   if (sub === "scripts" && m === "GET") {
@@ -240,18 +209,56 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null)
     return created;
   }
 
+  const singleScriptMatch = sub.match(/^scripts\/([^/]+)$/);
+  if (singleScriptMatch && m === "PATCH") {
+    const sid = singleScriptMatch[1], list = loadMirroredScripts();
+    const target = list.find((s) => s.script_id === sid && !s.deleted_at_ms);
+    if (!target) throw new Error("SCRIPT_NOT_FOUND");
+    const ifMatchRaw = headers?.["If-Match"] ?? headers?.["if-match"] ?? null;
+    if (ifMatchRaw !== null) {
+      const expectedRev = Number(String(ifMatchRaw).replace(/^"|"$/g, "").trim());
+      if (!Number.isFinite(expectedRev) || expectedRev !== Number(target.revision || 1)) throw makeConflictError("REVISION_CONFLICT");
+    }
+    if (body?.title !== undefined) target.title = String(body.title).trim().slice(0, 120) || target.title;
+    if (body?.personal_anchor_cue !== undefined) target.personal_anchor_cue = String(body.personal_anchor_cue).trim().slice(0, 120) || target.personal_anchor_cue;
+    if (Array.isArray(body?.keywords) && body.keywords.length >= 3) target.keywords = body.keywords.map((k) => String(k).trim()).filter(Boolean).slice(0, 5);
+    if (body?.natural_script_en !== undefined) {
+      const nextText = String(body.natural_script_en).trim().slice(0, 4000);
+      if (nextText.length < 20) throw new Error("SCRIPT_TOO_SHORT");
+      target.natural_script_en = nextText;
+      target.delivery = { ...(target.delivery || {}), spoken_beats: splitBeatsMax12(nextText), grade_variants: {} };
+    }
+    target.revision = Number(target.revision || 1) + 1;
+    target.updated_at_ms = Date.now(); target._syncPending = true;
+    const saved = saveMirroredScriptsStrict(list);
+    if (!saved.ok) throw new Error(`STORAGE_WRITE_FAILED:${saved.reason}`);
+    return target;
+  }
+  if (singleScriptMatch && m === "DELETE") {
+    const sid = singleScriptMatch[1], list = loadMirroredScripts();
+    const target = list.find((s) => s.script_id === sid && !s.deleted_at_ms);
+    if (!target) throw new Error("SCRIPT_NOT_FOUND");
+    target.deleted_at_ms = Date.now(); target.updated_at_ms = Date.now(); target._syncPending = true;
+    const saved = saveMirroredScriptsStrict(list);
+    if (!saved.ok) throw new Error(`STORAGE_WRITE_FAILED:${saved.reason}`);
+    return { deleted: true, script_id: sid };
+  }
+
   const gradeVarMatch = sub.match(/^scripts\/([^/]+)\/grade-variants$/);
   if (gradeVarMatch && m === "POST") {
     const sid = gradeVarMatch[1];
+    const pack = await loadOfflineCorpusPack();
     const list = loadMirroredScripts();
     const target = list.find((s) => s.script_id === sid);
     if (!target) throw new Error("SCRIPT_NOT_FOUND");
-    const kws = Array.isArray(target.keywords) && target.keywords.length >= 3 ? target.keywords : ["experience", "routine", "memory"];
-    const variants = {
-      IM2: { grade: "IM2", script_en: `I like ${kws[0]}. It has ${kws[1]} and I enjoy ${kws[2]} on weekends.`, note_ko: "IM2 핵심 4문장" },
-      IH: { grade: "IH", script_en: target.natural_script_en, note_ko: "IH 자연 문단" },
-      AL: { grade: "AL", script_en: `Honestly, when it comes to ${kws[0]}, ${kws[1]} completely shaped how I appreciate ${kws[2]} over the years.`, note_ko: "AL 심화 문단" },
-    };
+    const variants = buildOfflineGradeVariants({
+      pack,
+      topicId: target.topic_id || "home",
+      questionRole: target.question_role || "description",
+      targetGrade: target.target_grade || "IH",
+      keywords: target.keywords,
+      naturalScriptEn: target.natural_script_en,
+    });
     target.delivery = { ...(target.delivery || {}), grade_variants: variants };
     const saved = saveMirroredScriptsStrict(list);
     if (!saved.ok) throw new Error(`STORAGE_WRITE_FAILED:${saved.reason}`);
@@ -361,7 +368,7 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null)
   }
 
   if (sub === "personal-cards" && m === "GET") {
-    const cards = loadMirroredPersonalCards();
+    const cards = loadMirroredPersonalCards().filter((c) => !c.deleted_at_ms);
     return { count: cards.length, cards };
   }
 
@@ -386,6 +393,50 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null)
     const saved = saveMirroredPersonalCardsStrict(cards);
     if (!saved.ok) throw new Error(`STORAGE_WRITE_FAILED:${saved.reason}`);
     return { created: true, card };
+  }
+
+  const cardReviewMatch = sub.match(/^personal-cards\/([^/]+)\/review$/);
+  if (cardReviewMatch && m === "POST") {
+    const cid = decodeURIComponent(cardReviewMatch[1]);
+    const cards = loadMirroredPersonalCards();
+    const idx = cards.findIndex((c) => c.card_id === cid && !c.deleted_at_ms);
+    if (idx < 0) throw new Error("CARD_NOT_FOUND");
+    const revId = String(body?.review_id || "").trim();
+    if (revId && cards[idx]._last_review_id === revId) {
+      return { card: cards[idx], scheduled_days: 0, scheduled_label: "이미 기록됨", idempotent_replay: true };
+    }
+    const res = stepPersonalCardFsrs5(cards[idx], body?.rating || 3, Date.now());
+    if (revId) res.card._last_review_id = revId;
+    cards[idx] = res.card;
+    const saved = saveMirroredPersonalCardsStrict(cards);
+    if (!saved.ok) throw new Error(`STORAGE_WRITE_FAILED:${saved.reason}`);
+    return res;
+  }
+
+  const singleCardMatch = sub.match(/^personal-cards\/([^/]+)$/);
+  if (singleCardMatch && m === "PATCH") {
+    const cid = decodeURIComponent(singleCardMatch[1]);
+    const cards = loadMirroredPersonalCards();
+    const target = cards.find((c) => c.card_id === cid && !c.deleted_at_ms);
+    if (!target) throw new Error("CARD_NOT_FOUND");
+    if (body?.meaning_ko !== undefined) target.meaning_ko = String(body.meaning_ko).trim().slice(0, 160) || target.meaning_ko;
+    if (body?.example_en !== undefined) target.example_en = String(body.example_en).trim().slice(0, 240);
+    target._syncPending = true;
+    const saved = saveMirroredPersonalCardsStrict(cards);
+    if (!saved.ok) throw new Error(`STORAGE_WRITE_FAILED:${saved.reason}`);
+    return { card: target };
+  }
+
+  if (singleCardMatch && m === "DELETE") {
+    const cid = decodeURIComponent(singleCardMatch[1]);
+    const cards = loadMirroredPersonalCards();
+    const target = cards.find((c) => c.card_id === cid && !c.deleted_at_ms);
+    if (!target) throw new Error("CARD_NOT_FOUND");
+    target.deleted_at_ms = Date.now();
+    target._syncPending = true;
+    const saved = saveMirroredPersonalCardsStrict(cards);
+    if (!saved.ok) throw new Error(`STORAGE_WRITE_FAILED:${saved.reason}`);
+    return { deleted: true, card_id: cid };
   }
 
   return null;
