@@ -4,9 +4,11 @@
 
 import {
   $,
+  apiJson,
   flushPendingOutbox,
   getSilentCommuteMode,
   isNativeAndroidShell,
+  isOfflineFallbackActive,
   negotiateCapabilities,
   setSilentCommuteMode,
   showToast,
@@ -18,6 +20,7 @@ import { loadVoiceSpriteIndex, stopActiveSpeech } from "./speech-playback.js";
 import { normalizeV4Route } from "./v4-app-viewmodel.js";
 import { runLosslessV3ToV4Migration } from "./v4-migration.js";
 import { mountSettingsDrawer } from "./v4-settings-drawer.js";
+import { syncPendingOfflineChangesToServer } from "./v4-sync-backup.js";
 import { mountStep1View } from "./v4-step1-view.js";
 import { mountStep2View } from "./v4-step2-view.js";
 import { mountStep3View } from "./v4-step3-view.js";
@@ -52,11 +55,11 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "4.5.0";
+    const ver = capRes?.version || "4.6.0";
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = "v4.5.0 · 오프라인";
+    el.textContent = "v4.6.0 · 오프라인";
   }
 }
 
@@ -113,6 +116,7 @@ async function openSettings() {
     getProfileId: () => PROFILE_ID,
     isCurrentRoute: () => myGen === routeGen,
     closeSettings: () => mountRoute(activeRoute),
+    refreshFooter: () => refreshCapabilitiesFooter(),
   });
   if (myGen !== routeGen) {
     if (typeof cleanup === "function") {
@@ -176,6 +180,9 @@ async function bootstrap() {
   });
 
   window.addEventListener("online", () => {
+    refreshCapabilitiesFooter()
+      .then(() => syncPendingOfflineChangesToServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
+      .catch(() => {});
     flushPendingOutbox(PROFILE_ID).catch(() => {});
   });
 
@@ -215,7 +222,9 @@ async function bootstrap() {
 
   // Non-blocking background startup tasks (isolated so stalled network/IDB never blocks boot or SW)
   loadVoiceSpriteIndex().catch(() => {});
-  refreshCapabilitiesFooter().catch(() => {});
+  refreshCapabilitiesFooter()
+    .then(() => syncPendingOfflineChangesToServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
+    .catch(() => {});
   flushPendingOutbox(PROFILE_ID).catch(() => {});
   recoverInterruptedRecordingIfAny()
     .then((recovered) => {

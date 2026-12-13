@@ -294,8 +294,13 @@ export async function previewAndSaveScript(profileId, targetGrade, { topicId, ro
 }
 
 let activeDraftRecognition = null;
+let activeNativeSpeechCleanup = null;
 
 export function stopDraftSpeechRecognition() {
+  if (typeof activeNativeSpeechCleanup === "function") {
+    try { activeNativeSpeechCleanup(); } catch { /* ignore */ }
+    activeNativeSpeechCleanup = null;
+  }
   const rec = activeDraftRecognition;
   activeDraftRecognition = null;
   if (rec) {
@@ -307,6 +312,57 @@ export function stopDraftSpeechRecognition() {
 export async function toggleDraftVoiceRecording(ctx) {
   const { getMode, isCurrent, getDraftRecording, setDraftRecording, nextGen, getGen, onSpoken, render } = ctx;
   if (getMode() === "SILENT") { showToast("무음 모드에서는 마이크를 사용하지 않습니다.", "warn"); return; }
+
+  // Path A: Android Native RecognizerIntent Bridge (APK 460+ — works reliably inside Android WebView!)
+  if (typeof window !== "undefined" && typeof window.BrainSpeakNative?.startNativeSpeechInput === "function") {
+    if (getDraftRecording()) {
+      stopDraftSpeechRecognition();
+      setDraftRecording(false);
+      render();
+      return;
+    }
+    stopActiveSpeech();
+    stopDraftSpeechRecognition();
+    const myGen = nextGen();
+    let timer = null;
+    const onNativeResult = (ev) => {
+      cleanupNative();
+      setDraftRecording(false);
+      if (!isCurrent() || myGen !== getGen()) return;
+      const spoken = String(ev?.detail?.transcript || "").trim();
+      if (ev?.detail?.ok && spoken) {
+        onSpoken(spoken);
+        showToast("말한 답변이 입력되었습니다.", "good");
+      } else {
+        showToast("음성 입력이 취소되었거나 인식되지 않았습니다.", "warn");
+      }
+      render();
+    };
+    const cleanupNative = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+      window.removeEventListener("brainspeak:native-speech-result", onNativeResult);
+      if (activeNativeSpeechCleanup === cleanupNative) activeNativeSpeechCleanup = null;
+    };
+    activeNativeSpeechCleanup = cleanupNative;
+    window.addEventListener("brainspeak:native-speech-result", onNativeResult);
+    timer = setTimeout(() => {
+      cleanupNative();
+      setDraftRecording(false);
+      if (isCurrent() && myGen === getGen()) render();
+    }, 35000);
+    setDraftRecording(true);
+    render();
+    const started = Boolean(window.BrainSpeakNative.startNativeSpeechInput("en-US"));
+    if (!started) {
+      cleanupNative();
+      setDraftRecording(false);
+      render();
+      showToast("이 기기에 음성 인식 서비스가 설치되어 있지 않습니다. 키보드 마이크를 사용해 주세요.", "warn");
+    }
+    return;
+  }
+
+  // Path B: Browser Web SpeechRecognition (Desktop Chrome/Edge)
   const SpeechRec = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
   if (!SpeechRec) {
     showToast("이 기기에서는 브라우저 음성 받아쓰기를 지원하지 않습니다. 키보드 마이크나 추천 칩을 사용해 주세요.", "warn");

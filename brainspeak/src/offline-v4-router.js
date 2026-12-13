@@ -228,6 +228,7 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null,
       target.natural_script_en = nextText;
       target.delivery = { ...(target.delivery || {}), spoken_beats: splitBeatsMax12(nextText), grade_variants: {} };
     }
+    if (target._serverRevision === undefined) target._serverRevision = Number(target.revision || 1);
     target.revision = Number(target.revision || 1) + 1;
     target.updated_at_ms = Date.now(); target._syncPending = true;
     const saved = saveMirroredScriptsStrict(list);

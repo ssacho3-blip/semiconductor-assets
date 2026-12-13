@@ -3,6 +3,7 @@
  */
 
 import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
+import { MicrophoneRecorder } from "./audio-bridge.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import { formatTopicLabelKo, isPhoneRoleplayQuestion, mapDrillRoleToStudioRole } from "./v4-app-viewmodel.js";
 
@@ -18,6 +19,25 @@ export async function mountStep3View(mountEl, ctx) {
   let activePhoneQid = null;
   let callSeconds = 0;
   let callTimer = null;
+  let drillRecording = false;
+  let drillAudioUrl = null;
+  let drillAudioEl = null;
+  let drillRecGen = 0;
+  const recorder = new MicrophoneRecorder();
+
+  const clearDrillAudio = () => {
+    drillRecGen += 1;
+    if (drillAudioEl) {
+      try { drillAudioEl.pause(); drillAudioEl.onended = null; drillAudioEl.onerror = null; } catch { /* ignore */ }
+      drillAudioEl = null;
+    }
+    if (drillAudioUrl && typeof URL !== "undefined" && URL.revokeObjectURL) {
+      try { URL.revokeObjectURL(drillAudioUrl); } catch { /* ignore */ }
+    }
+    drillAudioUrl = null;
+    if (recorder.isRecording) recorder.stop().catch(() => {});
+    drillRecording = false;
+  };
 
   const stopCallTimer = () => {
     if (callTimer) {
@@ -38,6 +58,7 @@ export async function mountStep3View(mountEl, ctx) {
     hintOpen = false;
     activePhoneQid = null;
     stopCallTimer();
+    clearDrillAudio();
     render();
   };
 
@@ -105,8 +126,10 @@ export async function mountStep3View(mountEl, ctx) {
 
           <div class="row-wrap">
             <button type="button" id="v4DrillListenBtn" class="btn btn-primary">질문 듣기</button>
+            <button type="button" id="v4DrillRecordBtn" class="btn ${drillRecording ? "btn-crit" : "btn-warn"}">${drillRecording ? "녹음 종료" : "즉석 녹음"}</button>
+            <button type="button" id="v4DrillPlayMineBtn" class="btn" ${drillAudioUrl ? "" : "disabled"}>내 답변 듣기</button>
             <button type="button" id="v4DrillHintBtn" class="btn">${hintOpen ? "힌트 닫기" : "힌트 보기"}</button>
-            <button type="button" id="v4DrillToStep2Btn" class="btn btn-warn">스크립트 만들기</button>
+            <button type="button" id="v4DrillToStep2Btn" class="btn">스크립트 만들기</button>
             <button type="button" id="v4DrillNextBtn" class="btn btn-good">다음 문제</button>
           </div>
 
@@ -145,12 +168,54 @@ export async function mountStep3View(mountEl, ctx) {
       }
       if (d?.prompt_en) speakEnglishText(d.prompt_en, 1.0);
     });
+    mountEl.querySelector("#v4DrillRecordBtn")?.addEventListener("click", async () => {
+      if (getSilentCommuteMode()) { showToast("무음 모드에서는 녹음하지 않습니다.", "warn"); return; }
+      const myGen = (drillRecGen += 1);
+      if (!drillRecording) {
+        stopActiveSpeech();
+        clearDrillAudio();
+        const startGen = (drillRecGen += 1);
+        try {
+          await recorder.start({ sessionId: `drill_${d?.question_id || idx}`, questionNo: 1, persist: false });
+          if (!isCurrent() || startGen !== drillRecGen || getSilentCommuteMode()) {
+            if (recorder.isRecording) recorder.stop().catch(() => {});
+            return;
+          }
+          drillRecording = true;
+          render();
+        } catch (err) {
+          showToast(`마이크 시작 실패: ${err.message}`, "crit");
+        }
+      } else {
+        try {
+          const out = await recorder.stop();
+          drillRecording = false;
+          if (!isCurrent() || myGen !== drillRecGen) return;
+          if (drillAudioUrl && typeof URL !== "undefined" && URL.revokeObjectURL) try { URL.revokeObjectURL(drillAudioUrl); } catch { /* ignore */ }
+          drillAudioUrl = out?.wavBlob && typeof URL !== "undefined" ? URL.createObjectURL(out.wavBlob) : null;
+          if (drillAudioUrl) showToast(`녹음 완료 (${Math.round(Number(out?.durationSec || 0))}초)`, "good");
+          render();
+        } catch (err) {
+          drillRecording = false;
+          render();
+          showToast(`녹음 종료 실패: ${err.message}`, "crit");
+        }
+      }
+    });
+    mountEl.querySelector("#v4DrillPlayMineBtn")?.addEventListener("click", () => {
+      if (!drillAudioUrl || getSilentCommuteMode()) return;
+      stopActiveSpeech();
+      if (drillAudioEl) { try { drillAudioEl.pause(); } catch { /* ignore */ } }
+      drillAudioEl = new Audio(drillAudioUrl);
+      drillAudioEl.play().catch(() => showToast("녹음 재생에 실패했습니다.", "warn"));
+    });
     mountEl.querySelector("#v4DrillHintBtn")?.addEventListener("click", () => {
       hintOpen = !hintOpen;
       render();
     });
     mountEl.querySelector("#v4DrillToStep2Btn")?.addEventListener("click", () => {
       stopCallTimer();
+      clearDrillAudio();
       stopActiveSpeech();
       ctx.navigate("step2", {
         prefillTopic: d?.topic_id || "home",
@@ -162,18 +227,33 @@ export async function mountStep3View(mountEl, ctx) {
     });
     mountEl.querySelector("#v4DrillNextBtn")?.addEventListener("click", () => {
       stopActiveSpeech();
+      clearDrillAudio();
       if (drills.length > 0) idx = (idx + 1) % drills.length;
       hintOpen = false;
       render();
     });
   };
 
+  const onSilentChanged = (ev) => {
+    if (ev?.detail?.enabled) {
+      stopActiveSpeech();
+      clearDrillAudio();
+      if (isCurrent()) render();
+    }
+  };
+  window.addEventListener("brainspeak:silent-mode-changed", onSilentChanged);
+
   const topicsRes = await apiJson("/api/v1/corpus/topics", {}, profileId).catch(() => ({ topics: [] }));
-  if (!isCurrent()) return () => { stopCallTimer(); stopActiveSpeech(); };
+  if (!isCurrent()) {
+    window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
+    return () => { stopCallTimer(); clearDrillAudio(); stopActiveSpeech(); };
+  }
   corpusTopics = Array.isArray(topicsRes?.topics) ? topicsRes.topics : [];
   await loadDrills();
   return () => {
+    window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
     stopCallTimer();
+    clearDrillAudio();
     stopActiveSpeech();
   };
 }

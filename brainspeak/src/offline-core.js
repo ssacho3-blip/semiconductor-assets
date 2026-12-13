@@ -11,6 +11,7 @@ import {
   getCachedOfflineCorpusPack,
 } from "./offline-exam-helper.js";
 import { handleOfflineScriptRequest } from "./offline-script-fallback.js";
+import { applyOfflineV4Import, buildOfflineV4Export } from "./v4-sync-backup.js";
 const STORE_KEY = "brainspeak_offline_store_v21";
 const LEGACY_STORE_KEY = "voxprep_offline_store_v21";
 const DAY_MS = 86_400_000;
@@ -257,7 +258,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
 
   if (path === "/api/v1/health") {
     return {
-      status: "ok", version: "4.5.0", build: 450, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
+      status: "ok", version: "4.6.0", build: 460, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
       pipeline_diagnostics: {
         stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" },
         llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -269,7 +270,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/capabilities") {
     return {
-      version: "4.5.0", build: 450, offline_standalone: true,
+      version: "4.6.0", build: 460, offline_standalone: true,
       capabilities: {
         stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false },
         llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -429,7 +430,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/presets/surveys") return { gukrul: { topics: store.profile.selected_surveys }, fast10_prompts: OFFLINE_QUESTIONS.slice(1, 4), total_bank_questions: 220 };
   if (path.startsWith("/api/v1/scripts/")) return handleOfflineScriptRequest(path, body, store, saveStore);
-  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return { schema_version: 1, app_version: "4.5.0", exported_at_ms: Date.now(), profile: store.profile, cards: store.cards };
+  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return buildOfflineV4Export(store.profile, store.cards, "4.6.0");
   if (path.endsWith("/import") && path.startsWith("/api/v1/profile/")) {
     if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
     let imported = 0;
@@ -437,8 +438,9 @@ export function handleOfflineApiRequest(path, opts = {}) {
       if (!c?.expression || !c?.meaning_ko || store.cards.some((x) => x.expression.toLowerCase() === String(c.expression).toLowerCase())) continue;
       store.cards.push({ card_id: `imp-${Date.now()}-${imported++}`, expression: String(c.expression), meaning_ko: String(c.meaning_ko), example_en: String(c.example_en || ""), source_tag: String(c.source_tag || "IMPORTED"), difficulty: 5, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: Date.now(), last_review_ms: Date.now() });
     }
+    const v4Imp = applyOfflineV4Import(body);
     saveStore(store);
-    return { ok: true, profile_id: store.profile.profile_id || "owner_dogfooding", imported_cards: imported, story_count: (store.profile.story_bank || []).length };
+    return { ok: true, schema_version: Number(body.schema_version || 2), profile_id: store.profile.profile_id || "owner_dogfooding", imported_cards: imported, imported_scripts: v4Imp.imported_scripts, imported_personal_cards: v4Imp.imported_personal_cards, story_count: (store.profile.story_bank || []).length };
   }
   if (path === "/api/v1/notices") return { filename: "THIRD_PARTY_NOTICES.md", content: "BrainSpeak v3.2.0 Standalone Mode — ACTFL/LTI 비제휴 독자 Clean-Room SW · BrainDeck FSRS-5 19-param parity." };
   throw new Error("오프라인 자립 모드에서 지원되지 않는 원격 요청입니다.");

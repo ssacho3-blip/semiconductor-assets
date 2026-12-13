@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "bundle_version_code": 450,
-  "bundle_version_name": "4.5.0",
+  "bundle_version_code": 460,
+  "bundle_version_name": "4.6.0",
   "min_apk_version_code": 310,
-  "manifest_sha256": "33cca172393d9ddd03906bcc8d114df044521c943d407c330c966508bc901eda",
+  "manifest_sha256": "42ed000fe4699b1e161bdb15431a1fc3fd106ce6c30bcdbd200de6b8e5614311",
   "files": {
     "audio/fast10_q1_survey_desc.mp3": {
       "sha256": "e2281b60232ee70909e1553ebc3e8c315a197fd4d50eccf543b8c7d9aea60350",
@@ -34,28 +34,32 @@
       "bytes": 44781
     },
     "audio/v4_voice_sprite_0.mp3": {
-      "sha256": "9df27a542979829d313e4a5e062cb267c6696d52e35218a2631db04e09818f7c",
-      "bytes": 1319661
+      "sha256": "87b3587dd35e837f13ec0a93d9232d1c256ffc23385159ab14d845e6b4e44b5d",
+      "bytes": 1301709
     },
     "audio/v4_voice_sprite_1.mp3": {
-      "sha256": "2ed433536c0aabe284e63f645dc1280f9d1a49e4fbf591d0cf22703a6a3eed9e",
-      "bytes": 1267821
+      "sha256": "71025fd6293357673caad73ee3ae8635a499fe7bf5b12e063793c116c56f4b55",
+      "bytes": 1278957
     },
     "audio/v4_voice_sprite_2.mp3": {
-      "sha256": "ad4621af8f6838bfbf0f4d6f692a0afea814a8e29a948928ecb8eb6f0ef4deb1",
-      "bytes": 1294413
+      "sha256": "49408a99408d8248daf9e051a4d9edb7e6570eeb54204cb48fc2d5f5d4610fa6",
+      "bytes": 1307685
     },
     "audio/v4_voice_sprite_3.mp3": {
-      "sha256": "2ef6e8aba4748bea07d4280e8ac67fcfcc406be719bf0e29e126dc857e2fd37f",
-      "bytes": 1350477
+      "sha256": "39bc523312bdc0f133f045f9f35cfcf1f16bd1570543bdc37309bfe9c14fd4f0",
+      "bytes": 1318701
     },
     "audio/v4_voice_sprite_4.mp3": {
-      "sha256": "09328b43ce72572bff8a955fef7e2053d0f5ce7293d58b1b27391599064391a9",
-      "bytes": 812685
+      "sha256": "788824aac84f417e3b14f173151aa03ccfe9611c9c5d28aeb0f11783ff7debda",
+      "bytes": 1305885
+    },
+    "audio/v4_voice_sprite_5.mp3": {
+      "sha256": "acdcdd359740d1405ce9e69190b75b4e0d615b1ae789f1587f1e97e0849c8930",
+      "bytes": 973821
     },
     "audio/v4_voice_sprites.json": {
-      "sha256": "31d49a12a4d71bc69df6a7996cc50076d2945809cf8ceb455be2f64150c75e4c",
-      "bytes": 4388
+      "sha256": "bf98d1315d4732489412e9cb7840f7efa86a06faed3d7ac6f7353623cfbf049d",
+      "bytes": 8428
     },
     "data/corpus_pack_v4.json": {
       "sha256": "588ab3b97b7aa803a34fc53153bca44d00fd8cc2398e959a0c5501ec1d68b4a3",
@@ -74,7 +78,7 @@
       "bytes": 60040
     },
     "index.html": {
-      "sha256": "1b5712e306d175e7475a10b93be6fd215de977ca1cca68b949ddeff11bcab85f",
+      "sha256": "05104a19ec5d624819ecd6fd61c56974063105bda31fd19f7b86fcb8ef9c708b",
       "bytes": 2925
     },
     "manifest.webmanifest": {
@@ -86,8 +90,8 @@
       "bytes": 13446
     },
     "src/app.js": {
-      "sha256": "5785d813664cfdb3d6792bf4b4eaef245fc023f18989ad3d3fc5b10f76ab33fd",
-      "bytes": 8121
+      "sha256": "6b97cf871b7edfa3c26c8055c8e7fd1c6926bbb8de2ef657254b30d5efae9a57",
+      "bytes": 8543
     },
     "src/audio-bridge.js": {
       "sha256": "14e1ca137a6710c34550d321f025c19d9127d55f642b0f83fe1f50a4b0463cb9",
@@ -126,8 +130,8 @@
       "bytes": 11775
     },
     "src/offline-core.js": {
-      "sha256": "763da093e276e939616c058403e771e6e314e0c2b98930654a3b919989f3d6e8",
-      "bytes": 33167
+      "sha256": "53f7d1086f18bfc568a858e4fe7e1ec29e2044eb79eab3e6ec355603b32a5842",
+      "bytes": 33385
     },
     "src/offline-exam-helper.js": {
       "sha256": "fb1fe6943af890bd7d212b03e4008085bc61f2d5607ab93dac1129caabbf5b88",
@@ -142,8 +146,8 @@
       "bytes": 15527
     },
     "src/offline-v4-router.js": {
-      "sha256": "8913e9581d5655d61171aaecc807f63669f3e86368d831d7d7b04e6bee6ac943",
-      "bytes": 19677
+      "sha256": "46c156a48b741b6b0450d2ee9ae341afeb3a4f6eeec8004820838f24eabfef4f",
+      "bytes": 19778
     },
     "src/onboarding-view.js": {
       "sha256": "82a3d3e00ddc9df572637b44af81d17db96ef0e604c47f63fef9e319d506914a",
@@ -198,16 +202,16 @@
       "bytes": 10599
     },
     "src/v4-settings-drawer.js": {
-      "sha256": "7a6e7ce1f40590127da44d3f6f7572e3789781e5bdd65ff60acde407aff54ccd",
-      "bytes": 13277
+      "sha256": "6cda9ee31ca1b464f3199f9cbf8969025399b0a056add7885fd69b98e1fc045b",
+      "bytes": 18241
     },
     "src/v4-step1-view.js": {
       "sha256": "b9e9af99d827241e69d125ec9283e67f365e98d56bab2eb689e2c4c4aaecbee1",
       "bytes": 10632
     },
     "src/v4-step2-draft-panel.js": {
-      "sha256": "b43bb90ec37c2253cbdea6815425c4fe074921613cbd208ca269a8d273ad22f4",
-      "bytes": 17617
+      "sha256": "9375c154ce325ddfd3b90820888fd64d4b817c9a9ef7e397efc5c820d850109c",
+      "bytes": 19778
     },
     "src/v4-step2-drawers.js": {
       "sha256": "c83b283fd716d7e869ef7abaceded031cfce632f4edcbd450ac273a5e2abd5d2",
@@ -222,8 +226,8 @@
       "bytes": 25264
     },
     "src/v4-step3-view.js": {
-      "sha256": "adbd56fd13ac6a335bd50781929ba078c76127f8a3ce122d75694b17dc198e87",
-      "bytes": 7459
+      "sha256": "99ff1b44e355b8455ad653d569acf90a102562e53beeffdb5f2e3721e08d46d5",
+      "bytes": 10997
     },
     "src/v4-step4-report-panel.js": {
       "sha256": "58c15535a0b02d65119ae69c6b1243985dfed3ae34c44560c7470f7286299291",
@@ -232,6 +236,10 @@
     "src/v4-step4-view.js": {
       "sha256": "0ab9a1b526cc4e7ecf5bdb40b0143e57826395999cf03be773f3c8b44f7638c2",
       "bytes": 17880
+    },
+    "src/v4-sync-backup.js": {
+      "sha256": "b8c2d74b0d530c38f36b5d1f2483e609d7ff639a711ef73fd2a8d79a75715be8",
+      "bytes": 11607
     },
     "styles/v4-workbench.css": {
       "sha256": "96a4adb7eef175903c946ea52253f1ae0b579f5647f4e0877698f93ad3e00350",
@@ -242,8 +250,8 @@
       "bytes": 35888
     },
     "sw.js": {
-      "sha256": "c9fc0a891b3ebd4e04b02a966a77e7815168c918595f9ed6a58bd28672dd6959",
-      "bytes": 3277
+      "sha256": "58000b5390c683410a81d2eb16ca305a7225cf798cf76a67202c18ba7d4769b7",
+      "bytes": 3341
     },
     "THIRD_PARTY_NOTICES.md": {
       "sha256": "c2da07ab054841ee26f08929b12779c45845b6fc8eb60b2b006dd6785f9faf3d",
@@ -251,6 +259,6 @@
     }
   },
   "manifest_sig_alg": "SHA256withECDSA",
-  "manifest_sig_ecdsa_p256": "MEUCIQDGPsznjmjy9cR5QJB8OxcT09CaO8NtpaJ5UjSex4n0+gIgXDWAjmeGaRjnkSrIiUMgNGstgVCJqSlDOgKYxroxot0=",
+  "manifest_sig_ecdsa_p256": "MEYCIQDcMNTxCBQ6NGensxPPKFqa/NfCJeyEWid+gnqzKFdGnwIhAIxQNmg+ZtMiNtWW3ddhLjaDtJPfuDkBnqHeDT/7BMTL",
   "manifest_pub_spki_sha256": "77f64aec41a24f85cb20971f61aaea7d5624ebdacb8016600f559b38d93fa9d6"
 }
