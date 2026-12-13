@@ -1,4 +1,4 @@
-const CACHE_NAME = "brainspeak-v4.0.0-static";
+const CACHE_NAME = "brainspeak-v4.1.0-static";
 const CACHE_PREFIX = "brainspeak-";
 
 // Mandatory core app shell & V4 modules: installation MUST fail cleanly if any core asset fails to cache (P0-05).
@@ -9,6 +9,7 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
   "./icon.svg",
   "./data/corpus_pack_v4.json",
+  "./audio/v4_voice_sprites.json",
   "./src/generated/exam-phases.js",
   "./src/v3-arena-viewmodel.js",
   "./src/brainspeak-viewmodel.js",
@@ -22,6 +23,8 @@ const CORE_ASSETS = [
   "./src/api-client.js",
   "./src/offline-script-fallback.js",
   "./src/offline-core.js",
+  "./src/tts-cache.js",
+  "./src/neural-voice-player.js",
   "./src/speech-playback.js",
   "./src/audio-bridge.js",
   "./src/recorder-worklet.js",
@@ -45,6 +48,11 @@ const OPTIONAL_ASSETS = [
   "./audio/fast10_q1_survey_desc.mp3",
   "./audio/fast10_q2_unexpected_past.mp3",
   "./audio/fast10_q3_roleplay_q12.mp3",
+  "./audio/v4_voice_sprite_0.mp3",
+  "./audio/v4_voice_sprite_1.mp3",
+  "./audio/v4_voice_sprite_2.mp3",
+  "./audio/v4_voice_sprite_3.mp3",
+  "./audio/v4_voice_sprite_4.mp3",
 ];
 
 self.addEventListener("install", (event) => {

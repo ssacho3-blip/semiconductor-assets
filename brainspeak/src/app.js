@@ -14,7 +14,7 @@ import {
 } from "./api-client.js";
 import { recoverInterruptedRecordingIfAny } from "./audio-bridge.js";
 import { initSyncChannel } from "./idb-outbox.js";
-import { stopActiveSpeech } from "./speech-playback.js";
+import { loadVoiceSpriteIndex, stopActiveSpeech } from "./speech-playback.js";
 import { normalizeV4Route } from "./v4-app-viewmodel.js";
 import { runLosslessV3ToV4Migration } from "./v4-migration.js";
 import { mountSettingsDrawer } from "./v4-settings-drawer.js";
@@ -53,11 +53,11 @@ async function refreshCapabilitiesFooter() {
     const c = capRes.capabilities || {};
     if ($("modeBadgeContainer")) {
       $("modeBadgeContainer").textContent =
-        `v${capRes.version || "4.0.0"} · STT:${c.stt?.engine || "none"} · LLM:${c.llm?.engine || "rule"} · GOP:${c.gop?.status || "UNAVAILABLE"} · ${shellLabel}`;
+        `v${capRes.version || "4.1.0"} · STT:${c.stt?.engine || "none"} · LLM:${c.llm?.engine || "rule"} · GOP:${c.gop?.status || "UNAVAILABLE"} · ${shellLabel}`;
     }
   } catch {
     if ($("modeBadgeContainer")) {
-      $("modeBadgeContainer").textContent = `v4.0.0 · 오프라인 자립 모드 · ${shellLabel}`;
+      $("modeBadgeContainer").textContent = `v4.1.0 · 오프라인 자립 모드 · ${shellLabel}`;
     }
   }
 }
@@ -183,9 +183,26 @@ async function bootstrap() {
 
   if (initialMountOk && isNativeAndroidShell()) {
     try { window.BrainSpeakNative?.confirmOtaBoot?.(); } catch { /* ignore */ }
+    window.addEventListener("brainspeak:ota-ready", (ev) => {
+      const ver = String(ev?.detail?.versionName || "최신");
+      showToast(`OTA 업데이트(v${ver}) 준비됨 — 탭하여 즉시 적용`, "good", 0);
+      const toastEl = $("bsToast");
+      if (toastEl) {
+        const applyOnce = () => {
+          if (document.getElementById("v4CbtQBadge") || document.getElementById("v4Q7GateCard")) {
+            showToast("진행 중인 Step 4 모의고사를 마친 뒤 적용해 주세요.", "warn");
+            return;
+          }
+          toastEl.removeEventListener("click", applyOnce);
+          try { window.BrainSpeakNative?.applyPendingOta?.(); } catch { /* ignore */ }
+        };
+        toastEl.addEventListener("click", applyOnce);
+      }
+    });
   }
 
   // Non-blocking background startup tasks (isolated so stalled network/IDB never blocks boot or SW)
+  loadVoiceSpriteIndex().catch(() => {});
   refreshCapabilitiesFooter().catch(() => {});
   flushPendingOutbox(PROFILE_ID).catch(() => {});
   recoverInterruptedRecordingIfAny()

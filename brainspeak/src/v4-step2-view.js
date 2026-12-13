@@ -5,7 +5,7 @@
 
 import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
 import { MicrophoneRecorder } from "./audio-bridge.js";
-import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
+import { prewarmNeuralTexts, speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import {
   createInitialPracticeState,
   reducePracticeState,
@@ -15,32 +15,24 @@ import { Q1_SELF_INTRO_TEMPLATE } from "./v4-app-viewmodel.js";
 import { cacheStep2AudioInMemory, clearStep2MemoryAudio } from "./v4-migration.js";
 import { buildStep2DraftLibraryHtml, measureWavActiveSpeechMs, renderStep2Drawer, renderStep2PracticePanel } from "./v4-step2-practice-panel.js";
 
+const EMPTY_EVIDENCE = () => ({
+  recording: false, durationMs: 0, activeSpeechMs: 0, playbackDone: false, keywordsChecked: false, hasBlob: false,
+});
+
 export async function mountStep2View(mountEl, ctx, opts = {}) {
   const profileId = ctx.getProfileId();
   const isCurrent = () => (typeof ctx.isCurrentRoute === "function" ? ctx.isCurrentRoute() : true);
-  let profileTargetGrade = "IH";
-  let scripts = [];
-  let personalCards = [];
-  let drawerMode = "none";
-  let bedtimeOnly = false;
-  let gradeVariants = null;
-  let restTimer = null;
-  let recorder = new MicrophoneRecorder();
-  let lastRecordedUrl = null;
-  let activeSelfAudio = null;
-  let recordingGen = 0;
-  let voiceEvidence = {
-    recording: false,
-    durationMs: 0,
-    activeSpeechMs: 0,
-    playbackDone: false,
-    keywordsChecked: false,
-    hasBlob: false,
-  };
+  let profileTargetGrade = "IH", scripts = [], personalCards = [], drawerMode = "none", bedtimeOnly = false;
+  let gradeVariants = null, restTimer = null, lastRecordedUrl = null, activeSelfAudio = null, recordingGen = 0;
+  let compareTimer = null, compareGen = 0, recordInitInFlight = false;
+  const recorder = new MicrophoneRecorder();
+  let voiceEvidence = EMPTY_EVIDENCE();
   let state = createInitialPracticeState(getSilentCommuteMode() ? "SILENT" : "VOICE");
   if (opts.prefillTopic) state.draft.topicId = String(opts.prefillTopic);
 
   const stopSelfPlayback = () => {
+    compareGen += 1;
+    if (compareTimer) { clearTimeout(compareTimer); compareTimer = null; }
     if (activeSelfAudio) {
       try { activeSelfAudio.pause(); activeSelfAudio.onended = null; activeSelfAudio.onerror = null; } catch { /* ignore */ }
       activeSelfAudio = null;
@@ -52,22 +44,10 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     stopSelfPlayback();
     if (state.script) clearStep2MemoryAudio(state.script.id);
     lastRecordedUrl = null;
-    voiceEvidence = {
-      recording: false,
-      durationMs: 0,
-      activeSpeechMs: 0,
-      playbackDone: false,
-      keywordsChecked: false,
-      hasBlob: false,
-    };
+    voiceEvidence = EMPTY_EVIDENCE();
   };
 
-  const clearRestTimer = () => {
-    if (restTimer) {
-      clearInterval(restTimer);
-      restTimer = null;
-    }
-  };
+  const clearRestTimer = () => { if (restTimer) { clearInterval(restTimer); restTimer = null; } };
 
   const refreshLists = async () => {
     const [pRes, sRes, cRes] = await Promise.all([
@@ -159,6 +139,9 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     const beats = Array.isArray(s.delivery?.spoken_beats) && s.delivery.spoken_beats.length
       ? s.delivery.spoken_beats
       : String(s.natural_script_en || "").split(/(?<=[.!?])\s+/).filter(Boolean);
+    if (state.mode !== "SILENT") {
+      prewarmNeuralTexts(beats, () => state.mode !== "SILENT" && isCurrent()).catch(() => {});
+    }
     gradeVariants = s.delivery?.grade_variants || null;
     drawerMode = "none";
     dispatch({
@@ -177,18 +160,37 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     });
   };
 
+  const playRecordedVoice = () => {
+    if (!lastRecordedUrl || state.mode === "SILENT") return;
+    stopSelfPlayback();
+    const myRecGen = recordingGen;
+    try {
+      const a = new Audio(lastRecordedUrl);
+      if (typeof window !== "undefined" && window.__bsFastPromptTts === true) a.playbackRate = 16.0;
+      activeSelfAudio = a;
+      a.onended = () => {
+        if (activeSelfAudio === a) activeSelfAudio = null;
+        if (myRecGen !== recordingGen || !isCurrent()) return;
+        voiceEvidence = { ...voiceEvidence, playbackDone: true };
+        render();
+      };
+      a.onerror = () => {
+        if (activeSelfAudio === a) activeSelfAudio = null;
+        showToast("녹음 파일 재생에 실패했습니다. 다시 녹음해 주세요.", "crit");
+      };
+      a.play().catch(() => {
+        if (activeSelfAudio === a) activeSelfAudio = null;
+        showToast("오디오 재생이 차단되었습니다. 음소거 상태를 확인해 주세요.", "warn");
+      });
+    } catch {
+      showToast("오디오 재생기를 초기화할 수 없습니다.", "crit");
+    }
+  };
+
   const render = () => {
     if (!isCurrent()) return;
     if (drawerMode !== "none") {
-      renderStep2Drawer(mountEl, {
-        drawerMode,
-        personalCards,
-        gradeVariants,
-        onClose: () => {
-          drawerMode = "none";
-          render();
-        },
-      });
+      renderStep2Drawer(mountEl, { drawerMode, personalCards, gradeVariants, onClose: () => { drawerMode = "none"; render(); } });
       return;
     }
 
@@ -209,10 +211,12 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
         },
         onOpenFsrs: () => {
           stopActiveSpeech();
+          stopSelfPlayback();
           drawerMode = "fsrs";
           render();
         },
         onOpenGrades: async (s) => {
+          stopSelfPlayback();
           drawerMode = "grades";
           render();
           const res = await apiJson(
@@ -232,13 +236,14 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
             return;
           }
           if (!voiceEvidence.recording) {
+            if (recordInitInFlight) return;
+            recordInitInFlight = true;
             stopActiveSpeech();
-            // P0-02: Clear prior recorded blob & certification evidence before starting a new recording generation
             resetVoiceEvidence();
+            render(); // P1-05: Immediately disable stale submit button before async mic init
             const myGen = (recordingGen += 1);
             try {
               await recorder.start({ sessionId: state.script.id, questionNo: state.beatIndex + 1, persist: false });
-              // P1-01: Post-await mode/route guard prevents active capture if SILENT/navigation occurred during init
               if (state.mode === "SILENT" || !isCurrent() || myGen !== recordingGen) {
                 if (recorder.isRecording) recorder.stop().catch(() => {});
                 return;
@@ -248,6 +253,8 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
             } catch (err) {
               if (!isCurrent() || myGen !== recordingGen) return;
               showToast(`마이크 시작 실패: ${err.message}`, "crit");
+            } finally {
+              recordInitInFlight = false;
             }
           } else {
             const myGen = (recordingGen += 1);
@@ -277,32 +284,21 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
             }
           }
         },
-        onPlayRecordedVoice: () => {
-          if (!lastRecordedUrl || state.mode === "SILENT") return;
+        onPlayRecordedVoice: playRecordedVoice,
+        onCompareNativeAndMine: () => {
+          if (!lastRecordedUrl || !state.script || state.mode === "SILENT") return;
           stopSelfPlayback();
           const myRecGen = recordingGen;
-          try {
-            const a = new Audio(lastRecordedUrl);
-            if (typeof window !== "undefined" && window.__bsFastPromptTts === true) a.playbackRate = 16.0;
-            activeSelfAudio = a;
-            a.onended = () => {
-              if (activeSelfAudio === a) activeSelfAudio = null;
-              // P0-02: Bind playbackDone strictly to the matching recording generation
-              if (myRecGen !== recordingGen || !isCurrent()) return;
-              voiceEvidence = { ...voiceEvidence, playbackDone: true };
-              render();
-            };
-            a.onerror = () => {
-              if (activeSelfAudio === a) activeSelfAudio = null;
-              showToast("녹음 파일 재생에 실패했습니다. 다시 녹음해 주세요.", "crit");
-            };
-            a.play().catch(() => {
-              if (activeSelfAudio === a) activeSelfAudio = null;
-              showToast("오디오 재생이 차단되었습니다. 음소거 상태를 확인해 주세요.", "warn");
-            });
-          } catch {
-            showToast("오디오 재생기를 초기화할 수 없습니다.", "crit");
-          }
+          const myCmpGen = (compareGen += 1);
+          const beat = state.script.beats[state.beatIndex] || state.script.naturalScriptEn || "";
+          speakEnglishText(beat, state.playbackRate || 1.0, (res) => {
+            const ok = res?.status === "ENDED" || res?.status === "ESTIMATED";
+            if (!ok || myCmpGen !== compareGen || myRecGen !== recordingGen || !isCurrent() || state.mode === "SILENT") return;
+            compareTimer = setTimeout(() => {
+              compareTimer = null;
+              if (myCmpGen === compareGen && myRecGen === recordingGen && isCurrent() && state.mode !== "SILENT") playRecordedVoice();
+            }, 350);
+          });
         },
         onConfirmKeywords: () => {
           voiceEvidence = { ...voiceEvidence, keywordsChecked: true };
@@ -317,23 +313,10 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
       ? scripts.filter((s) => Number(s.schedule?.relearning_sessions_completed || 0) < 3).slice(0, 2)
       : scripts;
 
-    mountEl.innerHTML = buildStep2DraftLibraryHtml({
-      state,
-      profileTargetGrade,
-      scripts,
-      visibleScripts,
-      bedtimeOnly,
-      personalCards,
-    });
+    mountEl.innerHTML = buildStep2DraftLibraryHtml({ state, profileTargetGrade, scripts, visibleScripts, bedtimeOnly, personalCards });
 
-    mountEl.querySelector("#v4BedtimeFilterBtn")?.addEventListener("click", () => {
-      bedtimeOnly = !bedtimeOnly;
-      render();
-    });
-    mountEl.querySelector("#v4OpenFsrsLibBtn")?.addEventListener("click", () => {
-      drawerMode = "fsrs";
-      render();
-    });
+    mountEl.querySelector("#v4BedtimeFilterBtn")?.addEventListener("click", () => { bedtimeOnly = !bedtimeOnly; render(); });
+    mountEl.querySelector("#v4OpenFsrsLibBtn")?.addEventListener("click", () => { drawerMode = "fsrs"; render(); });
     mountEl.querySelector("#v4ScriptList")?.addEventListener("click", (ev) => {
       const card = ev.target.closest("[data-open-script]");
       if (!card) return;
@@ -418,6 +401,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   const onSilentChanged = (ev) => {
     const enabled = Boolean(ev.detail?.enabled);
     if (enabled) {
+      recordingGen += 1;
       stopSelfPlayback();
       if (recorder.isRecording) {
         recorder.stop().catch(() => {});
@@ -436,7 +420,8 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
     clearRestTimer();
-    stopActiveSpeech();
+    // P1-09: Only stop global speech if this mount still owns the active route (never interrupt a newer route)
+    if (isCurrent()) stopActiveSpeech();
     if (recorder.isRecording) recorder.stop().catch(() => {});
     resetVoiceEvidence();
   };

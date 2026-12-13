@@ -206,6 +206,21 @@ export function renderStep2Drawer(mountEl, { drawerMode, personalCards, gradeVar
   mountEl.querySelector("#v4CloseDrawerBtn")?.addEventListener("click", onClose);
 }
 
+function findSelectedWordText(state) {
+  if (!state.script || !state.selectedTokenId || state.fadeLevel === 3) return "";
+  const beat = state.script.beats[state.beatIndex] || "";
+  const tokens = tokenizeBeat(
+    state.script.id,
+    state.script.revision,
+    state.beatIndex,
+    beat,
+    state.script.keywords,
+    state.fadeLevel
+  );
+  const hit = tokens.find((t) => t.id === state.selectedTokenId && !t.hiddenAtFade);
+  return hit ? hit.text : "";
+}
+
 export function renderStep2PracticePanel(
   mountEl,
   {
@@ -219,11 +234,13 @@ export function renderStep2PracticePanel(
     onOpenGrades,
     onToggleRecord,
     onPlayRecordedVoice,
+    onCompareNativeAndMine,
     onConfirmKeywords,
     onRefreshLists,
   }
 ) {
   const s = state.script;
+  const selectedWordText = findSelectedWordText(state);
   const safeCards = Array.isArray(personalCards) ? personalCards : [];
   const isSilent = state.mode === "SILENT";
   const ev = voiceEvidence || {
@@ -267,7 +284,15 @@ export function renderStep2PracticePanel(
               <p class="muted">화면 보지 말고 방금 말한 내 기억 장면만 떠올려 보세요.</p>
               <button type="button" id="v4SkipRestBtn" class="btn btn-primary">바로 진행 (스킵)</button>
             </div>`
-          : `<div id="v4BeatStage" class="beat-stage">${renderBeatHtml(state)}</div>`
+          : `<div id="v4BeatStage" class="beat-stage">${renderBeatHtml(state)}</div>
+             ${
+               selectedWordText
+                 ? `<div class="row-wrap" id="v4WordFocusBar">
+                      <span class="badge badge-accent">선택 단어: ${escapeHtml(selectedWordText)}</span>
+                      <button type="button" id="v4SaveTappedWordBtn" class="btn btn-good">이 단어 FSRS 저장</button>
+                    </div>`
+                 : ""
+             }`
       }
 
       <div class="row-wrap">
@@ -290,6 +315,7 @@ export function renderStep2PracticePanel(
             : `
               <button type="button" id="v4RecordVoiceBtn" class="btn ${ev.recording ? "btn-crit" : "btn-warn"}">${ev.recording ? "녹음 종료" : "구술 녹음 시작"}</button>
               <button type="button" id="v4PlayMyVoiceBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>내 녹음 듣기${ev.playbackDone ? " ✓" : ""}</button>
+              <button type="button" id="v4CompareVoiceBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>원어민↔내 목소리 비교</button>
               <button type="button" id="v4CheckKwBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>키워드 발화 확인${ev.keywordsChecked ? " ✓" : ""}</button>
               <button type="button" id="v4SelfVerifyBtn" class="btn btn-good" ${canSubmitLog ? "" : "disabled"}>구술 인증 제출</button>
             `
@@ -334,8 +360,12 @@ export function renderStep2PracticePanel(
     stopActiveSpeech();
     onOpenGrades(s);
   });
+  mountEl.querySelector("#v4SaveTappedWordBtn")?.addEventListener("click", () => {
+    if (selectedWordText) dispatch({ type: "SAVE_PERSONAL_CARD", cardKey: selectedWordText });
+  });
   mountEl.querySelector("#v4RecordVoiceBtn")?.addEventListener("click", onToggleRecord);
   mountEl.querySelector("#v4PlayMyVoiceBtn")?.addEventListener("click", onPlayRecordedVoice);
+  mountEl.querySelector("#v4CompareVoiceBtn")?.addEventListener("click", onCompareNativeAndMine);
   mountEl.querySelector("#v4CheckKwBtn")?.addEventListener("click", onConfirmKeywords);
   mountEl.querySelector("#v4SelfVerifyBtn")?.addEventListener("click", async () => {
     if (!canSubmitLog) {
