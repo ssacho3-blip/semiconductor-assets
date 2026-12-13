@@ -4,6 +4,8 @@
  */
 
 import { handleOfflineApiRequest } from "./offline-core.js";
+import { tryHandleOfflineV4Route } from "./offline-v4-router.js";
+import { mirrorPersonalCardsReadThrough, mirrorScriptsReadThrough } from "./v4-migration.js";
 import {
   broadcastSyncEvent,
   enqueueOutboxEntry,
@@ -17,6 +19,16 @@ const LEGACY_API_BASE_KEY = "voxprep_api_base";
 const SILENT_MODE_KEY = "brainspeak_silent_commute";
 let offlineFallbackActive = false;
 let cachedCapabilities = null;
+let inMemorySilentMode = null;
+
+export function syncSilentModeInMemory(enabled) {
+  const flag = Boolean(enabled);
+  inMemorySilentMode = flag;
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+    window.dispatchEvent(new CustomEvent("brainspeak:silent-mode-changed", { detail: { enabled: flag } }));
+  }
+  return flag;
+}
 
 export function isOfflineFallbackActive() {
   return offlineFallbackActive;
@@ -38,9 +50,11 @@ export function isStaticHostedOrigin() {
 }
 
 export function getSilentCommuteMode() {
+  if (inMemorySilentMode !== null) return inMemorySilentMode;
   if (typeof window === "undefined") return false;
   try {
-    return window.localStorage.getItem(SILENT_MODE_KEY) === "1";
+    inMemorySilentMode = window.localStorage.getItem(SILENT_MODE_KEY) === "1";
+    return inMemorySilentMode;
   } catch {
     return false;
   }
@@ -48,12 +62,14 @@ export function getSilentCommuteMode() {
 
 export function setSilentCommuteMode(enabled) {
   const flag = Boolean(enabled);
+  inMemorySilentMode = flag;
   try {
     window.localStorage.setItem(SILENT_MODE_KEY, flag ? "1" : "0");
   } catch {
-    // Ignore
+    // Authoritative inMemorySilentMode still holds the updated state
   }
   broadcastSyncEvent("SILENT_MODE_CHANGED", { enabled: flag });
+  syncSilentModeInMemory(flag);
   return flag;
 }
 
@@ -118,42 +134,71 @@ function isNetworkError(err) {
   return err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(String(err?.message || ""));
 }
 
+async function dispatchOfflineJson(path, opts) {
+  let body = null;
+  if (opts?.body && typeof opts.body === "string") {
+    try { body = JSON.parse(opts.body); } catch { body = null; }
+  }
+  const v4 = await tryHandleOfflineV4Route(path, opts?.method || "GET", body);
+  if (v4 !== null) return v4;
+  return handleOfflineApiRequest(path, opts);
+}
+
+function mirrorOnlineReadThrough(path, method, data) {
+  if (String(method || "GET").toUpperCase() !== "GET" || !data) return;
+  // P0-03: Only mirror UNFILTERED collection GETs; never overwrite mirror with filtered subsets
+  if (/^\/api\/v1\/profile\/[^/]+\/scripts$/.test(path) && Array.isArray(data.scripts)) {
+    mirrorScriptsReadThrough(data.scripts);
+  } else if (/^\/api\/v1\/profile\/[^/]+\/personal-cards$/.test(path) && Array.isArray(data.cards)) {
+    mirrorPersonalCardsReadThrough(data.cards);
+  }
+}
+
 export async function apiJson(path, opts = {}, profileId = "owner_dogfooding") {
   const { headers: extraHeaders, ...restOpts } = opts;
   if (isStaticHostedOrigin() && !getApiBaseUrl()) {
     offlineFallbackActive = true;
-    return handleOfflineApiRequest(path, opts);
+    return dispatchOfflineJson(path, opts);
   }
   try {
+    const isForm = typeof FormData !== "undefined" && restOpts.body instanceof FormData;
     const res = await fetch(buildApiUrl(path), {
       ...restOpts,
       headers: {
-        "Content-Type": "application/json",
+        ...(isForm ? {} : { "Content-Type": "application/json" }),
         "X-BrainSpeak-Profile": profileId,
         ...(extraHeaders || {}),
       },
     });
-    const data = await res.json().catch(() => ({}));
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      const err = new Error("INVALID_SERVER_JSON_RESPONSE");
+      err.status = res.status;
+      throw err;
+    }
     if (!res.ok) {
-      const err = new Error(data.detail || `HTTP ${res.status}`);
+      const err = new Error(data?.detail || `HTTP ${res.status}`);
       err.status = res.status;
       throw err;
     }
     offlineFallbackActive = false;
+    mirrorOnlineReadThrough(path, restOpts.method || "GET", data);
     return data;
   } catch (err) {
     if (isNetworkError(err)) {
       offlineFallbackActive = true;
-      return handleOfflineApiRequest(path, opts);
+      return dispatchOfflineJson(path, opts);
     }
     throw err;
   }
 }
 
-export async function apiForm(path, formData, profileId = "owner_dogfooding") {
+async function apiFormWithMeta(path, formData, profileId = "owner_dogfooding") {
   if (isStaticHostedOrigin() && !getApiBaseUrl()) {
     offlineFallbackActive = true;
-    return handleOfflineApiRequest(path, { method: "POST", body: formData });
+    return { data: handleOfflineApiRequest(path, { method: "POST", body: formData }), deliveredOnline: false };
   }
   try {
     const res = await fetch(buildApiUrl(path), {
@@ -161,21 +206,68 @@ export async function apiForm(path, formData, profileId = "owner_dogfooding") {
       headers: { "X-BrainSpeak-Profile": profileId },
       body: formData,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = new Error(data.detail || `HTTP ${res.status}`);
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      const err = new Error("INVALID_SERVER_JSON_RESPONSE");
       err.status = res.status;
       throw err;
     }
+    if (!res.ok) {
+      const err = new Error(data?.detail || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).length === 0) {
+      throw new Error("EMPTY_SERVER_ACK");
+    }
     offlineFallbackActive = false;
-    return data;
+    return { data, deliveredOnline: true };
   } catch (err) {
     if (isNetworkError(err)) {
       offlineFallbackActive = true;
-      return handleOfflineApiRequest(path, { method: "POST", body: formData });
+      return { data: handleOfflineApiRequest(path, { method: "POST", body: formData }), deliveredOnline: false };
     }
     throw err;
   }
+}
+
+export async function apiForm(path, formData, profileId = "owner_dogfooding") {
+  const { data } = await apiFormWithMeta(path, formData, profileId);
+  return data;
+}
+
+const POSITIVE_ACK_STATUSES = new Set(["ok", "synced", "accepted", "saved", "completed"]);
+
+function hasNegativeAckStatus(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return true;
+  if (data.ok === false || data.saved === false) return true;
+  if (data.status !== undefined) {
+    if (typeof data.status !== "string" || !POSITIVE_ACK_STATUSES.has(data.status.trim().toLowerCase())) return true;
+  }
+  if (data.state !== undefined && (typeof data.state !== "object" || data.state === null || Array.isArray(data.state))) {
+    return true;
+  }
+  return false;
+}
+
+function isVerifiedPositiveAck(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  if (data.error != null || data.detail != null || hasNegativeAckStatus(data)) return false;
+  const hasValidStateObj = Boolean(data.state) && typeof data.state === "object" && !Array.isArray(data.state);
+  const hasPositiveStatus =
+    typeof data.status === "string" && POSITIVE_ACK_STATUSES.has(data.status.trim().toLowerCase());
+  return (
+    data.ok === true ||
+    data.saved === true ||
+    hasPositiveStatus ||
+    hasValidStateObj ||
+    Boolean(data.session_id) ||
+    Boolean(data.practice_id) ||
+    Boolean(data.script_id) ||
+    Boolean(data.card_id)
+  );
 }
 
 export async function submitIdempotentFormWithOutbox({
@@ -194,8 +286,9 @@ export async function submitIdempotentFormWithOutbox({
   }
   if (wavBlob) fd.append("audio", wavBlob, `${attemptId}.wav`);
 
-  const data = await apiForm(path, fd, profileId);
-  if (!offlineFallbackActive) {
+  const { data, deliveredOnline } = await apiFormWithMeta(path, fd, profileId);
+  // P0-06: Acknowledge outbox strictly on explicit positive server acceptance (rejects {"error":"rejected"} etc.)
+  if (deliveredOnline && isVerifiedPositiveAck(data)) {
     await markOutboxSynced(attemptId);
     broadcastSyncEvent("OUTBOX_FLUSHED", { attemptId });
   }
@@ -220,12 +313,20 @@ export async function flushPendingOutbox(profileId = "owner_dogfooding") {
           body: fd,
         });
         if (res.ok) {
-          await markOutboxSynced(item.attempt_id);
-          synced += 1;
+          const ack = await res.json().catch(() => null);
+          if (isVerifiedPositiveAck(ack)) {
+            await markOutboxSynced(item.attempt_id);
+            synced += 1;
+          }
         } else if (res.status === 409) {
-          // Only mark synced on verified idempotent duplicate; preserve original payload on unexpected conflict
-          const body = await res.json().catch(() => ({}));
-          if (body?.idempotent_replay === true || body?.duplicate_attempt === true) {
+          const body = await res.json().catch(() => null);
+          if (
+            body &&
+            typeof body === "object" &&
+            !Array.isArray(body) &&
+            !hasNegativeAckStatus(body) &&
+            (body.idempotent_replay === true || body.duplicate_attempt === true)
+          ) {
             await markOutboxSynced(item.attempt_id);
             synced += 1;
           }

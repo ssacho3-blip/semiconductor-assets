@@ -1,10 +1,42 @@
-const CACHE_NAME = "brainspeak-v3.2.0-static";
-const ASSETS = [
+const CACHE_NAME = "brainspeak-v4.0.0-static";
+const CACHE_PREFIX = "brainspeak-";
+
+// Mandatory core app shell & V4 modules: installation MUST fail cleanly if any core asset fails to cache (P0-05).
+const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css",
+  "./styles/v4-workbench.css",
   "./manifest.webmanifest",
   "./icon.svg",
+  "./data/corpus_pack_v4.json",
+  "./src/generated/exam-phases.js",
+  "./src/v3-arena-viewmodel.js",
+  "./src/brainspeak-viewmodel.js",
+  "./src/practice-tokenizer.js",
+  "./src/script-schedule-viewmodel.js",
+  "./src/script-practice-viewmodel.js",
+  "./src/v4-app-viewmodel.js",
+  "./src/v4-migration.js",
+  "./src/offline-v4-router.js",
+  "./src/idb-outbox.js",
+  "./src/api-client.js",
+  "./src/offline-script-fallback.js",
+  "./src/offline-core.js",
+  "./src/speech-playback.js",
+  "./src/audio-bridge.js",
+  "./src/recorder-worklet.js",
+  "./src/v4-step1-view.js",
+  "./src/v4-step2-practice-panel.js",
+  "./src/v4-step2-view.js",
+  "./src/v4-step3-view.js",
+  "./src/v4-step4-view.js",
+  "./src/v4-settings-drawer.js",
+  "./src/app.js",
+];
+
+// Optional pre-baked audio & icon assets: best-effort caching so an optional MP3 never bricks installation.
+const OPTIONAL_ASSETS = [
+  "./styles.css",
   "./icons/icon-192.png",
   "./audio/q01_intro.mp3",
   "./audio/q01_intro_daily.mp3",
@@ -13,43 +45,30 @@ const ASSETS = [
   "./audio/fast10_q1_survey_desc.mp3",
   "./audio/fast10_q2_unexpected_past.mp3",
   "./audio/fast10_q3_roleplay_q12.mp3",
-  "./src/generated/exam-phases.js",
-  "./src/v3-arena-viewmodel.js",
-  "./src/brainspeak-viewmodel.js",
-  "./src/idb-outbox.js",
-  "./src/api-client.js",
-  "./src/offline-script-fallback.js",
-  "./src/offline-core.js",
-  "./src/speech-playback.js",
-  "./src/audio-bridge.js",
-  "./src/recorder-worklet.js",
-  "./src/onboarding-view.js",
-  "./src/home-view.js",
-  "./src/cbt-hub-helpers.js",
-  "./src/cbt-arena-view.js",
-  "./src/report-view.js",
-  "./src/wizard-view.js",
-  "./src/roleplay-view.js",
-  "./src/script-studio-view.js",
-  "./src/story-view.js",
-  "./src/shadow-lab-view.js",
-  "./src/fsrs-arena-view.js",
-  "./src/backup-settings-view.js",
-  "./src/app.js",
 ];
 
-// Immediately stage new service worker; active recording arenas defer page reload safely
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {}));
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(CORE_ASSETS);
+      await Promise.allSettled(OPTIONAL_ASSETS.map((url) => cache.add(url)));
+      await self.skipWaiting();
+    }),
+  );
 });
 
-// Purge stale cache buckets on version bump and claim open clients
+// Purge ONLY BrainSpeak-owned stale caches (never touch unrelated origin caches) and claim open clients.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
+            .map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });

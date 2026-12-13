@@ -1,6 +1,7 @@
+// AUTO-GENERATED FROM TypeScript SSOT via scripts/compile_ts_ssot.mjs — DO NOT EDIT MANUALLY.
 /**
  * Pure MVVM v3 Arena, Inline Diff, FSRS Preview & Silent Commute ViewModel (ATDD-10 compliant).
- * Exact pure ESM mirror of v3-arena-viewmodel.ts — zero browser globals, audio APIs, network, storage, or wall-clock access.
+ * Zero browser globals, audio APIs, network, storage, or wall-clock access.
  */
 
 import {
@@ -25,13 +26,13 @@ export {
 
 const VALID_GRADES = ["IL", "IM1", "IM2", "IM3", "IH", "AL"];
 export const MAX_LCS_WORDS = 300;
-const FSRS5_W = [
+const FSRS5_W                    = [
   0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575,
   0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621,
 ];
-const DAY_MS = 86400000;
+const DAY_MS = 86_400_000;
 
-export function createInitialArenaState(mode = "real") {
+export function createInitialArenaState(mode           = "real")                 {
   return {
     sessionId: null,
     phase: EXAM_PHASES.READY,
@@ -50,11 +51,11 @@ export function createInitialArenaState(mode = "real") {
   };
 }
 
-export function shouldShowPromptTranscript(mode, hintRevealed) {
+export function shouldShowPromptTranscript(mode          , hintRevealed         )          {
   return mode === "practice" && Boolean(hintRevealed);
 }
 
-export function arenaReducer(state, event) {
+export function arenaReducer(state                , event            )                 {
   if (!event || !event.type) return state;
   if (event.type === "RESET_ARENA") return createInitialArenaState(event.mode || state.mode);
   if (state.blocked || state.phase === ARENA_BLOCKED_PHASE) return state;
@@ -66,7 +67,7 @@ export function arenaReducer(state, event) {
   if (event.type === "SESSION_SYNCED") {
     const sess = event.session;
     const rawPhase = sess?.state?.phase;
-    const nextMode = event.mode || state.mode;
+    const nextMode           = event.mode || state.mode;
     if (!rawPhase || !isKnownExamPhase(rawPhase)) {
       return {
         ...state,
@@ -82,7 +83,7 @@ export function arenaReducer(state, event) {
     const nextQ = Number(sess?.state?.current_question_no ?? state.currentQuestionNo);
     const questionChanged = nextQ !== state.currentQuestionNo;
     const rawFinished = sess?.state?.prompt_finished_at_ms;
-    let nextPromptFinished = state.promptFinishedAtMs;
+    let nextPromptFinished                = state.promptFinishedAtMs;
     if (rawFinished === null) {
       nextPromptFinished = null;
     } else if (rawFinished !== undefined) {
@@ -116,7 +117,12 @@ export function arenaReducer(state, event) {
   return state;
 }
 
-export function wrapMeasuredMetric(value, source, measuredAt = null, isPending = false) {
+export function wrapMeasuredMetric                           (
+  value                      ,
+  source        ,
+  measuredAt                         = null,
+  isPending = false,
+)                        {
   if (isPending) return { value: null, status: "PENDING", source: source || "pending_queue", measured_at: measuredAt };
   if (value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value))) {
     return { value: null, status: "UNAVAILABLE", source: source || "none", measured_at: null };
@@ -124,12 +130,12 @@ export function wrapMeasuredMetric(value, source, measuredAt = null, isPending =
   return { value, status: "MEASURED", source: source || "deterministic", measured_at: measuredAt };
 }
 
-function normalizeDiffToken(tok) {
+function normalizeDiffToken(tok        )         {
   const stripped = tok.replace(/^[^A-Za-z0-9가-힣']+|[^A-Za-z0-9가-힣']+$/g, "").toLowerCase();
   return stripped || tok.trim().toLowerCase();
 }
 
-export function computeInlineWordDiff(originalText, revisedText) {
+export function computeInlineWordDiff(originalText        , revisedText        )             {
   const allOrig = String(originalText || "").trim().split(/\s+/).filter(Boolean);
   const allRev = String(revisedText || "").trim().split(/\s+/).filter(Boolean);
   if (!allOrig.length && !allRev.length) return [];
@@ -145,7 +151,7 @@ export function computeInlineWordDiff(originalText, revisedText) {
   const revKeys = rev.map(normalizeDiffToken);
   const m = orig.length;
   const n = rev.length;
-  const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  const dp             = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
 
   for (let i = m - 1; i >= 0; i -= 1) {
     for (let j = n - 1; j >= 0; j -= 1) {
@@ -153,7 +159,7 @@ export function computeInlineWordDiff(originalText, revisedText) {
     }
   }
 
-  const raw = [];
+  const raw             = [];
   let i = 0;
   let j = 0;
   while (i < m && j < n) {
@@ -174,7 +180,7 @@ export function computeInlineWordDiff(originalText, revisedText) {
   for (const tok of origTail) raw.push({ op: "del", text: tok });
   for (const tok of revTail) raw.push({ op: "add", text: tok });
 
-  const merged = [];
+  const merged             = [];
   for (const item of raw) {
     const prev = merged[merged.length - 1];
     if (prev && prev.op === item.op) prev.text = `${prev.text} ${item.text}`;
@@ -183,13 +189,13 @@ export function computeInlineWordDiff(originalText, revisedText) {
   return merged;
 }
 
-export function computeWordMatchRatio(targetText, spokenText) {
+export function computeWordMatchRatio(targetText                           , spokenText                           )                {
   const tWords = String(targetText || "").trim().split(/\s+/).map(normalizeDiffToken).filter(Boolean).slice(0, MAX_LCS_WORDS);
   const sWords = String(spokenText || "").trim().split(/\s+/).map(normalizeDiffToken).filter(Boolean).slice(0, MAX_LCS_WORDS);
   if (!tWords.length || !sWords.length) return null;
   const m = tWords.length;
   const n = sWords.length;
-  const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  const dp             = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
   for (let i = m - 1; i >= 0; i -= 1) {
     for (let j = n - 1; j >= 0; j -= 1) {
       dp[i][j] = tWords[i] === sWords[j] ? 1 + dp[i + 1][j + 1] : Math.max(dp[i + 1][j], dp[i][j + 1]);
@@ -198,8 +204,10 @@ export function computeWordMatchRatio(targetText, spokenText) {
   return Math.round((dp[0][0] / m) * 1000) / 10;
 }
 
-export function sortAnswersLowestScoreFirst(answers) {
-  const rankScore = (a) => {
+export function sortAnswersLowestScoreFirst
+
+ (answers              )      {
+  const rankScore = (a   )         => {
     const r = a.report;
     if (!r) return 999;
     let base =
@@ -215,7 +223,12 @@ export function sortAnswersLowestScoreFirst(answers) {
   return [...answers].sort((a, b) => rankScore(a) - rankScore(b) || a.question_no - b.question_no);
 }
 
-export function previewFsrsIntervals(card, nowMs) {
+export function previewFsrsIntervals(
+  card
+
+   ,
+  nowMs        ,
+)                                        {
   if (card?.interval_preview?.["1"] && card.interval_preview["2"] && card.interval_preview["3"] && card.interval_preview["4"]) {
     return {
       "1": card.interval_preview["1"],
@@ -228,14 +241,14 @@ export function previewFsrsIntervals(card, nowMs) {
   const s = Number(card?.stability ?? 0);
   const d = Number(card?.difficulty ?? 0);
   const isNew = !card?.phase || card.phase === "new" || reps === 0 || s <= 0;
-  const ivlFromS = (stab) => Math.max(1, Math.min(36500, Math.round((stab / (19 / 81)) * (Math.pow(0.9, -2) - 1))));
+  const ivlFromS = (stab        )         => Math.max(1, Math.min(36500, Math.round((stab / (19 / 81)) * (Math.pow(0.9, -2) - 1))));
   if (isNew) return { "1": "10m", "2": "1d", "3": `${ivlFromS(FSRS5_W[2])}d`, "4": `${ivlFromS(FSRS5_W[3])}d` };
 
   const elapsed = Math.max(0, (nowMs - Number(card?.last_review_ms ?? nowMs)) / DAY_MS);
   const safeS = Math.max(0.1, s);
   const safeD = Math.max(1, Math.min(10, d > 0 ? d : 5));
   const r = Math.pow(1 + (19 / 81) * (elapsed / safeS), -0.5);
-  const recallNext = (rating) => {
+  const recallNext = (rating           )         => {
     const hardPen = rating === 2 ? FSRS5_W[15] : 1;
     const easyBon = rating === 4 ? FSRS5_W[16] : 1;
     const inc = Math.exp(FSRS5_W[8]) * (11 - safeD) * Math.pow(safeS, -FSRS5_W[9]) * (Math.exp(FSRS5_W[10] * (1 - r)) - 1) * hardPen * easyBon;
@@ -244,7 +257,10 @@ export function previewFsrsIntervals(card, nowMs) {
   return { "1": "10m", "2": recallNext(2), "3": recallNext(3), "4": recallNext(4) };
 }
 
-export function buildSilentCommuteQuiz(sentencesOrChunks, seed = 1) {
+export function buildSilentCommuteQuiz(
+  sentencesOrChunks                   ,
+  seed = 1,
+)                                                                            {
   const clean = sentencesOrChunks.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 4);
   const items = clean.map((text, idx) => ({ id: `blk-${idx}`, text }));
   const expectedOrder = items.map((it) => it.id);
@@ -263,12 +279,12 @@ export function buildSilentCommuteQuiz(sentencesOrChunks, seed = 1) {
   return { options: shuffled, expectedOrder };
 }
 
-export function verifySilentCommuteQuiz(selectedOrder, expectedOrder) {
+export function verifySilentCommuteQuiz(selectedOrder                   , expectedOrder                   )          {
   if (!expectedOrder.length || selectedOrder.length !== expectedOrder.length) return false;
   return expectedOrder.every((id, idx) => selectedOrder[idx] === id);
 }
 
-function ymdToCivilOrdinal(ymd) {
+function ymdToCivilOrdinal(ymd        )                {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "").trim());
   if (!m) return null;
   let y = Number(m[1]);
@@ -283,7 +299,7 @@ function ymdToCivilOrdinal(ymd) {
   return era * 146097 + doe;
 }
 
-export function formatDdayHeader(examDdayYmd, todayYmd, targetGrade) {
+export function formatDdayHeader(examDdayYmd                           , todayYmd        , targetGrade        )         {
   const grade = VALID_GRADES.includes(targetGrade) ? targetGrade : "IH";
   const targetOrd = ymdToCivilOrdinal(examDdayYmd || "");
   const todayOrd = ymdToCivilOrdinal(todayYmd || "");
@@ -293,14 +309,14 @@ export function formatDdayHeader(examDdayYmd, todayYmd, targetGrade) {
   return diff > 0 ? `D-${diff} · 목표 ${grade}` : `D+${Math.abs(diff)} · 목표 ${grade}`;
 }
 
-export function tokenizeSpokenBeat(text, keywords = []) {
+export function tokenizeSpokenBeat(text                           , keywords                    = [])                    {
   const raw = String(text || "");
   if (!raw) return [];
   const escapedKws = [...new Set((keywords || []).map((k) => String(k || "").trim()).filter(Boolean))]
     .sort((a, b) => b.length - a.length)
     .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const slashParts = raw.split(/(\s+\/\s+)/);
-  const tokens = [];
+  const tokens                    = [];
   const kwRe = escapedKws.length ? new RegExp(`(${escapedKws.join("|")})`, "gi") : null;
   for (const part of slashParts) {
     if (!part) continue;
@@ -314,7 +330,7 @@ export function tokenizeSpokenBeat(text, keywords = []) {
     }
     let lastIdx = 0;
     kwRe.lastIndex = 0;
-    let m;
+    let m                        ;
     while ((m = kwRe.exec(part)) !== null) {
       if (m.index > lastIdx) tokens.push({ kind: "text", value: part.slice(lastIdx, m.index) });
       tokens.push({ kind: "kw", value: m[0] });
@@ -324,3 +340,5 @@ export function tokenizeSpokenBeat(text, keywords = []) {
   }
   return tokens;
 }
+
+//# sourceURL=web/src/v3-arena-viewmodel.ts

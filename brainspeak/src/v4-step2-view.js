@@ -1,0 +1,443 @@
+/**
+ * V4 Step 2 View — Heart of App: Personal Script Studio + 7-State Infinite Practice Loop + 1-Tap Personal FSRS.
+ * Strict MVVM + Real MicrophoneRecorder Self-Review Evidence + Live Silent Mode & Profile Grade Sync.
+ */
+
+import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
+import { MicrophoneRecorder } from "./audio-bridge.js";
+import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
+import {
+  createInitialPracticeState,
+  reducePracticeState,
+  sortScriptsByRetrievability,
+} from "./script-practice-viewmodel.js";
+import { Q1_SELF_INTRO_TEMPLATE } from "./v4-app-viewmodel.js";
+import { cacheStep2AudioInMemory, clearStep2MemoryAudio } from "./v4-migration.js";
+import { buildStep2DraftLibraryHtml, measureWavActiveSpeechMs, renderStep2Drawer, renderStep2PracticePanel } from "./v4-step2-practice-panel.js";
+
+export async function mountStep2View(mountEl, ctx, opts = {}) {
+  const profileId = ctx.getProfileId();
+  const isCurrent = () => (typeof ctx.isCurrentRoute === "function" ? ctx.isCurrentRoute() : true);
+  let profileTargetGrade = "IH";
+  let scripts = [];
+  let personalCards = [];
+  let drawerMode = "none";
+  let bedtimeOnly = false;
+  let gradeVariants = null;
+  let restTimer = null;
+  let recorder = new MicrophoneRecorder();
+  let lastRecordedUrl = null;
+  let activeSelfAudio = null;
+  let recordingGen = 0;
+  let voiceEvidence = {
+    recording: false,
+    durationMs: 0,
+    activeSpeechMs: 0,
+    playbackDone: false,
+    keywordsChecked: false,
+    hasBlob: false,
+  };
+  let state = createInitialPracticeState(getSilentCommuteMode() ? "SILENT" : "VOICE");
+  if (opts.prefillTopic) state.draft.topicId = String(opts.prefillTopic);
+
+  const stopSelfPlayback = () => {
+    if (activeSelfAudio) {
+      try { activeSelfAudio.pause(); activeSelfAudio.onended = null; activeSelfAudio.onerror = null; } catch { /* ignore */ }
+      activeSelfAudio = null;
+    }
+  };
+
+  const resetVoiceEvidence = () => {
+    recordingGen += 1;
+    stopSelfPlayback();
+    if (state.script) clearStep2MemoryAudio(state.script.id);
+    lastRecordedUrl = null;
+    voiceEvidence = {
+      recording: false,
+      durationMs: 0,
+      activeSpeechMs: 0,
+      playbackDone: false,
+      keywordsChecked: false,
+      hasBlob: false,
+    };
+  };
+
+  const clearRestTimer = () => {
+    if (restTimer) {
+      clearInterval(restTimer);
+      restTimer = null;
+    }
+  };
+
+  const refreshLists = async () => {
+    const [pRes, sRes, cRes] = await Promise.all([
+      apiJson(`/api/v1/profile/${profileId}`, {}, profileId).catch(() => null),
+      apiJson(`/api/v1/profile/${profileId}/scripts`, {}, profileId).catch(() => ({ scripts: [] })),
+      apiJson(`/api/v1/profile/${profileId}/personal-cards`, {}, profileId).catch(() => ({ cards: [] })),
+    ]);
+    if (!isCurrent()) return;
+    if (pRes?.target_grade) profileTargetGrade = String(pRes.target_grade);
+    if (!opts.prefillTopic && Array.isArray(pRes?.selected_surveys) && pRes.selected_surveys.length > 0) {
+      state = { ...state, draft: { ...state.draft, topicId: String(pRes.selected_surveys[0]) } };
+    }
+    scripts = sortScriptsByRetrievability(Array.isArray(sRes?.scripts) ? sRes.scripts : [], Date.now());
+    personalCards = Array.isArray(cRes?.cards) ? cRes.cards : [];
+  };
+
+  const runEffects = (effects) => {
+    for (const ef of effects) {
+      if (ef.type === "CANCEL_PLAYBACK") {
+        stopActiveSpeech({ skipNativeFlush: state.mode === "SILENT" && !ef.forceFlush });
+      } else if (ef.type === "STOP_RECORDING" && recorder.isRecording) {
+        recorder.stop().catch(() => {});
+        voiceEvidence = { ...voiceEvidence, recording: false };
+      } else if (ef.type === "PLAY_BEAT" || ef.type === "PLAY_WORD") {
+        if (state.mode === "SILENT") continue;
+        const epoch = ef.epoch;
+        const pid = ef.playbackId;
+        speakEnglishText(ef.text || "", ef.rate || 1.0, (res) => {
+          if (!isCurrent()) return;
+          if (res && (res.status === "ENDED" || res.status === "ESTIMATED")) {
+            dispatch({ type: "PLAY_ENDED", epoch, playbackId: pid });
+          } else {
+            dispatch({ type: "TAB_CHANGED" });
+          }
+        });
+      } else if (ef.type === "START_MICRO_REST_TIMER") {
+        clearRestTimer();
+        restTimer = setInterval(() => {
+          if (!isCurrent()) { clearRestTimer(); return; }
+          if (state.microRestRemainingSec <= 1) {
+            clearRestTimer();
+            dispatch({ type: "SKIP_MICRO_REST" });
+            return;
+          }
+          state = { ...state, microRestRemainingSec: state.microRestRemainingSec - 1 };
+          const secEl = mountEl.querySelector("#v4RestSec");
+          if (secEl) secEl.textContent = String(state.microRestRemainingSec);
+        }, 1000);
+      } else if (ef.type === "CANCEL_MICRO_REST_TIMER") {
+        clearRestTimer();
+      } else if (ef.type === "SAVE_CARD" && state.script) {
+        const keyToSave = ef.cardKey;
+        apiJson(
+          `/api/v1/profile/${profileId}/personal-cards`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              source_script_id: state.script.id,
+              expression: keyToSave,
+              meaning_ko: `${state.script.title} 개인 표현`,
+              example_en: state.script.beats[state.beatIndex] || state.script.naturalScriptEn.slice(0, 140),
+            }),
+          },
+          profileId
+        )
+          .then(() => {
+            if (!isCurrent()) return;
+            showToast(`개인 FSRS 카드 저장됨: "${keyToSave}"`, "good");
+            return refreshLists().then(render);
+          })
+          .catch((e) => {
+            // Allow retry if persistence failed (P1-10)
+            state = { ...state, savedCardKeys: state.savedCardKeys.filter((k) => k !== keyToSave) };
+            showToast(`카드 저장 실패: ${e.message}`, "crit");
+          });
+      }
+    }
+  };
+
+  const dispatch = (event) => {
+    const res = reducePracticeState(state, event);
+    state = res.state;
+    runEffects(res.effects);
+    if (isCurrent()) render();
+  };
+
+  const openSavedScript = (s) => {
+    resetVoiceEvidence();
+    const beats = Array.isArray(s.delivery?.spoken_beats) && s.delivery.spoken_beats.length
+      ? s.delivery.spoken_beats
+      : String(s.natural_script_en || "").split(/(?<=[.!?])\s+/).filter(Boolean);
+    gradeVariants = s.delivery?.grade_variants || null;
+    drawerMode = "none";
+    dispatch({
+      type: "OPEN_SCRIPT",
+      script: {
+        id: s.script_id,
+        revision: Number(s.revision || 1),
+        topicId: s.topic_id || "home",
+        title: s.title,
+        personalAnchorCue: s.personal_anchor_cue || s.title,
+        targetGrade: s.target_grade || profileTargetGrade,
+        keywords: Array.isArray(s.keywords) ? s.keywords : [],
+        beats,
+        naturalScriptEn: s.natural_script_en || "",
+      },
+    });
+  };
+
+  const render = () => {
+    if (!isCurrent()) return;
+    if (drawerMode !== "none") {
+      renderStep2Drawer(mountEl, {
+        drawerMode,
+        personalCards,
+        gradeVariants,
+        onClose: () => {
+          drawerMode = "none";
+          render();
+        },
+      });
+      return;
+    }
+
+    if (state.script && state.phase !== "DRAFT_INPUT") {
+      renderStep2PracticePanel(mountEl, {
+        profileId,
+        state,
+        personalCards,
+        voiceEvidence,
+        dispatch,
+        onBackToDraft: () => {
+          clearRestTimer();
+          stopActiveSpeech();
+          if (recorder.isRecording) recorder.stop().catch(() => {});
+          resetVoiceEvidence();
+          state = { ...state, phase: "DRAFT_INPUT", script: null, handsfreeActive: false };
+          render();
+        },
+        onOpenFsrs: () => {
+          stopActiveSpeech();
+          drawerMode = "fsrs";
+          render();
+        },
+        onOpenGrades: async (s) => {
+          drawerMode = "grades";
+          render();
+          const res = await apiJson(
+            `/api/v1/profile/${profileId}/scripts/${s.id}/grade-variants`,
+            { method: "POST" },
+            profileId
+          ).catch(() => null);
+          if (!isCurrent()) return;
+          if (res?.grade_variants) {
+            gradeVariants = res.grade_variants;
+            render();
+          }
+        },
+        onToggleRecord: async () => {
+          if (state.mode === "SILENT") {
+            showToast("무음 모드에서는 마이크 녹음을 시작하지 않습니다.", "warn");
+            return;
+          }
+          if (!voiceEvidence.recording) {
+            stopActiveSpeech();
+            // P0-02: Clear prior recorded blob & certification evidence before starting a new recording generation
+            resetVoiceEvidence();
+            const myGen = (recordingGen += 1);
+            try {
+              await recorder.start({ sessionId: state.script.id, questionNo: state.beatIndex + 1, persist: false });
+              // P1-01: Post-await mode/route guard prevents active capture if SILENT/navigation occurred during init
+              if (state.mode === "SILENT" || !isCurrent() || myGen !== recordingGen) {
+                if (recorder.isRecording) recorder.stop().catch(() => {});
+                return;
+              }
+              voiceEvidence = { ...voiceEvidence, recording: true };
+              render();
+            } catch (err) {
+              if (!isCurrent() || myGen !== recordingGen) return;
+              showToast(`마이크 시작 실패: ${err.message}`, "crit");
+            }
+          } else {
+            const myGen = (recordingGen += 1);
+            try {
+              const out = await recorder.stop();
+              if (!isCurrent() || myGen !== recordingGen) return;
+              const measuredActiveMs = await measureWavActiveSpeechMs(out?.wavBlob);
+              if (!isCurrent() || myGen !== recordingGen) return;
+              const durMs = Math.max(measuredActiveMs, Math.round(Number(out?.durationSec || 0) * 1000));
+              const blobUrl = out?.wavBlob && typeof URL !== "undefined" ? URL.createObjectURL(out.wavBlob) : null;
+              if (blobUrl && state.script) cacheStep2AudioInMemory(state.script.id, blobUrl);
+              lastRecordedUrl = blobUrl;
+              voiceEvidence = {
+                recording: false,
+                durationMs: durMs,
+                activeSpeechMs: Math.min(durMs, measuredActiveMs),
+                playbackDone: false,
+                keywordsChecked: false,
+                hasBlob: Boolean(out?.wavBlob),
+              };
+              render();
+            } catch (err) {
+              if (!isCurrent() || myGen !== recordingGen) return;
+              voiceEvidence = { ...voiceEvidence, recording: false };
+              render();
+              showToast(`녹음 종료 오류: ${err.message}`, "crit");
+            }
+          }
+        },
+        onPlayRecordedVoice: () => {
+          if (!lastRecordedUrl || state.mode === "SILENT") return;
+          stopSelfPlayback();
+          const myRecGen = recordingGen;
+          try {
+            const a = new Audio(lastRecordedUrl);
+            if (typeof window !== "undefined" && window.__bsFastPromptTts === true) a.playbackRate = 16.0;
+            activeSelfAudio = a;
+            a.onended = () => {
+              if (activeSelfAudio === a) activeSelfAudio = null;
+              // P0-02: Bind playbackDone strictly to the matching recording generation
+              if (myRecGen !== recordingGen || !isCurrent()) return;
+              voiceEvidence = { ...voiceEvidence, playbackDone: true };
+              render();
+            };
+            a.onerror = () => {
+              if (activeSelfAudio === a) activeSelfAudio = null;
+              showToast("녹음 파일 재생에 실패했습니다. 다시 녹음해 주세요.", "crit");
+            };
+            a.play().catch(() => {
+              if (activeSelfAudio === a) activeSelfAudio = null;
+              showToast("오디오 재생이 차단되었습니다. 음소거 상태를 확인해 주세요.", "warn");
+            });
+          } catch {
+            showToast("오디오 재생기를 초기화할 수 없습니다.", "crit");
+          }
+        },
+        onConfirmKeywords: () => {
+          voiceEvidence = { ...voiceEvidence, keywordsChecked: true };
+          render();
+        },
+        onRefreshLists: refreshLists,
+      });
+      return;
+    }
+
+    const visibleScripts = bedtimeOnly
+      ? scripts.filter((s) => Number(s.schedule?.relearning_sessions_completed || 0) < 3).slice(0, 2)
+      : scripts;
+
+    mountEl.innerHTML = buildStep2DraftLibraryHtml({
+      state,
+      profileTargetGrade,
+      scripts,
+      visibleScripts,
+      bedtimeOnly,
+      personalCards,
+    });
+
+    mountEl.querySelector("#v4BedtimeFilterBtn")?.addEventListener("click", () => {
+      bedtimeOnly = !bedtimeOnly;
+      render();
+    });
+    mountEl.querySelector("#v4OpenFsrsLibBtn")?.addEventListener("click", () => {
+      drawerMode = "fsrs";
+      render();
+    });
+    mountEl.querySelector("#v4ScriptList")?.addEventListener("click", (ev) => {
+      const card = ev.target.closest("[data-open-script]");
+      if (!card) return;
+      const found = scripts.find((s) => s.script_id === card.dataset.openScript);
+      if (found) openSavedScript(found);
+    });
+    mountEl.querySelector("#v4QuickQ1Btn")?.addEventListener("click", async () => {
+      try {
+        const saved = await apiJson(
+          `/api/v1/profile/${profileId}/scripts`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              title: Q1_SELF_INTRO_TEMPLATE.title,
+              topic_id: Q1_SELF_INTRO_TEMPLATE.topicId,
+              question_role: Q1_SELF_INTRO_TEMPLATE.questionRole,
+              target_grade: profileTargetGrade,
+              personal_anchor_cue: Q1_SELF_INTRO_TEMPLATE.personalAnchorCue,
+              keywords: Q1_SELF_INTRO_TEMPLATE.keywords,
+              natural_script_en: Q1_SELF_INTRO_TEMPLATE.naturalScriptEn,
+              origin: "manual",
+            }),
+          },
+          profileId
+        );
+        await refreshLists();
+        if (isCurrent()) openSavedScript(saved);
+      } catch (err) {
+        showToast(`불러오기 실패: ${err.message}`, "crit");
+      }
+    });
+    mountEl.querySelector("#v4GenerateScriptBtn")?.addEventListener("click", async () => {
+      const topicId = mountEl.querySelector("#v4TopicSelect")?.value || "home";
+      const role = mountEl.querySelector("#v4RoleSelect")?.value || "description";
+      const anchor = (mountEl.querySelector("#v4AnchorInput")?.value || "").trim();
+      const kws = (mountEl.querySelector("#v4KeywordsInput")?.value || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const note = (mountEl.querySelector("#v4NoteInput")?.value || "").trim();
+      if (!anchor || kws.length < 3 || kws.length > 5) {
+        showToast("내 기억 장면 1줄과 핵심 키워드 3~5개를 입력해 주세요.", "warn");
+        return;
+      }
+      try {
+        const preview = await apiJson(
+          `/api/v1/profile/${profileId}/scripts/preview`,
+          { method: "POST", body: JSON.stringify({ topic_id: topicId, question_role: role, target_grade: profileTargetGrade, personal_anchor_cue: anchor, keywords: kws, custom_note: note }) },
+          profileId
+        );
+        if (preview.blocked_korean_input) {
+          const chips = (preview.suggested_chips || []).map((c) => c.en).slice(0, 4).join(", ");
+          showToast(`${preview.message_ko} 추천: ${chips}`, "warn", 6000);
+          return;
+        }
+        const saved = await apiJson(
+          `/api/v1/profile/${profileId}/scripts`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              title: anchor.slice(0, 48), topic_id: topicId, question_role: role,
+              target_grade: preview.target_grade || profileTargetGrade, personal_anchor_cue: anchor,
+              keywords: kws, main_point_en: preview.main_point_en || "",
+              natural_script_en: preview.natural_script_en, origin: preview.origin || "manual",
+              rag: preview.rag || null, delivery: preview.delivery || null,
+            }),
+          },
+          profileId
+        );
+        await refreshLists();
+        if (isCurrent()) {
+          openSavedScript(saved);
+          showToast("내 스크립트가 생성·저장되었습니다!", "good");
+        }
+      } catch (err) { showToast(`생성 실패: ${err.message}`, "crit"); }
+    });
+  };
+
+  const onVis = () => {
+    if (document.visibilityState === "hidden") dispatch({ type: "VISIBILITY_HIDDEN" });
+  };
+  const onSilentChanged = (ev) => {
+    const enabled = Boolean(ev.detail?.enabled);
+    if (enabled) {
+      stopSelfPlayback();
+      if (recorder.isRecording) {
+        recorder.stop().catch(() => {});
+        voiceEvidence = { ...voiceEvidence, recording: false };
+      }
+    }
+    dispatch({ type: "SET_MODE", mode: enabled ? "SILENT" : "VOICE" });
+  };
+  document.addEventListener("visibilitychange", onVis);
+  window.addEventListener("brainspeak:silent-mode-changed", onSilentChanged);
+
+  await refreshLists();
+  render();
+
+  return () => {
+    document.removeEventListener("visibilitychange", onVis);
+    window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
+    clearRestTimer();
+    stopActiveSpeech();
+    if (recorder.isRecording) recorder.stop().catch(() => {});
+    resetVoiceEvidence();
+  };
+}
