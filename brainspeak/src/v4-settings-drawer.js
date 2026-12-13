@@ -17,10 +17,12 @@ import {
   setApiToken,
   showToast,
 } from "./api-client.js";
+import { IS_CUSTOMER_EDITION, OTA_MANIFEST_URL, STUDIO_TAILSCALE_URL } from "./edition-config.js";
 import { resolveNeuralAudio } from "./neural-voice-player.js";
 import { getLastVoiceEngine, getVoiceSpriteMeta, loadVoiceSpriteIndex } from "./speech-playback.js";
 import { clearTtsCache, getTtsCacheStats } from "./tts-cache.js";
 import { evaluateOtaCheckComparison, formatVoiceEngineKo } from "./v4-app-viewmodel.js";
+import { bindByokSettingsEvents, buildByokSettingsCardHtml, buildCustomerAppInfoCardHtml } from "./v4-byok-settings-panel.js";
 import {
   buildConflictBannerHtml,
   listConflictedScripts,
@@ -29,10 +31,8 @@ import {
   syncPendingOfflineChangesToServer,
 } from "./v4-sync-backup.js";
 
-const APP_VERSION_NAME = "5.0.2";
-const APP_BUILD_CODE = 502;
-const STUDIO_TAILSCALE_URL = "https://ssacho3-mac-macstudio.tail8b8fc5.ts.net";
-const OTA_MANIFEST_URL = "https://ssacho3-blip.github.io/semiconductor-assets/brainspeak/ota_manifest.json";
+const APP_VERSION_NAME = "5.1.0";
+const APP_BUILD_CODE = 510;
 
 function readNativeOtaStatus() {
   if (!isNativeAndroidShell()) return null;
@@ -98,26 +98,22 @@ export async function mountSettingsDrawer(mountEl, ctx) {
         <button type="button" id="v4CloseSettingsBtn" class="btn btn-primary">돌아가기</button>
       </div>
 
-      <div class="v4-card">
-        <h3>앱 업데이트</h3>
-        <div class="row-wrap">
-          <span class="badge badge-accent">v${escapeHtml(currentVer)} (b${Number(currentCode)})</span>
-          ${
-            otaStatus
-              ? `<span class="badge">${otaStatus.running_ota ? "OTA 적용됨" : "내장 버전"}</span>`
-              : `<span class="badge">웹 · PWA</span>`
-          }
-        </div>
-        <p class="v4-subtle-status" id="v4UpdateStatus">${
-          pendingApplyMode === "native_ota"
-            ? `새 버전 v${escapeHtml(pendingVerName)}이 준비되었습니다`
-            : "버튼을 눌러 최신 버전을 확인할 수 있습니다"
-        }</p>
-        <div class="row-wrap">
-          <button type="button" id="v4CheckUpdateBtn" class="btn btn-primary">업데이트 확인</button>
-          <button type="button" id="v4ApplyUpdateBtn" class="btn btn-good ${pendingApplyMode === "none" ? "hidden" : ""}">지금 업데이트 적용</button>
-        </div>
-      </div>
+      ${
+        IS_CUSTOMER_EDITION
+          ? buildCustomerAppInfoCardHtml(currentVer, currentCode)
+          : `<div class="v4-card">
+              <h3>앱 업데이트</h3>
+              <div class="row-wrap">
+                <span class="badge badge-accent">v${escapeHtml(currentVer)} (b${Number(currentCode)})</span>
+                <span class="badge">${otaStatus ? (otaStatus.running_ota ? "OTA 적용됨" : "내장 버전") : "웹 · PWA"}</span>
+              </div>
+              <p class="v4-subtle-status" id="v4UpdateStatus">${pendingApplyMode === "native_ota" ? `새 버전 v${escapeHtml(pendingVerName)}이 준비되었습니다` : "버튼을 눌러 최신 버전을 확인할 수 있습니다"}</p>
+              <div class="row-wrap">
+                <button type="button" id="v4CheckUpdateBtn" class="btn btn-primary">업데이트 확인</button>
+                <button type="button" id="v4ApplyUpdateBtn" class="btn btn-good ${pendingApplyMode === "none" ? "hidden" : ""}">지금 업데이트 적용</button>
+              </div>
+            </div>`
+      }
 
       <div class="v4-card">
         <h3>음성 · 백업</h3>
@@ -135,26 +131,30 @@ export async function mountSettingsDrawer(mountEl, ctx) {
         </div>
       </div>
 
-      <div class="v4-card">
-        <h3>Mac 서버 연결 (선택)</h3>
-        <div class="field-row">
-          <label for="v4ApiBaseInput">서버 주소 (로컬 127.0.0.1 또는 Tailscale HTTPS)</label>
-          <input type="text" id="v4ApiBaseInput" placeholder="https://your-mac.tailnet.ts.net" value="${escapeHtml(getApiBaseUrl())}" />
-        </div>
-        <div class="field-row">
-          <label for="v4ApiTokenInput">API 인증 토큰 (BRAINSPEAK_API_TOKEN 설정 시)</label>
-          <input type="password" id="v4ApiTokenInput" placeholder="선택 입력 (Bearer 토큰)" value="${escapeHtml(getApiToken())}" autocomplete="off" />
-        </div>
-        <div class="row-wrap">
-          <button type="button" id="v4SaveApiBaseBtn" class="btn btn-primary">저장</button>
-          <button type="button" id="v4TestSyncBtn" class="btn btn-good">연결 테스트 · 동기화</button>
-          <button type="button" id="v4PresetStudioBtn" class="btn">Mac Studio (Tailscale)</button>
-          <button type="button" id="v4PresetLocalBtn" class="btn">로컬 Mac</button>
-          <button type="button" id="v4PresetOfflineBtn" class="btn">오프라인 모드</button>
-        </div>
-        <p class="v4-subtle-status" id="v4SyncStatusText"></p>
-        <div id="v5ConflictBanner"></div>
-      </div>
+      ${
+        IS_CUSTOMER_EDITION
+          ? buildByokSettingsCardHtml()
+          : `<div class="v4-card">
+              <h3>Mac 서버 연결 (선택)</h3>
+              <div class="field-row">
+                <label for="v4ApiBaseInput">서버 주소 (로컬 127.0.0.1 또는 Tailscale HTTPS)</label>
+                <input type="text" id="v4ApiBaseInput" placeholder="https://your-mac.tailnet.ts.net" value="${escapeHtml(getApiBaseUrl())}" />
+              </div>
+              <div class="field-row">
+                <label for="v4ApiTokenInput">API 인증 토큰 (BRAINSPEAK_API_TOKEN 설정 시)</label>
+                <input type="password" id="v4ApiTokenInput" placeholder="선택 입력 (Bearer 토큰)" value="${escapeHtml(getApiToken())}" autocomplete="off" />
+              </div>
+              <div class="row-wrap">
+                <button type="button" id="v4SaveApiBaseBtn" class="btn btn-primary">저장</button>
+                <button type="button" id="v4TestSyncBtn" class="btn btn-good">연결 테스트 · 동기화</button>
+                ${STUDIO_TAILSCALE_URL ? `<button type="button" id="v4PresetStudioBtn" class="btn">Mac Studio (Tailscale)</button>` : ""}
+                <button type="button" id="v4PresetLocalBtn" class="btn">로컬 Mac</button>
+                <button type="button" id="v4PresetOfflineBtn" class="btn">오프라인 모드</button>
+              </div>
+              <p class="v4-subtle-status" id="v4SyncStatusText"></p>
+              <div id="v5ConflictBanner"></div>
+            </div>`
+      }
 
       <details class="v4-fold">
         <summary>고급 진단 · 고지 사항</summary>
@@ -284,6 +284,9 @@ export async function mountSettingsDrawer(mountEl, ctx) {
     }
   });
 
+  if (IS_CUSTOMER_EDITION) {
+    bindByokSettingsEvents(mountEl, { isAlive, refreshFooter: () => ctx.refreshFooter?.() });
+  }
   mountEl.querySelector("#v4CloseSettingsBtn")?.addEventListener("click", () => ctx.closeSettings());
   mountEl.querySelector("#v4ClearTtsCacheBtn")?.addEventListener("click", async () => {
     await clearTtsCache();

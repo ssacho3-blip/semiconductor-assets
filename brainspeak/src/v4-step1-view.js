@@ -4,6 +4,7 @@
  */
 
 import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
+import { getGoalPresets } from "./edition-config.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import {
   normalizeSurveyTopicId,
@@ -144,7 +145,7 @@ export async function mountStep1View(mountEl, ctx) {
           <div class="field-row">
             <label for="v4PresetSelect">목표 프리셋</label>
             <select id="v4PresetSelect">
-              ${Object.values(SAMSUNG_PRESETS)
+              ${Object.values(getGoalPresets(SAMSUNG_PRESETS))
                 .map(
                   (p) =>
                     `<option value="${p.id}" ${profile.goal_preset_id === p.id ? "selected" : ""}>${escapeHtml(p.labelKo)}</option>`
@@ -261,7 +262,8 @@ export async function mountStep1View(mountEl, ctx) {
 
     mountEl.querySelector("#v4PresetSelect")?.addEventListener("change", (ev) => {
       const pid = ev.target.value;
-      const preset = SAMSUNG_PRESETS[pid] || SAMSUNG_PRESETS.CUSTOM;
+      const presets = getGoalPresets(SAMSUNG_PRESETS);
+      const preset = presets[pid] || presets.CUSTOM;
       profile.goal_preset_id = pid;
       if (pid !== "CUSTOM") {
         profile.target_grade = preset.targetGrade;

@@ -10,6 +10,7 @@ import {
   DEFAULT_OFFLINE_QUESTIONS as OFFLINE_QUESTIONS,
   getCachedOfflineCorpusPack,
 } from "./offline-exam-helper.js";
+import { getOrCreateProfileId } from "./edition-config.js";
 import { handleOfflineScriptRequest } from "./offline-script-fallback.js";
 import { applyOfflineV4Import, buildOfflineV4Export } from "./v4-sync-backup.js";
 const STORE_KEY = "brainspeak_offline_store_v21";
@@ -27,10 +28,11 @@ function todayYmd() {
 
 function defaultStore() {
   const now = Date.now();
+  const pid = getOrCreateProfileId();
   return {
     profile: {
-      profile_id: "owner_dogfooding",
-      display_name: "Owner (BrainSpeak Standalone)",
+      profile_id: pid,
+      display_name: "BrainSpeak Learner",
       current_grade: "IM2",
       target_grade: "IH",
       default_difficulty: 5,
@@ -43,12 +45,12 @@ function defaultStore() {
       mistake_patterns: ["한국어 직역", "문장 구조 단순화 필요", "롤플레이 대안 2개 필수"],
     },
     cards: [
-      { card_id: "off-1", profile_id: "owner_dogfooding", expression: "I'm satisfied with", meaning_ko: "~에 만족한다", example_en: "I'm quite satisfied with my neighborhood.", source_tag: "OWNER_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
-      { card_id: "off-2", profile_id: "owner_dogfooding", expression: "I prefer A over B", meaning_ko: "B보다 A를 더 선호한다", example_en: "I prefer streaming movies at home over theaters.", source_tag: "OWNER_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
-      { card_id: "off-3", profile_id: "owner_dogfooding", expression: "take a rain check", meaning_ko: "다음으로 미루다", example_en: "Could we take a rain check on dinner tonight?", source_tag: "OWNER_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
-      { card_id: "off-4", profile_id: "owner_dogfooding", expression: "feeling under the weather", meaning_ko: "컨디션이 안 좋다", example_en: "I've been feeling under the weather today.", source_tag: "OWNER_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
-      { card_id: "off-5", profile_id: "owner_dogfooding", expression: "in charge of", meaning_ko: "~을 담당하다", example_en: "I'm usually in charge of cooking on weekends.", source_tag: "OWNER_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
-      { card_id: "off-6", profile_id: "owner_dogfooding", expression: "personal sanctuary", meaning_ko: "나만의 안식처", example_en: "My study room feels like my personal sanctuary.", source_tag: "OWNER_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
+      { card_id: "off-1", profile_id: pid, expression: "I'm satisfied with", meaning_ko: "~에 만족한다", example_en: "I'm quite satisfied with my neighborhood.", source_tag: "CORE_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
+      { card_id: "off-2", profile_id: pid, expression: "I prefer A over B", meaning_ko: "B보다 A를 더 선호한다", example_en: "I prefer streaming movies at home over theaters.", source_tag: "CORE_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
+      { card_id: "off-3", profile_id: pid, expression: "take a rain check", meaning_ko: "다음으로 미루다", example_en: "Could we take a rain check on dinner tonight?", source_tag: "CORE_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
+      { card_id: "off-4", profile_id: pid, expression: "feeling under the weather", meaning_ko: "컨디션이 안 좋다", example_en: "I've been feeling under the weather today.", source_tag: "CORE_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
+      { card_id: "off-5", profile_id: pid, expression: "in charge of", meaning_ko: "~을 담당하다", example_en: "I'm usually in charge of cooking on weekends.", source_tag: "CORE_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
+      { card_id: "off-6", profile_id: pid, expression: "personal sanctuary", meaning_ko: "나만의 안식처", example_en: "My study room feels like my personal sanctuary.", source_tag: "CORE_SEED", difficulty: 0, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: now, last_review_ms: now },
     ],
     daily: {},
     sessions: {},
@@ -258,7 +260,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
 
   if (path === "/api/v1/health") {
     return {
-      status: "ok", version: "5.0.2", build: 502, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
+      status: "ok", version: "5.1.0", build: 510, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
       pipeline_diagnostics: {
         stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" },
         llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -270,7 +272,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/capabilities") {
     return {
-      version: "5.0.2", build: 502, offline_standalone: true,
+      version: "5.1.0", build: 510, offline_standalone: true,
       capabilities: {
         stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false },
         llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -430,7 +432,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/presets/surveys") return { gukrul: { topics: store.profile.selected_surveys }, fast10_prompts: OFFLINE_QUESTIONS.slice(1, 4), total_bank_questions: 220 };
   if (path.startsWith("/api/v1/scripts/")) return handleOfflineScriptRequest(path, body, store, saveStore);
-  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return buildOfflineV4Export(store.profile, store.cards, "5.0.2");
+  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return buildOfflineV4Export(store.profile, store.cards, "5.1.0");
   if (path.endsWith("/import") && path.startsWith("/api/v1/profile/")) {
     if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
     let imported = 0;
@@ -440,7 +442,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
     }
     const v4Imp = applyOfflineV4Import(body);
     saveStore(store);
-    return { ok: true, schema_version: Number(body.schema_version || 2), profile_id: store.profile.profile_id || "owner_dogfooding", imported_cards: imported, imported_scripts: v4Imp.imported_scripts, imported_personal_cards: v4Imp.imported_personal_cards, story_count: (store.profile.story_bank || []).length };
+    return { ok: true, schema_version: Number(body.schema_version || 2), profile_id: store.profile.profile_id || getOrCreateProfileId(), imported_cards: imported, imported_scripts: v4Imp.imported_scripts, imported_personal_cards: v4Imp.imported_personal_cards, story_count: (store.profile.story_bank || []).length };
   }
   if (path === "/api/v1/notices") return { filename: "THIRD_PARTY_NOTICES.md", content: "BrainSpeak v3.2.0 Standalone Mode — ACTFL/LTI 비제휴 독자 Clean-Room SW · BrainDeck FSRS-5 19-param parity." };
   throw new Error("오프라인 자립 모드에서 지원되지 않는 원격 요청입니다.");

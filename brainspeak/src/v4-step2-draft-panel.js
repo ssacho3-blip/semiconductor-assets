@@ -3,7 +3,8 @@
  * Flow: 1. Pick Step 1 Survey Topic -> 2. Pick Role & Concrete OPIc Question (2 shown + More) -> 3. Answer & Build Script.
  */
 
-import { apiJson, escapeHtml, showToast } from "./api-client.js";
+import { apiJson, escapeHtml, getApiBaseUrl, isOfflineFallbackActive, isStaticHostedOrigin, showToast } from "./api-client.js";
+import { generateByokScript, isByokActive } from "./byok-ai-client.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import { buildStep2RoleOptions, formatTopicLabelKo, mapDrillRoleToStudioRole, Q1_SELF_INTRO_TEMPLATE, toggleKeywordInList } from "./v4-app-viewmodel.js";
 
@@ -288,6 +289,11 @@ export async function createQuickQ1Script(profileId, targetGrade) {
 }
 
 export async function previewAndSaveScript(profileId, targetGrade, { topicId, role, anchor, kws, note, promptEn = "", comboRole = "" }) {
+  const isStandalone = (isStaticHostedOrigin() && !getApiBaseUrl()) || isOfflineFallbackActive();
+  let byokDraft = null;
+  if (isStandalone && isByokActive()) {
+    byokDraft = await generateByokScript({ topicId, role, targetGrade, anchor, keywords: kws, promptEn, note });
+  }
   const preview = await apiJson(`/api/v1/profile/${profileId}/scripts/preview`, {
     method: "POST",
     body: JSON.stringify({
@@ -300,13 +306,20 @@ export async function previewAndSaveScript(profileId, targetGrade, { topicId, ro
     showToast(`${preview.message_ko} 추천: ${chips}`, "warn", 6000);
     return null;
   }
-  const delivery = preview.delivery ? { ...preview.delivery, source_prompt_en: promptEn || preview.delivery.source_prompt_en || "" } : null;
+  const naturalScriptEn = byokDraft?.natural_script_en || preview.natural_script_en;
+  const delivery = preview.delivery
+    ? {
+        ...preview.delivery,
+        source_prompt_en: promptEn || preview.delivery.source_prompt_en || "",
+        ...(byokDraft ? { spoken_beats: naturalScriptEn.split(/(?<=[.!?])\s+/).filter(Boolean) } : {}),
+      }
+    : null;
   return apiJson(`/api/v1/profile/${profileId}/scripts`, {
     method: "POST",
     body: JSON.stringify({
-      title: anchor.slice(0, 48), topic_id: topicId, question_role: role, target_grade: preview.target_grade || targetGrade,
+      title: (byokDraft?.title || anchor).slice(0, 48), topic_id: topicId, question_role: role, target_grade: preview.target_grade || targetGrade,
       personal_anchor_cue: anchor, keywords: kws, main_point_en: preview.main_point_en || "",
-      natural_script_en: preview.natural_script_en, origin: preview.origin || "manual", rag: preview.rag || null, delivery,
+      natural_script_en: naturalScriptEn, origin: byokDraft ? "byok_ai" : (preview.origin || "manual"), rag: preview.rag || null, delivery,
     }),
   }, profileId);
 }

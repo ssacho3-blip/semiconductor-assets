@@ -6,6 +6,7 @@ import { apiJson, escapeHtml, getSilentCommuteMode, isNativeAndroidShell, showTo
 import { MicrophoneRecorder } from "./audio-bridge.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import { formatTopicLabelKo, isPhoneRoleplayQuestion, mapDrillRoleToStudioRole } from "./v4-app-viewmodel.js";
+import { IS_CUSTOMER_EDITION } from "./edition-config.js";
 import { buildStep3TopicFilterOptions } from "./v4-survey-viewmodel.js";
 import {
   buildLocalKeywordCoachResult,
@@ -156,7 +157,7 @@ export async function mountStep3View(mountEl, ctx) {
             <button type="button" id="v4DrillRecordBtn" class="btn ${drillRecording ? "btn-crit" : "btn-warn"}">${drillRecording ? "녹음 종료 · 코칭" : "즉석 녹음"}</button>
             <button type="button" id="v4DrillDictateBtn" class="btn">음성 키워드 점검</button>
             <button type="button" id="v4DrillPlayMineBtn" class="btn" ${drillAudioUrl ? "" : "disabled"}>내 답변 듣기</button>
-            ${isPhone ? `<button type="button" id="v4DrillLiveCallBtn" class="btn btn-primary">${wsSession ? "통화 종료" : "실시간 통화 응답"}</button>` : ""}
+            ${isPhone && !IS_CUSTOMER_EDITION ? `<button type="button" id="v4DrillLiveCallBtn" class="btn btn-primary">${wsSession ? "통화 종료" : "실시간 통화 응답"}</button>` : ""}
             <button type="button" id="v4DrillHintBtn" class="btn">${hintOpen ? "힌트 닫기" : "힌트 보기"}</button>
             <button type="button" id="v4DrillToStep2Btn" class="btn">스크립트 만들기</button>
             <button type="button" id="v4DrillNextBtn" class="btn btn-good">다음 문제</button>

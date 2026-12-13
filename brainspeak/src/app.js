@@ -16,6 +16,8 @@ import {
 } from "./api-client.js";
 import { recoverInterruptedRecordingIfAny } from "./audio-bridge.js";
 import { initSyncChannel } from "./idb-outbox.js";
+import { isByokActive } from "./byok-ai-client.js";
+import { getOrCreateProfileId, IS_CUSTOMER_EDITION } from "./edition-config.js";
 import { loadVoiceSpriteIndex, stopActiveSpeech } from "./speech-playback.js";
 import { normalizeV4Route } from "./v4-app-viewmodel.js";
 import { mountAnalyticsDrawer } from "./v4-analytics-drawer.js";
@@ -27,7 +29,7 @@ import { mountStep2View } from "./v4-step2-view.js";
 import { mountStep3View } from "./v4-step3-view.js";
 import { mountStep4View } from "./v4-step4-view.js";
 
-const PROFILE_ID = "owner_dogfooding";
+const PROFILE_ID = getOrCreateProfileId();
 const THEME_STORAGE_KEY = "brainspeak_theme_v1";
 let activeRoute = "step2";
 let activeCleanup = null;
@@ -57,11 +59,15 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "5.0.2";
+    const ver = capRes?.version || "5.1.0";
+    if (IS_CUSTOMER_EDITION) {
+      el.textContent = isByokActive() ? `v${ver} · BYOK AI` : `v${ver} · 온디바이스`;
+      return;
+    }
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = "v5.0.2 · 오프라인";
+    el.textContent = IS_CUSTOMER_EDITION ? "v5.1.0 · 온디바이스" : "v5.1.0 · 오프라인";
   }
 }
 

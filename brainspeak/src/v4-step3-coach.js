@@ -12,6 +12,8 @@ import {
   isOfflineFallbackActive,
   isStaticHostedOrigin,
 } from "./api-client.js";
+import { generateByokDrillCoach, isByokActive } from "./byok-ai-client.js";
+import { getOrCreateProfileId } from "./edition-config.js";
 import { buildProsodyOverlayHtml } from "./v4-prosody-chart.js";
 
 export function buildLocalKeywordCoachResult(transcript, drill) {
@@ -51,7 +53,24 @@ export function buildLocalKeywordCoachResult(transcript, drill) {
 export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, profileId }) {
   const canCallServer = !(isStaticHostedOrigin() && !getApiBaseUrl()) && !isOfflineFallbackActive();
   if (!canCallServer) {
-    return buildLocalKeywordCoachResult(transcript, drill);
+    const localRes = buildLocalKeywordCoachResult(transcript, drill);
+    if (isByokActive() && localRes.transcript) {
+      const byok = await generateByokDrillCoach({
+        promptEn: drill?.prompt_en || "",
+        transcript: localRes.transcript,
+        topicId: drill?.topic_id || "home",
+        missedKeywords: localRes.keyword_missed,
+      });
+      if (byok) {
+        return {
+          ...localRes,
+          scoring_mode: "BYOK_AI",
+          tip_ko: byok.tip_ko,
+          suggested_expression: byok.suggested_expression || localRes.suggested_expression,
+        };
+      }
+    }
+    return localRes;
   }
   const kws = Array.isArray(drill?.story_hint?.keywords) && drill.story_hint.keywords.length > 0
     ? drill.story_hint.keywords
@@ -63,7 +82,7 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
   fd.append("topic_id", String(drill?.topic_id || "home"));
   fd.append("prompt_en", String(drill?.prompt_en || ""));
   fd.append("target_keywords", JSON.stringify(kws));
-  fd.append("profile_id", String(profileId || "owner_dogfooding"));
+  fd.append("profile_id", String(profileId || getOrCreateProfileId()));
   try {
     const res = await apiForm("/api/v1/drills/instant-coach", fd, profileId);
     if (res && typeof res.tip_ko === "string") return res;
@@ -75,7 +94,8 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
 
 export function buildStep3CoachResultHtml(res) {
   if (!res) return "";
-  const isLive = res.scoring_mode === "AI_LIVE";
+  const isLive = res.scoring_mode === "AI_LIVE" || res.scoring_mode === "BYOK_AI";
+  const modeLabel = res.scoring_mode === "BYOK_AI" ? "BYOK AI 코치" : isLive ? "AI_LIVE 코치" : "RULE_BASED 점검";
   const hits = Array.isArray(res.keyword_hits) ? res.keyword_hits : [];
   const missed = Array.isArray(res.keyword_missed) ? res.keyword_missed : [];
   const expr = res.suggested_expression;
@@ -91,24 +111,24 @@ export function buildStep3CoachResultHtml(res) {
     : "";
 
   return `
-    <div class="v4-card" id="v5Step3CoachBox" style="margin-top:10px;border-color:var(--accent);">
-      <div class="row-between">
+    <div class="v4-card mt-8" id="v5Step3CoachBox">
+      <div class="analytics-head">
         <strong>즉석 발화 코칭 결과</strong>
-        <span class="badge ${isLive ? "badge-good" : ""}">${isLive ? "AI_LIVE 코치" : "RULE_BASED 점검"} · ${Number(res.word_count || 0)}단어</span>
+        <span class="badge ${isLive ? "badge-good" : ""}">${modeLabel} · ${Number(res.word_count || 0)}단어</span>
       </div>
-      ${res.transcript ? `<p class="small" style="margin:6px 0;"><strong>내 발화 전사:</strong> ${escapeHtml(res.transcript)}</p>` : ""}
-      <p style="margin:6px 0;">${escapeHtml(res.tip_ko || "")}</p>
+      ${res.transcript ? `<p class="muted mt-8"><strong>내 발화 전사:</strong> ${escapeHtml(res.transcript)}</p>` : ""}
+      <p class="mt-8">${escapeHtml(res.tip_ko || "")}</p>
       ${(hits.length + missed.length) > 0 ? `
-        <div class="chip-list" style="margin-top:4px;">
+        <div class="chip-list mt-8">
           ${hits.map((k) => `<span class="chip-token selected">✓ ${escapeHtml(k)}</span>`).join("")}
           ${missed.map((k) => `<span class="chip-token">○ ${escapeHtml(k)}</span>`).join("")}
         </div>
       ` : ""}
       ${prosodyHtml}
       ${expr?.expression ? `
-        <div class="row-between" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
-          <div class="small"><strong>추천 업그레이드 표현:</strong> ${escapeHtml(expr.expression)} <span class="muted">(${escapeHtml(expr.meaning_ko || "")})</span></div>
-          <button type="button" id="v4DrillSaveExprBtn" class="btn small-btn btn-good">내 표현장에 1탭 저장</button>
+        <div class="analytics-head mt-8">
+          <div class="muted"><strong>추천 업그레이드 표현:</strong> ${escapeHtml(expr.expression)} (${escapeHtml(expr.meaning_ko || "")})</div>
+          <button type="button" id="v4DrillSaveExprBtn" class="btn btn-good">내 표현장에 1탭 저장</button>
         </div>
       ` : ""}
     </div>
