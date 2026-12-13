@@ -7,7 +7,6 @@
 import { apiJson, escapeHtml, showToast } from "./api-client.js";
 import { stopActiveSpeech } from "./speech-playback.js";
 import { tokenizeBeat } from "./practice-tokenizer.js";
-import { buildStep2RoleOptions } from "./v4-app-viewmodel.js";
 
 /** Measure genuine active speech duration strictly from actual PCM16 WAV frames (20ms RMS >= 0.012) — zero inflation (P0-02). */
 export async function measureWavActiveSpeechMs(wavBlob) {
@@ -32,103 +31,6 @@ export async function measureWavActiveSpeechMs(wavBlob) {
   } catch {
     return 0;
   }
-}
-
-export function buildStep2DraftLibraryHtml({
-  state,
-  profileTargetGrade,
-  scripts,
-  visibleScripts,
-  bedtimeOnly,
-  personalCards,
-  topicOptions = [],
-  prefillContext = null,
-}) {
-  const safeTopics = Array.isArray(topicOptions) && topicOptions.length > 0
-    ? topicOptions
-    : [{ id: "home", labelKo: "집 · 거주지", fromDrill: false }];
-  const activeRole = state.draft.questionRole || "description";
-  const roleOptions = buildStep2RoleOptions(Boolean(prefillContext?.promptEn), activeRole);
-  return `
-    <div class="v4-grid">
-      <section class="v4-card">
-        <div class="row-wrap">
-          <h2>새 스크립트 (${escapeHtml(profileTargetGrade)})</h2>
-          <button type="button" id="v4GoStep1Btn" class="btn">서베이 주제 변경</button>
-        </div>
-        ${
-          prefillContext?.promptEn
-            ? `<div class="v4-fold" id="v4DraftPromptContext">
-                 <div class="badge badge-accent">연습문제 질문</div>
-                 <p>${escapeHtml(prefillContext.promptEn)}</p>
-                 ${prefillContext.promptHintKo ? `<div class="muted">${escapeHtml(prefillContext.promptHintKo)}</div>` : ""}
-               </div>`
-            : ""
-        }
-        <div class="field-row">
-          <label for="v4TopicSelect">주제 (내 서베이 선택)</label>
-          <select id="v4TopicSelect">
-            ${safeTopics
-              .map(
-                (t) => `<option value="${escapeHtml(t.id)}" ${state.draft.topicId === t.id ? "selected" : ""}>${escapeHtml(t.labelKo)}</option>`
-              )
-              .join("")}
-          </select>
-        </div>
-        <div class="field-row">
-          <label for="v4RoleSelect">질문 유형</label>
-          <select id="v4RoleSelect">
-            ${roleOptions
-              .map(([val, label]) => `<option value="${val}" ${activeRole === val ? "selected" : ""}>${escapeHtml(label)}</option>`)
-              .join("")}
-          </select>
-        </div>
-        <div class="field-row">
-          <label for="v4AnchorInput">기억 장면 (한 줄)</label>
-          <input type="text" id="v4AnchorInput" maxlength="120" placeholder="예: 작년 가을 한강 산책하다 소나기 피한 날" value="${escapeHtml(state.draft.personalAnchorCue)}" />
-        </div>
-        <div class="field-row">
-          <label for="v4KeywordsInput">핵심 키워드 3~5개 (쉼표 구분)</label>
-          <input type="text" id="v4KeywordsInput" placeholder="Han River, sudden rain, cozy cafe" value="${escapeHtml(state.draft.keywords.join(", "))}" />
-        </div>
-        <div class="field-row">
-          <label for="v4NoteInput">메모 (선택)</label>
-          <input type="text" id="v4NoteInput" maxlength="400" placeholder="장소 · 감정 · 결과" value="${escapeHtml(state.draft.customNote)}" />
-        </div>
-        <div class="row-wrap">
-          <button type="button" id="v4GenerateScriptBtn" class="btn btn-primary">스크립트 만들기</button>
-          <button type="button" id="v4QuickQ1Btn" class="btn">Q1 자기소개 불러오기</button>
-        </div>
-      </section>
-
-      <section class="v4-card">
-        <div class="row-wrap">
-          <h2>내 스크립트 (${Number(scripts.length)})</h2>
-          <button type="button" id="v4BedtimeFilterBtn" class="btn ${bedtimeOnly ? "btn-warn" : ""}">취침 전 3분</button>
-          <button type="button" id="v4OpenFsrsLibBtn" class="btn">내 표현장 (${Number(personalCards.length)})</button>
-        </div>
-        <div id="v4ScriptList">
-          ${
-            visibleScripts.length === 0
-              ? `<p class="muted">저장된 스크립트가 없습니다. 왼쪽에서 새 스크립트를 만들거나 Q1 자기소개를 불러오세요.</p>`
-              : visibleScripts
-                  .slice(0, 8)
-                  .map(
-                    (s) => `<div class="v4-card" data-open-script="${escapeHtml(s.script_id)}">
-                      <div class="row-wrap">
-                        <strong>${escapeHtml(s.title)}</strong>
-                        <span class="badge badge-accent">${escapeHtml(s.target_grade || profileTargetGrade)}</span>
-                        <span class="badge badge-good">${Number(s.schedule?.relearning_sessions_completed || 0)}/3</span>
-                      </div>
-                      <div class="muted">${escapeHtml(s.personal_anchor_cue || "")}</div>
-                    </div>`
-                  )
-                  .join("")
-          }
-        </div>
-      </section>
-    </div>
-  `;
 }
 
 const FADE_LABELS = ["전체 보기", "빈칸 연습", "키워드만", "기억 장면"];

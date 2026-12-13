@@ -11,9 +11,16 @@ import {
   reducePracticeState,
   sortScriptsByRetrievability,
 } from "./script-practice-viewmodel.js";
-import { buildStep2TopicOptions, normalizeSurveyTopicId, Q1_SELF_INTRO_TEMPLATE } from "./v4-app-viewmodel.js";
+import {
+  buildStep2TopicOptions,
+  mapDrillRoleToStudioRole,
+  mergeRecommendedKeywords,
+  normalizeSurveyTopicId,
+  selectStep2QuestionsForRole,
+} from "./v4-app-viewmodel.js";
 import { cacheStep2AudioInMemory, clearStep2MemoryAudio } from "./v4-migration.js";
-import { buildStep2DraftLibraryHtml, measureWavActiveSpeechMs, renderStep2Drawer, renderStep2PracticePanel } from "./v4-step2-practice-panel.js";
+import { bindStep2DraftEvents, buildStep2DraftLibraryHtml, createQuickQ1Script, previewAndSaveScript, stopDraftSpeechRecognition, toggleDraftVoiceRecording } from "./v4-step2-draft-panel.js";
+import { measureWavActiveSpeechMs, renderStep2Drawer, renderStep2PracticePanel } from "./v4-step2-practice-panel.js";
 
 const EMPTY_EVIDENCE = () => ({
   recording: false, durationMs: 0, activeSpeechMs: 0, playbackDone: false, keywordsChecked: false, hasBlob: false,
@@ -23,20 +30,44 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   const profileId = ctx.getProfileId();
   const isCurrent = () => (typeof ctx.isCurrentRoute === "function" ? ctx.isCurrentRoute() : true);
   let profileTargetGrade = "IH", scripts = [], personalCards = [], drawerMode = "none", bedtimeOnly = false;
-  let selectedSurveys = [], corpusTopics = [];
+  let selectedSurveys = [], corpusTopics = [], topicDrills = [], visibleQuestionCount = 2, selectedQuestionId = "";
+  let drillFetchGen = 0, draftRecording = false, drillsLoadState = "loading", loadedDrillsTopicId = "";
   let gradeVariants = null, restTimer = null, lastRecordedUrl = null, activeSelfAudio = null, recordingGen = 0;
   let compareTimer = null, compareGen = 0, recordInitInFlight = false;
   const recorder = new MicrophoneRecorder();
   let voiceEvidence = EMPTY_EVIDENCE();
   let state = createInitialPracticeState(getSilentCommuteMode() ? "SILENT" : "VOICE");
   let prefillContext = opts.prefillTopic
-    ? { topicId: normalizeSurveyTopicId(opts.prefillTopic), role: opts.prefillRole || "", promptEn: String(opts.prefillPromptEn || "").trim(), promptHintKo: String(opts.prefillPromptHintKo || "").trim(), initialKwKey: Array.isArray(opts.prefillKeywords) ? opts.prefillKeywords.slice(0, 4).join(",") : "" }
+    ? { topicId: normalizeSurveyTopicId(opts.prefillTopic), role: opts.prefillRole || "", promptEn: String(opts.prefillPromptEn || "").trim(), promptHintKo: String(opts.prefillPromptHintKo || "").trim(), keywords: Array.isArray(opts.prefillKeywords) ? opts.prefillKeywords.slice(0, 4) : [], initialKwKey: Array.isArray(opts.prefillKeywords) ? opts.prefillKeywords.slice(0, 4).join(",") : "" }
     : null;
   if (prefillContext) {
     state.draft.topicId = prefillContext.topicId;
     if (prefillContext.role) state.draft.questionRole = prefillContext.role;
-    if (Array.isArray(opts.prefillKeywords) && opts.prefillKeywords.length > 0) state.draft.keywords = opts.prefillKeywords.slice(0, 4);
+    if (prefillContext.keywords.length > 0) state.draft.keywords = [...prefillContext.keywords];
   }
+
+  const loadTopicDrills = async (topicId, shouldRender = false) => {
+    const tid = normalizeSurveyTopicId(topicId);
+    if (!tid) { drillsLoadState = "ready"; topicDrills = []; return; }
+    const myFetchGen = (drillFetchGen += 1);
+    loadedDrillsTopicId = tid;
+    topicDrills = [];
+    drillsLoadState = "loading";
+    try {
+      const res = await apiJson(`/api/v1/profile/${profileId}/drills?topic_id=${encodeURIComponent(tid)}&limit=40`, {}, profileId);
+      if (!isCurrent() || myFetchGen !== drillFetchGen) return;
+      topicDrills = Array.isArray(res?.drills) ? res.drills : [];
+      drillsLoadState = "ready";
+    } catch {
+      if (!isCurrent() || myFetchGen !== drillFetchGen) return;
+      topicDrills = [];
+      drillsLoadState = "error";
+    }
+    if (shouldRender && (!state.script || state.phase === "DRAFT_INPUT")) {
+      syncDraftInputs();
+      render();
+    }
+  };
 
   const syncDraftInputs = () => {
     const topicEl = mountEl.querySelector("#v4TopicSelect");
@@ -81,6 +112,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     }
     scripts = sortScriptsByRetrievability(Array.isArray(sRes?.scripts) ? sRes.scripts : [], Date.now());
     personalCards = Array.isArray(cRes?.cards) ? cRes.cards : [];
+    await loadTopicDrills(state.draft.topicId, false);
   };
 
   const runEffects = (effects) => {
@@ -155,6 +187,9 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   };
 
   const openSavedScript = (s) => {
+    recordingGen += 1;
+    stopDraftSpeechRecognition();
+    draftRecording = false;
     resetVoiceEvidence();
     const beats = Array.isArray(s.delivery?.spoken_beats) && s.delivery.spoken_beats.length
       ? s.delivery.spoken_beats
@@ -167,15 +202,9 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     dispatch({
       type: "OPEN_SCRIPT",
       script: {
-        id: s.script_id,
-        revision: Number(s.revision || 1),
-        topicId: s.topic_id || "home",
-        title: s.title,
-        personalAnchorCue: s.personal_anchor_cue || s.title,
-        targetGrade: s.target_grade || profileTargetGrade,
-        keywords: Array.isArray(s.keywords) ? s.keywords : [],
-        beats,
-        naturalScriptEn: s.natural_script_en || "",
+        id: s.script_id, revision: Number(s.revision || 1), topicId: s.topic_id || "home", title: s.title,
+        personalAnchorCue: s.personal_anchor_cue || s.title, targetGrade: s.target_grade || profileTargetGrade,
+        keywords: Array.isArray(s.keywords) ? s.keywords : [], beats, naturalScriptEn: s.natural_script_en || "",
       },
     });
   };
@@ -216,39 +245,19 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
 
     if (state.script && state.phase !== "DRAFT_INPUT") {
       renderStep2PracticePanel(mountEl, {
-        profileId,
-        state,
-        personalCards,
-        voiceEvidence,
-        dispatch,
+        profileId, state, personalCards, voiceEvidence, dispatch,
         onBackToDraft: () => {
-          clearRestTimer();
-          stopActiveSpeech();
+          recordingGen += 1; clearRestTimer(); stopActiveSpeech(); stopDraftSpeechRecognition();
           if (recorder.isRecording) recorder.stop().catch(() => {});
-          resetVoiceEvidence();
+          draftRecording = false; resetVoiceEvidence();
           state = { ...state, phase: "DRAFT_INPUT", script: null, handsfreeActive: false };
           render();
         },
-        onOpenFsrs: () => {
-          stopActiveSpeech();
-          stopSelfPlayback();
-          drawerMode = "fsrs";
-          render();
-        },
+        onOpenFsrs: () => { stopActiveSpeech(); stopSelfPlayback(); drawerMode = "fsrs"; render(); },
         onOpenGrades: async (s) => {
-          stopSelfPlayback();
-          drawerMode = "grades";
-          render();
-          const res = await apiJson(
-            `/api/v1/profile/${profileId}/scripts/${s.id}/grade-variants`,
-            { method: "POST" },
-            profileId
-          ).catch(() => null);
-          if (!isCurrent()) return;
-          if (res?.grade_variants) {
-            gradeVariants = res.grade_variants;
-            render();
-          }
+          stopSelfPlayback(); drawerMode = "grades"; render();
+          const res = await apiJson(`/api/v1/profile/${profileId}/scripts/${s.id}/grade-variants`, { method: "POST" }, profileId).catch(() => null);
+          if (isCurrent() && res?.grade_variants) { gradeVariants = res.grade_variants; render(); }
         },
         onToggleRecord: async () => {
           if (state.mode === "SILENT") {
@@ -287,14 +296,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
               const blobUrl = out?.wavBlob && typeof URL !== "undefined" ? URL.createObjectURL(out.wavBlob) : null;
               if (blobUrl && state.script) cacheStep2AudioInMemory(state.script.id, blobUrl);
               lastRecordedUrl = blobUrl;
-              voiceEvidence = {
-                recording: false,
-                durationMs: durMs,
-                activeSpeechMs: Math.min(durMs, measuredActiveMs),
-                playbackDone: false,
-                keywordsChecked: false,
-                hasBlob: Boolean(out?.wavBlob),
-              };
+              voiceEvidence = { recording: false, durationMs: durMs, activeSpeechMs: Math.min(durMs, measuredActiveMs), playbackDone: false, keywordsChecked: false, hasBlob: Boolean(out?.wavBlob) };
               render();
             } catch (err) {
               if (!isCurrent() || myGen !== recordingGen) return;
@@ -337,81 +339,86 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     if (!topicOptions.some((t) => t.id === state.draft.topicId) && topicOptions.length > 0) {
       state = { ...state, draft: { ...state.draft, topicId: topicOptions[0].id } };
     }
+    if (loadedDrillsTopicId !== state.draft.topicId) {
+      loadTopicDrills(state.draft.topicId, true).catch(() => {});
+    }
+    const questionPicker = selectStep2QuestionsForRole(
+      topicDrills,
+      state.draft.questionRole || "description",
+      visibleQuestionCount,
+      prefillContext
+    );
+    if (!questionPicker.visible.some((q) => q.question_id === selectedQuestionId)) {
+      const sameRoleFirst = questionPicker.visible.find((q) => !q.isOtherRole);
+      selectedQuestionId = sameRoleFirst?.question_id || "";
+    }
+    const activeQuestion = questionPicker.visible.find((q) => q.question_id === selectedQuestionId) || questionPicker.visible[0] || null;
+    const topicMeta = corpusTopics.find((t) => t.topic_id === state.draft.topicId);
+    const recommendedKeywords = mergeRecommendedKeywords(activeQuestion?.keywords, topicMeta?.keywords, 6);
 
     mountEl.innerHTML = buildStep2DraftLibraryHtml({
-      state, profileTargetGrade, scripts, visibleScripts, bedtimeOnly, personalCards, topicOptions, prefillContext,
+      state, profileTargetGrade, scripts, visibleScripts, bedtimeOnly, personalCards,
+      topicOptions, prefillContext, questionPicker, drillsLoadState, selectedQuestionId, recommendedKeywords, draftRecording,
     });
 
-    mountEl.querySelector("#v4GoStep1Btn")?.addEventListener("click", () => ctx.navigate("step1"));
-    mountEl.querySelector("#v4TopicSelect")?.addEventListener("change", (ev) => {
-      syncDraftInputs();
-      const nextId = ev.target.value;
-      const switchingFromPrefill = Boolean(prefillContext && prefillContext.topicId !== nextId);
-      const nextRole = switchingFromPrefill && (state.draft.questionRole === "roleplay" || state.draft.questionRole === "issue")
-        ? "description"
-        : state.draft.questionRole;
-      const nextKws = switchingFromPrefill && prefillContext.initialKwKey && state.draft.keywords.join(",") === prefillContext.initialKwKey
-        ? []
-        : state.draft.keywords;
-      state = { ...state, draft: { ...state.draft, topicId: nextId, questionRole: nextRole, keywords: nextKws } };
-      if (switchingFromPrefill) { prefillContext = null; render(); }
-    });
-    mountEl.querySelector("#v4RoleSelect")?.addEventListener("change", (ev) => {
-      state = { ...state, draft: { ...state.draft, questionRole: ev.target.value } };
-    });
-    mountEl.querySelector("#v4BedtimeFilterBtn")?.addEventListener("click", () => { syncDraftInputs(); bedtimeOnly = !bedtimeOnly; render(); });
-    mountEl.querySelector("#v4OpenFsrsLibBtn")?.addEventListener("click", () => { syncDraftInputs(); drawerMode = "fsrs"; render(); });
-    mountEl.querySelector("#v4ScriptList")?.addEventListener("click", (ev) => {
-      const card = ev.target.closest("[data-open-script]");
-      if (!card) return;
-      const found = scripts.find((s) => s.script_id === card.dataset.openScript);
-      if (found) openSavedScript(found);
-    });
-    mountEl.querySelector("#v4QuickQ1Btn")?.addEventListener("click", async () => {
-      try {
-        const q1 = Q1_SELF_INTRO_TEMPLATE;
-        const saved = await apiJson(`/api/v1/profile/${profileId}/scripts`, {
-          method: "POST",
-          body: JSON.stringify({
-            title: q1.title, topic_id: q1.topicId, question_role: q1.questionRole, target_grade: profileTargetGrade,
-            personal_anchor_cue: q1.personalAnchorCue, keywords: q1.keywords, natural_script_en: q1.naturalScriptEn, origin: "manual",
-          }),
-        }, profileId);
-        await refreshLists();
-        if (isCurrent()) openSavedScript(saved);
-      } catch (err) { showToast(`불러오기 실패: ${err.message}`, "crit"); }
-    });
-    mountEl.querySelector("#v4GenerateScriptBtn")?.addEventListener("click", async () => {
-      const topicId = mountEl.querySelector("#v4TopicSelect")?.value || "home";
-      const role = mountEl.querySelector("#v4RoleSelect")?.value || "description";
-      const anchor = (mountEl.querySelector("#v4AnchorInput")?.value || "").trim();
-      const kws = (mountEl.querySelector("#v4KeywordsInput")?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-      const note = (mountEl.querySelector("#v4NoteInput")?.value || "").trim();
-      if (!anchor || kws.length < 3 || kws.length > 5) {
-        showToast("내 기억 장면 1줄과 핵심 키워드 3~5개를 입력해 주세요.", "warn");
-        return;
-      }
-      try {
-        const preview = await apiJson(`/api/v1/profile/${profileId}/scripts/preview`, {
-          method: "POST",
-          body: JSON.stringify({ topic_id: topicId, question_role: role, target_grade: profileTargetGrade, personal_anchor_cue: anchor, keywords: kws, custom_note: note }),
-        }, profileId);
-        if (preview.blocked_korean_input) {
-          const chips = (preview.suggested_chips || []).map((c) => c.en).slice(0, 4).join(", ");
-          showToast(`${preview.message_ko} 추천: ${chips}`, "warn", 6000);
-          return;
+    bindStep2DraftEvents(mountEl, {
+      state,
+      questionPicker,
+      selectedQuestionId,
+      getMode: () => state.mode,
+      onGoStep1: () => ctx.navigate("step1"),
+      onTopicChange: (nextId) => {
+        syncDraftInputs();
+        const switchingFromPrefill = Boolean(prefillContext && prefillContext.topicId !== nextId);
+        const nextRole = switchingFromPrefill && (state.draft.questionRole === "roleplay" || state.draft.questionRole === "issue") ? "description" : state.draft.questionRole;
+        const nextKws = switchingFromPrefill && prefillContext.initialKwKey && state.draft.keywords.join(",") === prefillContext.initialKwKey ? [] : state.draft.keywords;
+        state = { ...state, draft: { ...state.draft, topicId: nextId, questionRole: nextRole, keywords: nextKws } };
+        visibleQuestionCount = 2; selectedQuestionId = "";
+        if (switchingFromPrefill) prefillContext = null;
+        loadTopicDrills(nextId, true).catch(() => {});
+      },
+      onRoleChange: (nextRole) => {
+        syncDraftInputs();
+        state = { ...state, draft: { ...state.draft, questionRole: nextRole } };
+        visibleQuestionCount = 2; selectedQuestionId = "";
+        render();
+      },
+      onMoreQuestions: () => { syncDraftInputs(); visibleQuestionCount += 2; render(); },
+      onSelectQuestion: (qid) => {
+        syncDraftInputs();
+        selectedQuestionId = qid;
+        const picked = questionPicker.visible.find((q) => q.question_id === qid);
+        if (picked?.isOtherRole) {
+          state = { ...state, draft: { ...state.draft, questionRole: mapDrillRoleToStudioRole(picked.combo_role) } };
         }
-        const saved = await apiJson(`/api/v1/profile/${profileId}/scripts`, {
-          method: "POST",
-          body: JSON.stringify({
-            title: anchor.slice(0, 48), topic_id: topicId, question_role: role, target_grade: preview.target_grade || profileTargetGrade,
-            personal_anchor_cue: anchor, keywords: kws, main_point_en: preview.main_point_en || "",
-            natural_script_en: preview.natural_script_en, origin: preview.origin || "manual", rag: preview.rag || null, delivery: preview.delivery || null,
-          }),
-        }, profileId);
-        await refreshLists();
-        if (isCurrent()) { openSavedScript(saved); showToast("스크립트가 저장되었습니다.", "good"); }
-      } catch (err) { showToast(`생성 실패: ${err.message}`, "crit"); }
+        render();
+      },
+      onKeywordsChange: (nextKws) => { syncDraftInputs(); state = { ...state, draft: { ...state.draft, keywords: nextKws } }; render(); },
+      onToggleVoiceDraft: () => {
+        syncDraftInputs();
+        return toggleDraftVoiceRecording({
+          getMode: () => state.mode, isCurrent,
+          getDraftRecording: () => draftRecording, setDraftRecording: (v) => { draftRecording = v; },
+          nextGen: () => (recordingGen += 1), getGen: () => recordingGen,
+          onSpoken: (spoken) => {
+            syncDraftInputs();
+            const mergedNote = [state.draft.customNote, spoken].filter(Boolean).join(" ").slice(0, 400);
+            state = { ...state, draft: { ...state.draft, personalAnchorCue: state.draft.personalAnchorCue || spoken.slice(0, 120), customNote: mergedNote } };
+          },
+          render,
+        });
+      },
+      onToggleBedtime: () => { syncDraftInputs(); bedtimeOnly = !bedtimeOnly; render(); },
+      onOpenFsrs: () => { syncDraftInputs(); drawerMode = "fsrs"; render(); },
+      onOpenScriptById: (sid) => { const found = scripts.find((s) => s.script_id === sid); if (found) openSavedScript(found); },
+      onQuickQ1: async () => {
+        try { const saved = await createQuickQ1Script(profileId, profileTargetGrade); await refreshLists(); if (isCurrent()) openSavedScript(saved); }
+        catch (err) { showToast(`불러오기 실패: ${err.message}`, "crit"); }
+      },
+      onGenerateScript: async (payload) => {
+        try { const saved = await previewAndSaveScript(profileId, profileTargetGrade, payload); if (!saved) return; await refreshLists(); if (isCurrent()) { openSavedScript(saved); showToast("스크립트가 저장되었습니다.", "good"); } }
+        catch (err) { showToast(`생성 실패: ${err.message}`, "crit"); }
+      },
     });
   };
 
@@ -419,12 +426,8 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   const onSilentChanged = (ev) => {
     const enabled = Boolean(ev.detail?.enabled);
     if (enabled) {
-      recordingGen += 1;
-      stopSelfPlayback();
-      if (recorder.isRecording) {
-        recorder.stop().catch(() => {});
-        voiceEvidence = { ...voiceEvidence, recording: false };
-      }
+      recordingGen += 1; stopSelfPlayback(); stopDraftSpeechRecognition(); draftRecording = false;
+      if (recorder.isRecording) { recorder.stop().catch(() => {}); voiceEvidence = { ...voiceEvidence, recording: false }; }
     }
     dispatch({ type: "SET_MODE", mode: enabled ? "SILENT" : "VOICE" });
   };
@@ -437,7 +440,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   return () => {
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
-    clearRestTimer();
+    clearRestTimer(); stopDraftSpeechRecognition(); draftRecording = false;
     // P1-09: Only stop global speech if this mount still owns the active route (never interrupt a newer route)
     if (isCurrent()) stopActiveSpeech();
     if (recorder.isRecording) recorder.stop().catch(() => {});

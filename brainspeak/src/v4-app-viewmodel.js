@@ -174,6 +174,101 @@ export function buildStep2RoleOptions(isDrillPrefill         , activeRole       
   return base;
 }
 
+/**
+ * Select role-matching questions for Step 2 Q&A drafting (default 2 shown, expandable via "질문 더 보기").
+ * If a role has fewer items than requested, appends other questions from the same topic so "더 보기" always helps.
+ */
+export function selectStep2QuestionsForRole(
+  topicDrills                                                          ,
+  role                           ,
+  visibleCount = 2,
+  prefillPrompt
+)                                                                         {
+  const targetRole = String(role || "description").trim().toLowerCase();
+  const norm = (d                            , idx        , isOtherRole = false)                    => ({
+    question_id: String(d.question_id || `q_${idx}`),
+    topic_id: String(d.topic_id || ""),
+    combo_role: String(d.combo_role || targetRole),
+    prompt_en: String(d.prompt_en || "").trim(),
+    prompt_hint_ko: String(d.prompt_hint_ko || "").trim(),
+    keywords: Array.isArray(d.keywords) ? d.keywords.map((k) => String(k).trim()).filter(Boolean) : [],
+    isOtherRole,
+  });
+
+  const ordered                      = [];
+  const seenEn = new Set        ();
+  const pushUnique = (item                   ) => {
+    const key = item.prompt_en.toLowerCase();
+    if (!key || seenEn.has(key)) return;
+    seenEn.add(key);
+    ordered.push(item);
+  };
+
+  if (prefillPrompt?.promptEn && mapDrillRoleToStudioRole(prefillPrompt.role) === targetRole) {
+    pushUnique({
+      question_id: "prefill_active",
+      topic_id: String(prefillPrompt.topicId || ""),
+      combo_role: String(prefillPrompt.role || targetRole),
+      prompt_en: String(prefillPrompt.promptEn).trim(),
+      prompt_hint_ko: String(prefillPrompt.promptHintKo || "").trim(),
+      keywords: Array.isArray(prefillPrompt.keywords) ? [...prefillPrompt.keywords] : [],
+      isOtherRole: false,
+    });
+  }
+
+  const all = Array.isArray(topicDrills) ? topicDrills : [];
+  all.forEach((d, i) => {
+    if (mapDrillRoleToStudioRole(d.combo_role) === targetRole) pushUnique(norm(d, i, false));
+  });
+  if (prefillPrompt?.promptEn && mapDrillRoleToStudioRole(prefillPrompt.role) !== targetRole) {
+    pushUnique({
+      question_id: "prefill_active",
+      topic_id: String(prefillPrompt.topicId || ""),
+      combo_role: String(prefillPrompt.role || targetRole),
+      prompt_en: String(prefillPrompt.promptEn).trim(),
+      prompt_hint_ko: String(prefillPrompt.promptHintKo || "").trim(),
+      keywords: Array.isArray(prefillPrompt.keywords) ? [...prefillPrompt.keywords] : [],
+      isOtherRole: true,
+    });
+  }
+  all.forEach((d, i) => {
+    if (mapDrillRoleToStudioRole(d.combo_role) !== targetRole) pushUnique(norm(d, i, true));
+  });
+
+  const cap = Number.isFinite(Number(visibleCount)) ? Math.max(2, Number(visibleCount)) : 2;
+  const visible = ordered.slice(0, cap);
+  return { visible, totalCount: ordered.length, hasMore: ordered.length > visible.length };
+}
+
+export function mergeRecommendedKeywords(
+  questionKeywords                                      ,
+  topicKeywords                                      ,
+  limit = 6
+)           {
+  const out           = [];
+  const seen = new Set        ();
+  for (const raw of [...(questionKeywords || []), ...(topicKeywords || [])]) {
+    const k = String(raw || "").trim();
+    if (!k || hasUntranslatedKorean(k)) continue;
+    const low = k.toLowerCase();
+    if (seen.has(low)) continue;
+    seen.add(low);
+    out.push(k);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function toggleKeywordInList(currentKeywords                   , keyword        , maxCount = 5)           {
+  const clean = String(keyword || "").trim();
+  if (!clean) return [...currentKeywords];
+  const low = clean.toLowerCase();
+  const exists = currentKeywords.some((k) => String(k).trim().toLowerCase() === low);
+  if (exists) return currentKeywords.filter((k) => String(k).trim().toLowerCase() !== low);
+  if (currentKeywords.length >= maxCount) return [...currentKeywords];
+  return [...currentKeywords, clean];
+}
+
 export function formatVoiceEngineKo(engine                           )         {
   const key = String(engine || "").trim();
   if (key === "kokoro_sprite") return "Kokoro 신경망 음성 (오프라인)";

@@ -141,13 +141,32 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null)
       };
     }
     const grade = String(body?.target_grade || "IH").toUpperCase();
-    const scriptEn =
-      grade === "IM2" || grade === "IM1" || grade === "IL"
-        ? `I want to talk about ${kws[0]}. It really stands out because of ${kws[1]}. Usually, I enjoy ${kws[2]} when I have free time. Overall, it makes me feel great and relaxed.`
-        : `Honestly, when it comes to ${topicId}, ${kws[0]} immediately jumps to mind. What draws me in is ${kws[1]}, and on top of that, ${kws[2]} makes the whole experience memorable. All things considered, it really helps me recharge my batteries.`;
+    const role = String(body?.question_role || "description").toLowerCase();
+    const noteRaw = String(body?.custom_note || "").trim();
+    const enNote = noteRaw && !hasUntranslatedKorean(noteRaw) && noteRaw.length >= 15
+      ? (/[.!?]$/.test(noteRaw) ? noteRaw : `${noteRaw}.`)
+      : "";
+    const k3 = kws[3] ? ` Along with that, ${kws[3]} always adds a nice touch.` : "";
+    let scriptEn = "";
+    if (role === "past") {
+      scriptEn = `Looking back, one memorable experience with ${kws[0]} really stands out to me. At the time, ${kws[1]} caught me completely off guard, so I ended up focusing on ${kws[2]}.${k3} ${enNote || "Even now, I still smile whenever I think back on that day."}`;
+    } else if (role === "routine") {
+      scriptEn = `Whenever I have some free time, I usually start with ${kws[0]}. After that, I take my time enjoying ${kws[1]} and wrap things up with ${kws[2]}.${k3} ${enNote || "Following that simple routine really helps me unwind."}`;
+    } else if (role === "compare") {
+      scriptEn = `Compared to a few years ago, my approach to ${kws[0]} has changed quite a bit. These days I pay much more attention to ${kws[1]} rather than just ${kws[2]}.${k3} ${enNote || "Overall, that shift has made a noticeable difference in my daily life."}`;
+    } else if (role === "roleplay") {
+      scriptEn = `Hi, I'm calling to ask a few quick questions about ${kws[0]}. First, could you share the details regarding ${kws[1]} and let me know if ${kws[2]} is available?${k3} ${enNote || "I'd really appreciate it so I can plan ahead."}`;
+    } else if (role === "issue") {
+      scriptEn = `Lately, ${kws[0]} has become a big talking point for a lot of people. On one hand, ${kws[1]} brings clear convenience, while on the other hand, ${kws[2]} raises real concerns.${k3} ${enNote || "Personally, I think finding a practical balance is the smartest way forward."}`;
+    } else if (grade === "IM2" || grade === "IM1" || grade === "IL") {
+      scriptEn = `I really enjoy ${kws[0]}. What I like most about it is ${kws[1]}. Usually, I spend time with ${kws[2]} when I want to relax.${k3} ${enNote || "Overall, it always puts me in a great mood."}`;
+    } else {
+      scriptEn = `Honestly, when it comes to ${kws[0]}, a few vivid details immediately come to mind. What draws me in most is ${kws[1]}, and on top of that, ${kws[2]} makes the whole experience memorable.${k3} ${enNote || "All things considered, it's one of my favorite ways to recharge my batteries."}`;
+    }
+    scriptEn = scriptEn.replace(/\s+/g, " ").trim();
     return {
       topic_id: topicId,
-      question_role: String(body?.question_role || "description"),
+      question_role: role,
       target_grade: grade,
       personal_anchor_cue: anchor,
       keywords: kws,
@@ -291,9 +310,10 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null)
     if (!pack) return { count: 0, drills: [] };
     const tid = qs.get("topic_id");
     const ct = qs.get("combo_type");
+    const cr = qs.get("combo_role");
     const scripts = loadMirroredScripts();
     const drills = (pack.drills || [])
-      .filter((d) => (!tid || d.tid === tid) && (!ct || d.ct === ct))
+      .filter((d) => (!tid || d.tid === tid) && (!ct || d.ct === ct) && (!cr || d.role === cr))
       .slice(0, 40)
       .map((d) => {
         const direct = scripts.find((s) => s.topic_id === d.tid);
