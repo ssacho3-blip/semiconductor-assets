@@ -12,6 +12,7 @@ import {
   isStaticHostedOrigin,
 } from "./api-client.js";
 import { computeNormalizedLcsPct } from "./practice-tokenizer.js";
+import { formatTopicLabelKo } from "./v4-app-viewmodel.js";
 
 export function computeRequiredActiveSpeechMs(script) {
   const words = String(script?.naturalScriptEn || script?.beats?.join(" ") || "")
@@ -81,10 +82,24 @@ export function buildDailyRoutineBannerHtml({ scripts = [], personalCards = [], 
     const nextAt = Number(s?.schedule?.next_review_at_ms || 0);
     return comp < 3 || (nextAt > 0 && nextAt <= now);
   });
-  const coveredTopics = new Set(scripts.map((s) => String(s?.topic_id || "").toLowerCase()));
-  const uncoveredCount = (Array.isArray(selectedSurveys) ? selectedSurveys : []).filter(
-    (tid) => !coveredTopics.has(String(tid || "").toLowerCase())
-  ).length;
+  const countByTopic = new Map();
+  for (const s of scripts) {
+    const tid = String(s?.topic_id || "").toLowerCase();
+    if (tid) countByTopic.set(tid, (countByTopic.get(tid) || 0) + 1);
+  }
+  const activeSurveys = (Array.isArray(selectedSurveys) ? selectedSurveys : []).filter(
+    (tid) => String(tid || "").toLowerCase() !== "no_sports"
+  );
+  const uncoveredCount = activeSurveys.filter((tid) => !countByTopic.has(String(tid || "").toLowerCase())).length;
+  const coverageChips = activeSurveys
+    .map((tid) => {
+      const k = String(tid || "").toLowerCase();
+      const cnt = countByTopic.get(k) || 0;
+      const cls = cnt > 0 ? "chip-token selected" : "chip-token";
+      const prefix = cnt > 0 ? `✓ ${formatTopicLabelKo(k)} (${cnt})` : `○ ${formatTopicLabelKo(k)}`;
+      return `<span tabindex="0" class="${cls}" data-pick-survey-topic="${escapeHtml(k)}">${escapeHtml(prefix)}</span>`;
+    })
+    .join("");
   return `
     <section class="v4-card v5-routine-banner" id="v5DailyRoutineBanner">
       <div class="analytics-head">
@@ -100,6 +115,14 @@ export function buildDailyRoutineBannerHtml({ scripts = [], personalCards = [], 
         ${dueScripts.length > 0 ? `<button type="button" id="v5RoutineScriptBtn" class="btn small-btn btn-primary" data-routine-sid="${escapeHtml(dueScripts[0].script_id)}">2. 바로 인출 연습</button>` : ""}
         <button type="button" id="v5RoutineDrillBtn" class="btn small-btn">3. 즉석 발화 2문제</button>
       </div>
+      ${
+        coverageChips
+          ? `<details class="v4-fold mt-8" ${uncoveredCount > 0 ? "open" : ""}>
+              <summary>내 서베이 대본 작성 현황 (${activeSurveys.length - uncoveredCount}/${activeSurveys.length} 완료 · 탭하여 바로 작성)</summary>
+              <div class="chip-list mt-6" id="v5SurveyCoverageStrip">${coverageChips}</div>
+            </details>`
+          : ""
+      }
     </section>
   `;
 }

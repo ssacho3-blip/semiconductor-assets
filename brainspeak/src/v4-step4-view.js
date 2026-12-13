@@ -45,22 +45,39 @@ export async function mountStep4View(mountEl, ctx) {
   let isReplaying = false;
   let questionGen = 0;
   let answerSec = 0;
+  let examRemainingSec = 40 * 60;
   let finalizedCapture = null;
   let timerId = null;
+  let examClockId = null;
   let replayExpiryTimer = null;
+  let disposeLaunchPanel = null;
   const recordedAudioByQNo = new Map();
   const recorder = new MicrophoneRecorder();
 
   try {
     const prof = await apiJson(`/api/v1/profile/${profileId}`, {}, profileId).catch(() => null);
     if (prof && isCurrent()) {
-      if (prof.default_difficulty >= 2 && prof.default_difficulty <= 6) difficulty = Number(prof.default_difficulty);
+      if (prof.default_difficulty >= 1 && prof.default_difficulty <= 6) difficulty = Number(prof.default_difficulty);
       if (Array.isArray(prof.selected_surveys) && prof.selected_surveys.length > 0) selectedSurveys = prof.selected_surveys;
       if (prof.target_grade) targetGrade = String(prof.target_grade);
     }
   } catch { /* fallback defaults */ }
 
   const stopTimer = (preserveSeconds = false) => { if (timerId) { clearInterval(timerId); timerId = null; } if (!preserveSeconds) answerSec = 0; };
+  const stopExamClock = () => { if (examClockId) { clearInterval(examClockId); examClockId = null; } };
+  const startExamClock = () => {
+    stopExamClock(); examRemainingSec = 40 * 60;
+    examClockId = setInterval(() => {
+      if (!isCurrent() || !session || report) { stopExamClock(); return; }
+      examRemainingSec = Math.max(0, examRemainingSec - 1);
+      const remEl = mountEl.querySelector("#v4CbtExamRemain");
+      if (remEl) {
+        remEl.textContent = `남은 시간 ${String(Math.floor(examRemainingSec / 60)).padStart(2, "0")}:${String(examRemainingSec % 60).padStart(2, "0")}`;
+        if (examRemainingSec <= 300) remEl.classList.add("badge-crit");
+      }
+      if (examRemainingSec === 0) { stopExamClock(); showToast("전체 시험 제한 시간(40분)이 종료되었습니다. 현재 답변을 제출해 주세요.", "warn"); }
+    }, 1000);
+  };
   const clearReplayExpiryTimer = () => { if (replayExpiryTimer) { clearTimeout(replayExpiryTimer); replayExpiryTimer = null; } };
   const revokeRecordedAudioUrls = () => {
     for (const item of recordedAudioByQNo.values()) { try { if (item?.url) URL.revokeObjectURL(item.url); } catch { /* ignore */ } }
@@ -85,10 +102,8 @@ export async function mountStep4View(mountEl, ctx) {
     if (gen !== questionGen || !isCurrent()) return;
     if (!getSilentCommuteMode()) {
       try {
-        await recorder.start({ sessionId: sid, questionNo: qNo, persist: true });
-      } catch (err) {
-        showToast(`마이크 시작 불가: ${err.message} (녹음 근거 없이는 제출 차단)`, "crit");
-      }
+        await recorder.start({ sessionId: sid, questionNo: qNo, persist: true, onAudioLevel: (lvl) => { const mEl = mountEl.querySelector("#v4MicLevelMeter"); if (mEl) mEl.value = Math.max(0, Math.min(1, Number(lvl || 0))); } });
+      } catch (err) { showToast(`마이크 시작 불가: ${err.message} (녹음 근거 없이는 제출 차단)`, "crit"); }
     }
     if (gen !== questionGen || !isCurrent() || getSilentCommuteMode()) {
       if (recorder.isRecording) recorder.stop().catch(() => {});
@@ -98,11 +113,9 @@ export async function mountStep4View(mountEl, ctx) {
       if (gen !== questionGen || !isCurrent()) { stopTimer(false); return; }
       answerSec += 1;
       const el = mountEl.querySelector("#v4CbtTimer");
-      if (el) el.textContent = `${String(Math.floor(answerSec / 60)).padStart(2, "0")}:${String(answerSec % 60).padStart(2, "0")} / 02:00`;
-      if (answerSec >= 120) {
-        stopTimer(true);
-        finalizeRecordingIfActive().catch(() => {});
-        showToast("2분 제한 시간에 도달해 녹음을 마쳤습니다. '녹음 완료 · 다음 문항'을 눌러 제출하세요.", "warn");
+      if (el) el.textContent = `답변 ${String(Math.floor(answerSec / 60)).padStart(2, "0")}:${String(answerSec % 60).padStart(2, "0")}`;
+      if (answerSec === 120) {
+        showToast("답변 2분 경과 — 충분한 분량입니다. 자연스럽게 마무리 후 다음 문항으로 넘어가세요.", "good");
       }
     }, 1000);
   };
@@ -150,8 +163,10 @@ export async function mountStep4View(mountEl, ctx) {
 
   const render = () => {
     if (!isCurrent()) return;
+    if (disposeLaunchPanel) { disposeLaunchPanel(); disposeLaunchPanel = null; }
     if (typeof window !== "undefined") window.__bsActiveExamRunning = Boolean(session && !report);
     if (report) {
+      stopExamClock();
       setNativeKeepScreenOn(false);
       renderStep4ReportView(mountEl, {
         report,
@@ -210,14 +225,26 @@ export async function mountStep4View(mountEl, ctx) {
       const promptText = getPromptText(cur);
       const curTopicLabel = cur?.topic && cur.topic !== "intro" ? formatTopicLabelKo(cur.topic) : "자기소개";
       const isPhoneRp = cur ? isPhoneRoleplayQuestion(cur.combo_type, cur.combo_role) : false;
+      const remMin = String(Math.floor(examRemainingSec / 60)).padStart(2, "0");
+      const remSec = String(examRemainingSec % 60).padStart(2, "0");
+      const statusBadge = isSubmitting
+        ? `<span class="badge badge-accent">제출 · 분석 중...</span>`
+        : promptReady && !isReplaying
+          ? `<span class="badge badge-crit">● 녹음 중 · 말씀하세요</span>`
+          : `<span class="badge badge-accent">질문 듣는 중...</span>`;
       mountEl.innerHTML = `
         <section class="v4-card">
           ${isPhoneRp ? `<div class="phone-banner">전화 롤플레이 · ${escapeHtml(cur.combo_role === "rp_ask" ? "Q11 질문하기" : "Q12 문제 해결")}</div>` : cur?.combo_role === "rp_past" ? `<div class="badge badge-warn">Q13 · 과거 경험 답변</div>` : ""}
           <div class="row-wrap">
-            <span class="badge badge-accent">실전</span>
             <span class="badge" id="v4CbtQBadge">Q${curNo} / ${totalQ}</span>
             <span class="badge">${escapeHtml(curTopicLabel)}</span>
-            <span class="badge badge-warn" id="v4CbtTimer">00:00 / 02:00</span>
+            ${statusBadge}
+            <span class="badge badge-warn" id="v4CbtTimer">답변 ${String(Math.floor(answerSec / 60)).padStart(2, "0")}:${String(answerSec % 60).padStart(2, "0")}</span>
+            <span class="badge ${examRemainingSec <= 300 ? "badge-crit" : ""}" id="v4CbtExamRemain">남은 시간 ${remMin}:${remSec}</span>
+          </div>
+          <div class="v5-mic-row mt-6">
+            <span class="muted small">마이크 입력</span>
+            <meter id="v4MicLevelMeter" class="v5-mic-meter" min="0" max="1" low="0.06" high="0.4" optimum="0.5" value="0"></meter>
           </div>
           ${
             cur
@@ -340,7 +367,7 @@ export async function mountStep4View(mountEl, ctx) {
 
       mountEl.querySelector("#v4CbtAbortBtn")?.addEventListener("click", () => {
         questionGen += 1; isSubmitting = false; isReplaying = false;
-        clearReplayExpiryTimer(); stopActiveSpeech(); stopTimer(false); setNativeKeepScreenOn(false);
+        clearReplayExpiryTimer(); stopActiveSpeech(); stopTimer(false); stopExamClock(); setNativeKeepScreenOn(false);
         if (recorder.isRecording) recorder.stop().catch(() => {});
         revokeRecordedAudioUrls(); session = null; finalizedCapture = null; loadHistory(); render();
       });
@@ -348,7 +375,7 @@ export async function mountStep4View(mountEl, ctx) {
     }
 
     setNativeKeepScreenOn(false);
-    renderStep4LaunchPanel(mountEl, {
+    disposeLaunchPanel = renderStep4LaunchPanel(mountEl, {
       difficulty, selectedSurveys, silentOn: getSilentCommuteMode(), historySessions, historyLoading,
       onEditSurvey: () => ctx.navigate("step1"),
       onDisableSilent: () => { setSilentCommuteMode(false); showToast("음성 모드로 전환되었습니다.", "good"); render(); },
@@ -362,7 +389,7 @@ export async function mountStep4View(mountEl, ctx) {
             body: JSON.stringify({ profile_id: profileId, initial_difficulty: difficulty, selected_surveys: selectedSurveys, seed_index: Math.floor(Date.now() / 1000) % 10000 }),
           }, profileId);
           if (!isCurrent()) return;
-          session = created; replayUsed = false; setNativeKeepScreenOn(true); render();
+          session = created; replayUsed = false; setNativeKeepScreenOn(true); startExamClock(); render();
           await beginQuestionPrompt(session);
         } catch (err) { showToast(`모의고사 시작 실패: ${err.message}`, "crit"); }
       },
@@ -401,9 +428,11 @@ export async function mountStep4View(mountEl, ctx) {
   render();
   return () => {
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
+    if (disposeLaunchPanel) { disposeLaunchPanel(); disposeLaunchPanel = null; }
     questionGen += 1;
     clearReplayExpiryTimer();
     stopTimer(false);
+    stopExamClock();
     stopActiveSpeech();
     if (recorder.isRecording) recorder.stop().catch(() => {});
     if (typeof window !== "undefined") window.__bsActiveExamRunning = false;

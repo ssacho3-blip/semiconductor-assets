@@ -35,7 +35,7 @@ export const OFFICIAL_SURVEY_SECTIONS                                       = [
     id: "q6_sports",
     shortLabelKo: "Q6 운동",
     titleKo: "Q6 · 운동",
-    hintKo: "실전 최소 1개 이상 선택",
+    hintKo: "실전 최소 1개 ('운동 안 함' 선택 시 다른 운동과 자동 배타 · 운동 출제 제외)",
     minRequired: 1,
     countsTowardMin12: true,
   },
@@ -49,6 +49,8 @@ export const OFFICIAL_SURVEY_SECTIONS                                       = [
   },
 ];
 
+export const NO_SPORTS_TOPIC_ID = "no_sports";
+
 const TOPIC_TO_OFFICIAL_SECTION                                                    = {
   // Part 1~3: Occupation / Housing / Daily Background (excluded from Q4~Q7 12-item counter)
   work_office: "part1_3_background",
@@ -57,7 +59,6 @@ const TOPIC_TO_OFFICIAL_SECTION                                                 
   home: "part1_3_background",
   family: "part1_3_background",
   parenting_family_outing: "part1_3_background",
-  driving: "part1_3_background",
   // Q4: Leisure Activities (min 2)
   movies: "q4_leisure",
   concerts: "q4_leisure",
@@ -66,17 +67,19 @@ const TOPIC_TO_OFFICIAL_SECTION                                                 
   shopping: "q4_leisure",
   beach: "q4_leisure",
   bars_pubs: "q4_leisure",
+  driving: "q4_leisure",
   // Q5: Hobbies & Interests (min 1)
   music: "q5_hobbies",
   cooking: "q5_hobbies",
   reading_study: "q5_hobbies",
   pets: "q5_hobbies",
   personal_finance: "q5_hobbies",
-  // Q6: Sports (min 1)
+  // Q6: Sports (min 1 — includes official "I do not participate in any sports")
   jogging: "q6_sports",
   gym_fitness: "q6_sports",
   racket_golf_swim: "q6_sports",
   camping_hiking: "q6_sports",
+  no_sports: "q6_sports",
   // Q7: Vacations & Business Trips (min 1)
   staycation: "q7_vacation",
   travel_domestic: "q7_vacation",
@@ -142,10 +145,53 @@ export function groupSurveyTopicsByOfficialSection                           (
     const secId = resolveOfficialSurveySectionId(id, item?.survey_group);
     buckets.get(secId) .push(item);
   }
+  if (!seen.has(NO_SPORTS_TOPIC_ID)) {
+    buckets.get("q6_sports") .push({
+      topic_id: NO_SPORTS_TOPIC_ID,
+      name_ko: "운동을 전혀 하지 않음",
+      survey_group: "Sports",
+    }     );
+  }
   return OFFICIAL_SURVEY_SECTIONS.map((spec) => ({
     spec,
     topics: buckets.get(spec.id) || [],
   })).filter((g) => g.topics.length > 0);
+}
+
+/** Exclude non-question meta survey options (e.g. `no_sports`) from drill/exam question selection. */
+export function stripNonQuestionSurveyIds(selectedIds                                      )           {
+  return Array.from(
+    new Set((selectedIds || []).map(normalizeSurveyTopicId).filter((id) => Boolean(id) && id !== NO_SPORTS_TOPIC_ID))
+  );
+}
+
+/**
+ * Pure toggle for Step 1 official survey chips enforcing Q6 mutual exclusion:
+ * - Selecting `no_sports` clears all real Q6 sports (`jogging`, `gym_fitness`, `racket_golf_swim`, `camping_hiking`).
+ * - Selecting any real Q6 sport clears `no_sports`.
+ */
+export function toggleOfficialSurveyTopic(
+  selectedIds                                      ,
+  topicId
+)           {
+  const next = new Set((selectedIds || []).map(normalizeSurveyTopicId).filter(Boolean));
+  const tid = normalizeSurveyTopicId(topicId);
+  if (!tid) return Array.from(next);
+  if (next.has(tid)) {
+    next.delete(tid);
+    return Array.from(next);
+  }
+  if (tid === NO_SPORTS_TOPIC_ID) {
+    for (const id of Array.from(next)) {
+      if (id !== NO_SPORTS_TOPIC_ID && resolveOfficialSurveySectionId(id) === "q6_sports") {
+        next.delete(id);
+      }
+    }
+  } else if (resolveOfficialSurveySectionId(tid) === "q6_sports") {
+    next.delete(NO_SPORTS_TOPIC_ID);
+  }
+  next.add(tid);
+  return Array.from(next);
 }
 
 export function evaluateOfficialSurveySelection(
@@ -224,7 +270,7 @@ export function filterDrillsForUserSurveys                                      
 )      {
   const list = Array.isArray(drills) ? [...drills] : [];
   if (list.length === 0) return list;
-  const selectedSet = new Set((selectedSurveyIds || []).map(normalizeSurveyTopicId).filter(Boolean));
+  const selectedSet = new Set(stripNonQuestionSurveyIds(selectedSurveyIds));
   const ct = String(comboType || "").trim().toLowerCase();
   if (ct === "survey") {
     return list.filter((d) => selectedSet.has(normalizeSurveyTopicId(d?.topic_id || d?.tid)));
@@ -244,7 +290,7 @@ export function buildStep3TopicFilterOptions                                (
   comboFilter
 )                                      {
   const all = Array.isArray(corpusTopics) ? corpusTopics : [];
-  const selectedSet = new Set((selectedSurveyIds || []).map(normalizeSurveyTopicId).filter(Boolean));
+  const selectedSet = new Set(stripNonQuestionSurveyIds(selectedSurveyIds));
   const cf = String(comboFilter || "").trim().toLowerCase();
 
   if (cf === "survey") {

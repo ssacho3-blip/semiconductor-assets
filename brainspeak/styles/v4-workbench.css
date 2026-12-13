@@ -390,3 +390,8 @@ input[type="text"], input[type="date"], select {
 .v5-rewrite-box { padding: 8px 10px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--accent); font-size: 13px; }
 .v5-history-list { display: flex; flex-direction: column; gap: 8px; }
 .v5-history-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+
+/* V5.2.1 OPIc Basics: Q1~Q3 Presets & Live Mic Level Meter */
+.v5-bg-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg); }
+.v5-mic-row { display: flex; align-items: center; gap: 10px; }
+.v5-mic-meter { flex: 1; height: 10px; border-radius: 999px; }

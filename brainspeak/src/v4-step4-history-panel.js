@@ -4,7 +4,8 @@
  * (`GET /api/v1/sessions/{profile_id}`) and resume/history review.
  */
 
-import { escapeHtml } from "./api-client.js";
+import { escapeHtml, showToast } from "./api-client.js";
+import { MicrophoneRecorder } from "./audio-bridge.js";
 import { formatTopicLabelKo } from "./v4-app-viewmodel.js";
 
 function formatSessionDate(ms) {
@@ -37,7 +38,7 @@ export function renderStep4LaunchPanel(
   mountEl.innerHTML = `
     <section class="v4-card">
       <h2>실전 모의고사</h2>
-      <p class="muted">실전 블라인드 청취 기본 · 질문 후 자동 녹음 (최대 2분) · 5초 내 1회 재청취</p>
+      <p class="muted">실전 전체 40분 타이머 · 블라인드 청취 기본 · 5초 내 1회 재청취</p>
       <div class="row-wrap">
         <span class="badge badge-accent">적용 서베이 ${selectedSurveys.length}개</span>
         <span class="muted">${escapeHtml(selectedSurveys.slice(0, 5).map(formatTopicLabelKo).join(" · "))}${selectedSurveys.length > 5 ? ` 외 ${selectedSurveys.length - 5}개` : ""}</span>
@@ -54,6 +55,7 @@ export function renderStep4LaunchPanel(
       <div class="field-row mt-8">
         <label for="v4DiffSelect">난이도</label>
         <select id="v4DiffSelect">
+          <option value="1" ${difficulty === 1 ? "selected" : ""}>Level 1 (12문항 · NL~NH 입문)</option>
           <option value="2" ${difficulty === 2 ? "selected" : ""}>Level 2 (12문항 · IL~IM1)</option>
           <option value="3" ${difficulty === 3 ? "selected" : ""}>Level 3 (15문항 · IM1~IM2)</option>
           <option value="4" ${difficulty === 4 ? "selected" : ""}>Level 4 (15문항 · IM2)</option>
@@ -61,7 +63,11 @@ export function renderStep4LaunchPanel(
           <option value="6" ${difficulty === 6 ? "selected" : ""}>Level 6 (15문항 · AL)</option>
         </select>
       </div>
-      <button type="button" id="v4StartMockBtn" class="btn btn-primary mt-8">모의고사 시작</button>
+      <div class="row-wrap mt-8">
+        <button type="button" id="v4StartMockBtn" class="btn btn-primary">모의고사 시작</button>
+        <button type="button" id="v4MicSelfTestBtn" class="btn">3초 마이크 테스트</button>
+      </div>
+      <div id="v4MicTestBox" class="mt-6"></div>
     </section>
 
     <section class="v4-card mt-8" id="v5MockHistorySection">
@@ -94,13 +100,124 @@ export function renderStep4LaunchPanel(
     </section>
   `;
 
-  mountEl.querySelector("#v4MockEditSurveyBtn")?.addEventListener("click", onEditSurvey);
-  mountEl.querySelector("#v4DisableSilentBtn")?.addEventListener("click", onDisableSilent);
+  let micTestUrl = null;
+  let micTestTimer = null;
+  let resolveMicWait = null;
+  let activeTestRec = null;
+  let disposed = false;
+
+  const stopActiveMicTest = () => {
+    if (micTestTimer) {
+      clearTimeout(micTestTimer);
+      micTestTimer = null;
+    }
+    if (resolveMicWait) {
+      const done = resolveMicWait;
+      resolveMicWait = null;
+      done();
+    }
+    if (activeTestRec) {
+      const rec = activeTestRec;
+      activeTestRec = null;
+      try {
+        rec.stop().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
+    if (micTestUrl && typeof URL !== "undefined" && URL.revokeObjectURL) {
+      try {
+        URL.revokeObjectURL(micTestUrl);
+      } catch {
+        /* ignore */
+      }
+      micTestUrl = null;
+    }
+  };
+
+  const cleanup = () => {
+    disposed = true;
+    stopActiveMicTest();
+  };
+
+  mountEl.querySelector("#v4MockEditSurveyBtn")?.addEventListener("click", () => { cleanup(); onEditSurvey(); });
+  mountEl.querySelector("#v4DisableSilentBtn")?.addEventListener("click", () => { cleanup(); onDisableSilent(); });
   mountEl.querySelector("#v4DiffSelect")?.addEventListener("change", (ev) => onDifficultyChange(Number(ev.target.value || 5)));
-  mountEl.querySelector("#v4StartMockBtn")?.addEventListener("click", onStartMock);
-  mountEl.querySelectorAll("[data-open-history]").forEach((btn) => {
-    btn.addEventListener("click", () => onOpenHistoryReport(btn.dataset.openHistory));
+  mountEl.querySelector("#v4StartMockBtn")?.addEventListener("click", () => { cleanup(); onStartMock(); });
+  mountEl.querySelector("#v4MicSelfTestBtn")?.addEventListener("click", async () => {
+    const btn = mountEl.querySelector("#v4MicSelfTestBtn");
+    const box = mountEl.querySelector("#v4MicTestBox");
+    if (!btn || !box || btn.disabled || disposed) return;
+    stopActiveMicTest();
+    btn.disabled = true;
+    btn.textContent = "마이크 테스트 중 (3초)...";
+    box.innerHTML = `<div class="v5-mic-row"><span class="muted small">지금 "Hello, testing microphone"이라고 말해 보세요</span><meter id="v4TestMicMeter" class="v5-mic-meter" min="0" max="1" low="0.06" high="0.4" optimum="0.5" value="0"></meter></div>`;
+    const testRec = new MicrophoneRecorder();
+    activeTestRec = testRec;
+    try {
+      await testRec.start({
+        sessionId: "mic_test",
+        questionNo: 0,
+        persist: false,
+        onAudioLevel: (lvl) => {
+          const m = box.querySelector("#v4TestMicMeter");
+          if (m) m.value = Math.max(0, Math.min(1, Number(lvl || 0)));
+        },
+      });
+      if (disposed || !box.isConnected) {
+        try { await testRec.stop(); } catch { /* ignore */ }
+        return;
+      }
+      await new Promise((resolve) => {
+        resolveMicWait = resolve;
+        micTestTimer = setTimeout(() => {
+          micTestTimer = null;
+          resolveMicWait = null;
+          resolve();
+        }, 3000);
+      });
+      if (disposed || !box.isConnected || activeTestRec !== testRec) return;
+      activeTestRec = null;
+      const out = await testRec.stop();
+      if (disposed || !box.isConnected) {
+        try { await testRec.stop(); } catch { /* ignore */ }
+        return;
+      }
+      if (out?.wavBlob && typeof URL !== "undefined") {
+        micTestUrl = URL.createObjectURL(out.wavBlob);
+        box.innerHTML = `<div class="row-wrap"><span class="badge badge-good">마이크 정상 녹음 완료</span><audio id="v4TestMicAudio" controls autoplay src="${escapeHtml(micTestUrl)}"></audio></div>`;
+      } else {
+        box.innerHTML = `<span class="badge badge-warn">녹음 데이터가 비어 있습니다. 기기 마이크 권한을 확인하세요.</span>`;
+      }
+    } catch (err) {
+      if (!disposed && box.isConnected) {
+        showToast(`마이크 테스트 실패: ${err.message}`, "crit");
+        box.innerHTML = `<span class="badge badge-crit">마이크 접근 불가: ${escapeHtml(err.message)}</span>`;
+      }
+    } finally {
+      if (micTestTimer) {
+        clearTimeout(micTestTimer);
+        micTestTimer = null;
+      }
+      resolveMicWait = null;
+      if (activeTestRec === testRec || testRec.isRecording) {
+        if (activeTestRec === testRec) activeTestRec = null;
+        try {
+          await testRec.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (!disposed && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "3초 마이크 테스트";
+      }
+    }
   });
+  mountEl.querySelectorAll("[data-open-history]").forEach((btn) => {
+    btn.addEventListener("click", () => { cleanup(); onOpenHistoryReport(btn.dataset.openHistory); });
+  });
+  return cleanup;
 }
 
 export function renderStep4Q7GatePanel(mountEl, { curDiff, totalQ, onSelectDiff }) {
@@ -109,7 +226,7 @@ export function renderStep4Q7GatePanel(mountEl, { curDiff, totalQ, onSelectDiff 
       <h2>중간 난이도 재조정 (Q7 완료)</h2>
       <p class="muted">현재 난이도 Level ${curDiff}. 남은 문항(Q8~Q${totalQ})의 난이도를 선택하세요.</p>
       <div class="row-wrap">
-        <button type="button" class="btn" data-q7-diff="${Math.max(2, curDiff - 1)}">한 단계 쉽게</button>
+        <button type="button" class="btn" data-q7-diff="${Math.max(1, curDiff - 1)}">한 단계 쉽게</button>
         <button type="button" class="btn btn-primary" data-q7-diff="${curDiff}">현재 난이도 유지</button>
         <button type="button" class="btn btn-warn" data-q7-diff="${Math.min(6, curDiff + 1)}">한 단계 어렵게</button>
       </div>

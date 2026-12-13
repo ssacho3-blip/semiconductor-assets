@@ -6,7 +6,7 @@
  */
 
 export const DEFAULT_OFFLINE_QUESTIONS = [
-  { question_id: "Q01", combo_type: "warmup", combo_role: "intro", topic: "intro", prompt_en: "Let's start the interview now. Tell me a little bit about yourself.", prompt_hint_ko: "Q1 자기소개 (실전 채점 반영 · 45초 담백한 소개)", expected_tense: "present" },
+  { question_id: "Q01", combo_type: "warmup", combo_role: "intro", topic: "intro", prompt_en: "Let's start the interview now. Tell me a little bit about yourself.", prompt_hint_ko: "Q1 자기소개 (채점 미반영 워밍업 · 45초 담백한 소개)", expected_tense: "present" },
   { question_id: "Q02", combo_type: "survey", combo_role: "description", topic: "home", prompt_en: "Tell me about the home you currently live in and your favorite room.", prompt_hint_ko: "집 묘사 + 최애 방(personal sanctuary)", expected_tense: "present" },
   { question_id: "Q03", combo_type: "survey", combo_role: "routine", topic: "home", prompt_en: "What do you usually do at home on weekends?", prompt_hint_ko: "주말 집 일상 루틴", expected_tense: "present" },
   { question_id: "Q04", combo_type: "survey", combo_role: "past", topic: "home", prompt_en: "Tell me about a memorable event that happened at home recently.", prompt_hint_ko: "최근 집에서 있었던 기억에 남는 일(과거 시제)", expected_tense: "past" },
@@ -118,7 +118,7 @@ export function buildOfflineExamQuestionsFromCorpus(
   const byId = new Map(pack.topics.map((t) => [String(t.id || "").toLowerCase(), t]));
   const surveyAll = pack.topics.filter((t) => t.cat === "survey");
   const normalizedSelected = Array.from(
-    new Set((Array.isArray(selectedSurveys) ? selectedSurveys : []).map(normalizeTopicKey).filter(Boolean))
+    new Set((Array.isArray(selectedSurveys) ? selectedSurveys : []).map(normalizeTopicKey).filter((k) => Boolean(k) && k !== "no_sports"))
   );
 
   // Rotate starting offset among user's selected surveys so repeated mocks vary naturally.

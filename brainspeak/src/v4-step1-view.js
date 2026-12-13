@@ -15,6 +15,7 @@ import {
   evaluateOfficialSurveySelection,
   groupSurveyTopicsByOfficialSection,
   OFFICE_GUKRUL_12_TOPICS,
+  toggleOfficialSurveyTopic,
 } from "./v4-survey-viewmodel.js";
 
 export async function mountStep1View(mountEl, ctx) {
@@ -234,6 +235,14 @@ export async function mountStep1View(mountEl, ctx) {
           <summary>서베이 선택 팁 보기 (최소·묶음·독점의 법칙)</summary>
           ${SURVEY_SAFETY_RULES_KO.map((r) => `<div class="muted">${escapeHtml(r)}</div>`).join("")}
         </details>
+        <div class="v5-bg-presets mt-8" id="v5OfficialBgPresets">
+          <span class="muted small"><strong>공식 Q1~Q3 빠른 설정:</strong></span>
+          <span tabindex="0" class="chip-token ${!selectedSet.has("work_office") ? "selected" : ""}" data-bg-action="no_work">Q1 일 경험 없음 (직장 회피)</span>
+          <span tabindex="0" class="chip-token ${selectedSet.has("work_office") ? "selected" : ""}" data-bg-action="office_worker">Q1 회사원 · 직장인</span>
+          <span tabindex="0" class="chip-token" data-bg-action="no_student">Q2 학생 아님 (수강 5년+)</span>
+          <span tabindex="0" class="chip-token ${selectedSet.has("home") && !selectedSet.has("family") ? "selected" : ""}" data-bg-action="live_alone">Q3 혼자 거주</span>
+          <span tabindex="0" class="chip-token ${selectedSet.has("home") && selectedSet.has("family") ? "selected" : ""}" data-bg-action="live_family">Q3 가족과 거주</span>
+        </div>
         <div id="v4SurveyChipPool" class="survey-sections">
           ${groupedSections
             .map(({ spec, topics: secTopics }) => {
@@ -295,6 +304,32 @@ export async function mountStep1View(mountEl, ctx) {
       scheduleAutoSave();
     });
 
+    mountEl.querySelectorAll("#v5OfficialBgPresets [data-bg-action]").forEach((el) => {
+      const applyBg = () => {
+        const act = el.dataset.bgAction;
+        if (act === "no_work") {
+          for (const k of ["work_office", "work_training", "commute_daily", "business_trip"]) selectedSet.delete(k);
+          showToast("Q1 '일 경험 없음' 적용: 직장·출근·출장 주제를 해제했습니다.", "good");
+        } else if (act === "office_worker") {
+          selectedSet.add("work_office");
+          showToast("Q1 '회사원' 적용: 직장 주제를 포함했습니다.", "good");
+        } else if (act === "no_student") {
+          selectedSet.delete("work_training");
+          showToast("Q2 '학생 아님(5년+)' 적용: 교육·수강 주제를 제외했습니다.", "good");
+        } else if (act === "live_alone") {
+          selectedSet.add("home"); selectedSet.delete("family"); selectedSet.delete("parenting_family_outing");
+          showToast("Q3 '혼자 거주' 적용: 집 주제만 유지하고 가족 주제를 해제했습니다.", "good");
+        } else if (act === "live_family") {
+          selectedSet.add("home"); selectedSet.add("family");
+          showToast("Q3 '가족과 거주' 적용: 집·가족 주제를 포함했습니다.", "good");
+        }
+        scheduleAutoSave();
+        render();
+      };
+      el.addEventListener("click", applyBg);
+      el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); applyBg(); } });
+    });
+
     mountEl.querySelector("#v4SurveyPresetGukrulBtn")?.addEventListener("click", () => {
       selectedSet.clear();
       const validIds = new Set(topics.map((t) => normalizeSurveyTopicId(t.topic_id)));
@@ -320,9 +355,12 @@ export async function mountStep1View(mountEl, ctx) {
       const chip = ev.target.closest("[data-topic-chip]");
       if (!chip) return;
       const tid = chip.dataset.topicChip;
-      if (selectedSet.has(tid)) selectedSet.delete(tid);
-      else selectedSet.add(tid);
-      chip.classList.toggle("selected", selectedSet.has(tid));
+      const nextIds = toggleOfficialSurveyTopic(Array.from(selectedSet), tid);
+      selectedSet.clear();
+      for (const id of nextIds) selectedSet.add(id);
+      mountEl.querySelectorAll("#v4SurveyChipPool [data-topic-chip]").forEach((el) => {
+        el.classList.toggle("selected", selectedSet.has(el.dataset.topicChip));
+      });
       syncSurveyLiveIndicators();
       scheduleAutoSave();
     });

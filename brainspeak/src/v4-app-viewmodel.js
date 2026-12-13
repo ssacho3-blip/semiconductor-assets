@@ -60,7 +60,7 @@ export const TOPIC_LABELS_KO                                   = {
   commute_daily: "출퇴근 일상", work_training: "사내 교육 · 세미나", parks: "공원 산책", beach: "해변 · 바다",
   camping_hiking: "캠핑 · 하이킹", staycation: "집에서 휴가", travel_domestic: "국내 여행", travel_overseas: "해외 여행",
   travel: "여행", movies: "영화 감상", concerts: "콘서트 · 공연", music: "음악 감상",
-  jogging: "조깅 · 걷기", gym_fitness: "헬스 · 피트니스", racket_golf_swim: "골프 · 테니스 · 수영",
+  jogging: "조깅 · 걷기", gym_fitness: "헬스 · 피트니스", racket_golf_swim: "골프 · 테니스 · 수영", no_sports: "운동을 전혀 하지 않음",
   shopping: "쇼핑", bars_pubs: "술집 · 동네 펍", driving: "자동차 · 운전", cooking: "요리",
   reading_study: "독서 · 자기계발", personal_finance: "재테크 · 소비 관리", family: "가족 · 친구",
   parenting_family_outing: "가족 나들이", pets: "반려동물",
@@ -188,7 +188,7 @@ export function buildStep2TopicOptions(
   const rawList = Array.isArray(selectedSurveyIds) && selectedSurveyIds.length > 0 ? selectedSurveyIds : FALLBACK_SURVEY_IDS;
   for (const raw of rawList) {
     const id = normalizeSurveyTopicId(raw);
-    if (!id || seen.has(id)) continue;
+    if (!id || id === "no_sports" || seen.has(id)) continue;
     const meta = byId.get(id);
     if ((meta && meta.category && meta.category !== "survey") || (!meta && KNOWN_NON_SURVEY_IDS.has(id))) continue;
     seen.add(id);

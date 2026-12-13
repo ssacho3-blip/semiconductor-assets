@@ -357,6 +357,15 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     mountEl.querySelector("#v5RoutineFsrsBtn")?.addEventListener("click", () => { syncDraftInputs(); fsrsState.mode = "review"; fsrsState.revealed = false; drawerMode = "fsrs"; render(); });
     mountEl.querySelector("#v5RoutineScriptBtn")?.addEventListener("click", (ev) => { const found = scripts.find((s) => s.script_id === ev.currentTarget.dataset.routineSid); if (found) openSavedScript(found); });
     mountEl.querySelector("#v5RoutineDrillBtn")?.addEventListener("click", () => ctx.navigate("step3"));
+    mountEl.querySelectorAll("#v5SurveyCoverageStrip [data-pick-survey-topic]").forEach((el) => {
+      const pickTopic = () => {
+        const nextId = el.dataset.pickSurveyTopic; if (!nextId) return;
+        syncDraftInputs(); state = { ...state, draft: { ...state.draft, topicId: nextId } };
+        visibleQuestionCount = 2; selectedQuestionId = ""; loadTopicDrills(nextId, true).catch(() => {});
+      };
+      el.addEventListener("click", pickTopic);
+      el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pickTopic(); } });
+    });
 
     bindStep2DraftEvents(mountEl, {
       questionPicker, selectedQuestionId, getMode: () => state.mode,
