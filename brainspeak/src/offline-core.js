@@ -266,7 +266,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
 
   if (path === "/api/v1/health") {
     return {
-      status: "ok", version: "4.2.0", build: 420, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
+      status: "ok", version: "4.2.1", build: 421, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
       pipeline_diagnostics: {
         stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" },
         llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -278,7 +278,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/capabilities") {
     return {
-      version: "4.2.0", build: 420, offline_standalone: true,
+      version: "4.2.1", build: 421, offline_standalone: true,
       capabilities: {
         stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false },
         llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -433,7 +433,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/presets/surveys") return { gukrul: { topics: store.profile.selected_surveys }, fast10_prompts: OFFLINE_QUESTIONS.slice(1, 4), total_bank_questions: 220 };
   if (path.startsWith("/api/v1/scripts/")) return handleOfflineScriptRequest(path, body, store, saveStore);
-  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return { schema_version: 1, app_version: "4.2.0", exported_at_ms: Date.now(), profile: store.profile, cards: store.cards };
+  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return { schema_version: 1, app_version: "4.2.1", exported_at_ms: Date.now(), profile: store.profile, cards: store.cards };
   if (path.endsWith("/import") && path.startsWith("/api/v1/profile/")) {
     if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
     let imported = 0;

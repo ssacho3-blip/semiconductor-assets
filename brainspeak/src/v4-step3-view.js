@@ -4,7 +4,7 @@
 
 import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
-import { formatTopicLabelKo, isPhoneRoleplayQuestion } from "./v4-app-viewmodel.js";
+import { formatTopicLabelKo, isPhoneRoleplayQuestion, mapDrillRoleToStudioRole } from "./v4-app-viewmodel.js";
 
 export async function mountStep3View(mountEl, ctx) {
   const profileId = ctx.getProfileId();
@@ -135,7 +135,13 @@ export async function mountStep3View(mountEl, ctx) {
     mountEl.querySelector("#v4DrillToStep2Btn")?.addEventListener("click", () => {
       stopCallTimer();
       stopActiveSpeech();
-      ctx.navigate("step2", { prefillTopic: d?.topic_id || "home" });
+      ctx.navigate("step2", {
+        prefillTopic: d?.topic_id || "home",
+        prefillRole: mapDrillRoleToStudioRole(d?.combo_role),
+        prefillPromptEn: d?.prompt_en || "",
+        prefillPromptHintKo: d?.prompt_hint_ko || "",
+        prefillKeywords: Array.isArray(d?.keywords) ? d.keywords.slice(0, 4) : [],
+      });
     });
     mountEl.querySelector("#v4DrillNextBtn")?.addEventListener("click", () => {
       stopActiveSpeech();

@@ -7,6 +7,7 @@
 import { apiJson, escapeHtml, showToast } from "./api-client.js";
 import { stopActiveSpeech } from "./speech-playback.js";
 import { tokenizeBeat } from "./practice-tokenizer.js";
+import { buildStep2RoleOptions } from "./v4-app-viewmodel.js";
 
 /** Measure genuine active speech duration strictly from actual PCM16 WAV frames (20ms RMS >= 0.012) — zero inflation (P0-02). */
 export async function measureWavActiveSpeechMs(wavBlob) {
@@ -33,41 +34,53 @@ export async function measureWavActiveSpeechMs(wavBlob) {
   }
 }
 
-export const STUDIO_TOPICS = [
-  ["home", "집 · 거주지"],
-  ["cafe", "카페"],
-  ["work_office", "직장 · 사무실"],
-  ["business_trip", "출장"],
-  ["parks", "공원 산책"],
-  ["travel_domestic", "국내 여행"],
-  ["movies", "영화 감상"],
-  ["korea_industry", "돌발 · 한국 산업"],
-  ["recycling", "돌발 · 재활용"],
-  ["issue_ai_work", "이슈 · AI와 직장"],
-];
-
-export function buildStep2DraftLibraryHtml({ state, profileTargetGrade, scripts, visibleScripts, bedtimeOnly, personalCards }) {
+export function buildStep2DraftLibraryHtml({
+  state,
+  profileTargetGrade,
+  scripts,
+  visibleScripts,
+  bedtimeOnly,
+  personalCards,
+  topicOptions = [],
+  prefillContext = null,
+}) {
+  const safeTopics = Array.isArray(topicOptions) && topicOptions.length > 0
+    ? topicOptions
+    : [{ id: "home", labelKo: "집 · 거주지", fromDrill: false }];
+  const activeRole = state.draft.questionRole || "description";
+  const roleOptions = buildStep2RoleOptions(Boolean(prefillContext?.promptEn), activeRole);
   return `
     <div class="v4-grid">
       <section class="v4-card">
-        <h2>새 스크립트 (${escapeHtml(profileTargetGrade)})</h2>
+        <div class="row-wrap">
+          <h2>새 스크립트 (${escapeHtml(profileTargetGrade)})</h2>
+          <button type="button" id="v4GoStep1Btn" class="btn">서베이 주제 변경</button>
+        </div>
+        ${
+          prefillContext?.promptEn
+            ? `<div class="v4-fold" id="v4DraftPromptContext">
+                 <div class="badge badge-accent">연습문제 질문</div>
+                 <p>${escapeHtml(prefillContext.promptEn)}</p>
+                 ${prefillContext.promptHintKo ? `<div class="muted">${escapeHtml(prefillContext.promptHintKo)}</div>` : ""}
+               </div>`
+            : ""
+        }
         <div class="field-row">
-          <label for="v4TopicSelect">주제</label>
+          <label for="v4TopicSelect">주제 (내 서베이 선택)</label>
           <select id="v4TopicSelect">
-            ${STUDIO_TOPICS.map(
-              ([tid, label]) => `<option value="${tid}" ${state.draft.topicId === tid ? "selected" : ""}>${escapeHtml(label)}</option>`
-            ).join("")}
+            ${safeTopics
+              .map(
+                (t) => `<option value="${escapeHtml(t.id)}" ${state.draft.topicId === t.id ? "selected" : ""}>${escapeHtml(t.labelKo)}</option>`
+              )
+              .join("")}
           </select>
         </div>
         <div class="field-row">
           <label for="v4RoleSelect">질문 유형</label>
           <select id="v4RoleSelect">
-            <option value="description">묘사</option>
-            <option value="routine">루틴</option>
-            <option value="past">기억 경험</option>
-            <option value="compare">비교</option>
-            <option value="roleplay">롤플레이</option>
-            <option value="issue">사회 이슈</option>
+            ${roleOptions
+              .map(([val, label]) => `<option value="${val}" ${activeRole === val ? "selected" : ""}>${escapeHtml(label)}</option>`)
+              .join("")}
           </select>
         </div>
         <div class="field-row">

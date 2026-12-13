@@ -7,6 +7,7 @@ import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-clie
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import {
   evaluateSurveySelectionCount,
+  normalizeSurveyTopicId,
   SAMSUNG_PRESETS,
   SURVEY_SAFETY_RULES_KO,
 } from "./v4-app-viewmodel.js";
@@ -47,7 +48,7 @@ export async function mountStep1View(mountEl, ctx) {
     anchors = Array.isArray(anchorsRes?.anchors) ? anchorsRes.anchors : [];
   } catch { /* fallback defaults */ }
 
-  const selectedSet = new Set(profile.selected_surveys || ["home", "cafe"]);
+  const selectedSet = new Set((profile.selected_surveys || ["home", "cafe"]).map(normalizeSurveyTopicId).filter(Boolean));
 
   const render = () => {
     const surveyEval = evaluateSurveySelectionCount(Array.from(selectedSet));

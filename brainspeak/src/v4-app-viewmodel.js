@@ -82,9 +82,96 @@ export const TOPIC_LABELS_KO                                   = {
 };
 
 export function formatTopicLabelKo(topicId                           )         {
-  const key = String(topicId || "").trim().toLowerCase();
+  const key = normalizeSurveyTopicId(topicId);
   if (!key) return "일반 주제";
   return TOPIC_LABELS_KO[key] || key.replace(/_/g, " ");
+}
+
+export function normalizeSurveyTopicId(topicId                           )         {
+  const key = String(topicId || "").trim().toLowerCase();
+  if (key === "travel") return "travel_domestic";
+  return key;
+}
+
+export function mapDrillRoleToStudioRole(comboRole                           )         {
+  const r = String(comboRole || "").trim().toLowerCase();
+  if (r === "rp_ask" || r === "rp_problem" || r === "ask_eva" || r === "roleplay") return "roleplay";
+  if (r === "rp_past" || r === "past") return "past";
+  if (r === "compare") return "compare";
+  if (r === "issue") return "issue";
+  if (r === "routine") return "routine";
+  return "description";
+}
+
+const FALLBACK_SURVEY_IDS                    = ["home", "cafe", "parks", "travel_domestic"];
+const KNOWN_NON_SURVEY_IDS                      = new Set([
+  "korea_industry", "recycling", "weather", "health", "transportation",
+  "bank", "hotel", "restaurant", "issue_ai_work",
+]);
+
+/**
+ * Step 2 topic dropdown MUST reflect ONLY the user's Step 1 selected survey topics.
+ * Unexpected / roleplay / issue topics appear ONLY when arriving from a concrete Step 3/4 question context.
+ */
+export function buildStep2TopicOptions(
+  selectedSurveyIds                                      ,
+  corpusTopics                                                                                          ,
+  prefillTopicId
+)                     {
+  const byId = new Map                                               ();
+  for (const t of corpusTopics || []) {
+    const id = String(t?.topic_id || "").trim().toLowerCase();
+    if (!id) continue;
+    byId.set(id, { name_ko: String(t?.name_ko || "").trim(), category: String(t?.category || "").trim() });
+  }
+  const cleanLabel = (id        , fallbackPrefix = "")         => {
+    const meta = byId.get(id);
+    if (meta?.name_ko) {
+      const stripped = meta.name_ko.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+      return fallbackPrefix ? `${stripped} (${fallbackPrefix})` : stripped;
+    }
+    const base = formatTopicLabelKo(id);
+    return fallbackPrefix ? `${base} (${fallbackPrefix})` : base;
+  };
+
+  const normalizedSurveys           = [];
+  const seen = new Set        ();
+  const rawList = Array.isArray(selectedSurveyIds) && selectedSurveyIds.length > 0 ? selectedSurveyIds : FALLBACK_SURVEY_IDS;
+  for (const raw of rawList) {
+    const id = normalizeSurveyTopicId(raw);
+    if (!id || seen.has(id)) continue;
+    const meta = byId.get(id);
+    if ((meta && meta.category && meta.category !== "survey") || (!meta && KNOWN_NON_SURVEY_IDS.has(id))) continue;
+    seen.add(id);
+    normalizedSurveys.push(id);
+  }
+  const effectiveSurveys = normalizedSurveys.length > 0 ? normalizedSurveys : [...FALLBACK_SURVEY_IDS];
+  const out                     = effectiveSurveys.map((id) => ({
+    id,
+    labelKo: cleanLabel(id),
+    fromDrill: false,
+  }));
+
+  const preId = normalizeSurveyTopicId(prefillTopicId);
+  if (preId && !out.some((item) => item.id === preId)) {
+    const meta = byId.get(preId);
+    const isNonSurvey = (meta?.category && meta.category !== "survey") || (!meta && KNOWN_NON_SURVEY_IDS.has(preId));
+    out.unshift({ id: preId, labelKo: cleanLabel(preId, isNonSurvey ? "연습문제" : ""), fromDrill: true });
+  }
+  return out;
+}
+
+export function buildStep2RoleOptions(isDrillPrefill         , activeRole                )                     {
+  const base                     = [
+    ["description", "묘사"],
+    ["routine", "루틴"],
+    ["past", "기억 경험"],
+    ["compare", "비교"],
+  ];
+  const role = String(activeRole || "").trim().toLowerCase();
+  if (isDrillPrefill || role === "roleplay") base.push(["roleplay", "롤플레이"]);
+  if (isDrillPrefill || role === "issue") base.push(["issue", "사회 이슈"]);
+  return base;
 }
 
 export function formatVoiceEngineKo(engine                           )         {
