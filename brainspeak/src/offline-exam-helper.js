@@ -175,8 +175,19 @@ export function buildOfflineExamQuestionsFromCorpus(
   const rp = pickRoleplayTriple(pack.drills, seed);
   const adv = [];
   if (total === 15) {
-    if (advCompare.length > 0) adv.push(advCompare[Math.abs(seed) % advCompare.length]);
-    if (advIssue.length > 0) adv.push(advIssue[Math.abs(seed) % advIssue.length]);
+    const issueByTopic = new Map();
+    for (const q of advIssue) {
+      const k = String(q.tid || "");
+      if (!issueByTopic.has(k)) issueByTopic.set(k, q);
+    }
+    const paired = advCompare.filter((c) => issueByTopic.has(String(c.tid || ""))).map((c) => [c, issueByTopic.get(String(c.tid || ""))]);
+    if (paired.length > 0) {
+      const [cPick, iPick] = paired[Math.abs(seed) % paired.length];
+      adv.push(cPick, iPick);
+    } else {
+      if (advCompare.length > 0) adv.push(advCompare[Math.abs(seed) % advCompare.length]);
+      if (advIssue.length > 0) adv.push(advIssue[Math.abs(seed) % advIssue.length]);
+    }
   }
 
   for (const d of [...s1, ...s2, ...u1, ...rp, ...adv]) {
@@ -252,8 +263,8 @@ export function buildOfflineExamReportSummary(sess) {
 
   const gradeNotice =
     recordedCount > 0
-      ? `오프라인 녹음 ${recordedCount}/${answered}문항 저장됨 · 평균 실제 발화 ${avgActiveSec}초 (등급·STT 채점은 Mac 서버 연결 시 자동 분석)`
-      : "오프라인 규칙 진단 (예상 등급 미산출 · Mac 서버 연결 시 Whisper/LLM 정밀 분석)";
+      ? `오프라인 녹음 ${recordedCount}/${answered}문항 저장됨 · 평균 실제 발화 ${avgActiveSec}초 (정밀 등급·STT 채점은 AI 서버 연결 시 자동 분석)`
+      : "오프라인 규칙 진단 (예상 등급 미산출 · AI 서버 연결 시 정밀 분석)";
 
   return {
     top_deductions: topDeductions,

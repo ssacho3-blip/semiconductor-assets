@@ -31,8 +31,8 @@ import {
   syncPendingOfflineChangesToServer,
 } from "./v4-sync-backup.js";
 
-const APP_VERSION_NAME = "5.1.0";
-const APP_BUILD_CODE = 510;
+const APP_VERSION_NAME = "5.2.0";
+const APP_BUILD_CODE = 520;
 
 function readNativeOtaStatus() {
   if (!isNativeAndroidShell()) return null;

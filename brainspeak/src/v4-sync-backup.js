@@ -13,19 +13,13 @@ import {
   saveOfflinePracticeLedgerStrict,
 } from "./v4-migration.js";
 
-export function buildOfflineV4Export(profile, legacyCards = [], appVersion = "5.0.0") {
-  const userScripts = loadMirroredScripts().filter((s) => s && !s.deleted_at_ms);
-  const personalCards = loadMirroredPersonalCards().filter((c) => c && !c.deleted_at_ms);
-  const practiceLedger = loadOfflinePracticeLedger();
+export function buildOfflineV4Export(profile, legacyCards = [], appVersion = "5.2.0") {
   return {
-    schema_version: 2,
-    app_version: appVersion,
-    exported_at_ms: Date.now(),
-    profile: profile || {},
-    cards: Array.isArray(legacyCards) ? legacyCards : [],
-    user_scripts: userScripts,
-    personal_cards: personalCards,
-    practice_ledger: practiceLedger,
+    schema_version: 2, app_version: appVersion, exported_at_ms: Date.now(),
+    profile: profile || {}, cards: Array.isArray(legacyCards) ? legacyCards : [],
+    user_scripts: loadMirroredScripts().filter((s) => s && !s.deleted_at_ms),
+    personal_cards: loadMirroredPersonalCards().filter((c) => c && !c.deleted_at_ms),
+    practice_ledger: loadOfflinePracticeLedger(),
   };
 }
 
@@ -127,6 +121,25 @@ function markScriptConflict(scriptId, flag) {
   saveMirroredScriptsStrict(latest);
 }
 
+const ALLOWED_SCRIPT_ORIGINS = new Set(["legacy", "manual", "ai", "import"]);
+function normalizeScriptOrigin(raw) {
+  const v = String(raw || "manual").trim().toLowerCase();
+  if (ALLOWED_SCRIPT_ORIGINS.has(v)) return v;
+  return v.includes("ai") ? "ai" : "manual";
+}
+
+export function mirrorProfileReadThrough(profileObj) {
+  if (typeof window === "undefined" || !profileObj || typeof profileObj !== "object") return;
+  try {
+    const raw = window.localStorage.getItem("brainspeak_offline_store_v21");
+    if (!raw) return;
+    const store = JSON.parse(raw);
+    if (!store || typeof store !== "object") return;
+    store.profile = { ...(store.profile || {}), ...profileObj };
+    window.localStorage.setItem("brainspeak_offline_store_v21", JSON.stringify(store));
+  } catch { /* ignore */ }
+}
+
 let syncInFlight = false;
 
 export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, isOfflineFn) {
@@ -175,7 +188,7 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
           reusable_topics: Array.isArray(s.reusable_topics) ? s.reusable_topics : [],
           main_point_en: s.main_point_en || "",
           natural_script_en: s.natural_script_en,
-          origin: s.origin || "manual",
+          origin: normalizeScriptOrigin(s.origin),
           delivery: s.delivery || null,
         };
         let ack = null;
@@ -224,13 +237,20 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
         }
         if (isRealServerScriptAck(ack)) {
           const ackRev = Number(ack.revision || 1);
-          reconcileScriptByCompareAndClear(
-            s.script_id,
-            snapTs,
-            { ...ack, _serverRevision: ackRev, _syncPending: false, _syncConflict: false },
-            { script_id: ack.script_id, _serverRevision: ackRev }
-          );
-          pushedScripts += 1;
+          let latestSchedule = ack.schedule;
+          const remainingPr = [];
+          for (const pr of (Array.isArray(s._pendingPractices) ? s._pendingPractices : [])) {
+            if (typeof isOfflineFn === "function" && isOfflineFn()) { remainingPr.push(pr); continue; }
+            try {
+              const pAck = await apiJsonFn(`/api/v1/profile/${profileId}/scripts/${encodeURIComponent(ack.script_id)}/practices`, { method: "POST", body: JSON.stringify({ ...pr, script_revision: ackRev }) }, profileId);
+              if (!(typeof isOfflineFn === "function" && isOfflineFn()) && pAck && (pAck.schedule || pAck.practice_id || pAck.idempotent_replay === true)) {
+                if (pAck.schedule) latestSchedule = pAck.schedule;
+              } else remainingPr.push(pr);
+            } catch { remainingPr.push(pr); }
+          }
+          const hasRemPr = remainingPr.length > 0;
+          reconcileScriptByCompareAndClear(s.script_id, snapTs, { ...ack, schedule: latestSchedule || ack.schedule, _serverRevision: ackRev, _syncPending: hasRemPr, _syncConflict: false, _scheduleDirty: hasRemPr, _pendingPractices: remainingPr }, { script_id: ack.script_id, _serverRevision: ackRev });
+          if (hasRemPr) failedCount += 1; else pushedScripts += 1;
         } else {
           failedCount += 1;
         }
@@ -292,13 +312,19 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
           }
         }
         if (isRealServerCardAck(ack)) {
-          reconcileCardByCompareAndClear(
-            c.card_id,
-            snapTs,
-            { ...ack.card, _serverSynced: true, _syncPending: false },
-            { card_id: ack.card.card_id }
-          );
-          pushedCards += 1;
+          let finalCard = ack.card;
+          const remainingRevs = [];
+          for (const rv of (Array.isArray(c._pendingReviews) ? c._pendingReviews : [])) {
+            if (typeof isOfflineFn === "function" && isOfflineFn()) { remainingRevs.push(rv); continue; }
+            try {
+              const rAck = await apiJsonFn(`/api/v1/profile/${profileId}/personal-cards/${encodeURIComponent(finalCard.card_id)}/review`, { method: "POST", body: JSON.stringify({ rating: Number(rv.rating || 3), review_id: rv.review_id }) }, profileId);
+              if (!(typeof isOfflineFn === "function" && isOfflineFn()) && isRealServerCardAck(rAck)) finalCard = rAck.card;
+              else remainingRevs.push(rv);
+            } catch { remainingRevs.push(rv); }
+          }
+          const hasRemRev = remainingRevs.length > 0;
+          reconcileCardByCompareAndClear(c.card_id, snapTs, { ...finalCard, _serverSynced: !hasRemRev, _syncPending: hasRemRev, _pendingReviews: remainingRevs }, { card_id: finalCard.card_id });
+          if (hasRemRev) failedCount += 1; else pushedCards += 1;
         } else {
           failedCount += 1;
         }
@@ -319,9 +345,9 @@ export function listConflictedScripts() {
 export function buildConflictBannerHtml(conflicts, escFn) {
   if (!Array.isArray(conflicts) || conflicts.length === 0) return "";
   return conflicts.map((s) => (
-    `<div class="v4-card" style="margin-top:8px;border-color:var(--warn);">`
+    `<div class="v4-card v5-conflict-card mt-8">`
     + `<div class="small"><strong>동기화 충돌 (409):</strong> ${escFn(s.title || s.script_id)}</div>`
-    + `<div class="row-wrap" style="margin-top:6px;">`
+    + `<div class="row-wrap mt-6">`
     + `<button type="button" class="btn small-btn v5-conflict-btn" data-sid="${escFn(s.script_id)}" data-strat="keep_local">내 기기 유지</button>`
     + `<button type="button" class="btn small-btn v5-conflict-btn" data-sid="${escFn(s.script_id)}" data-strat="use_server">서버 적용</button>`
     + `<button type="button" class="btn small-btn v5-conflict-btn" data-sid="${escFn(s.script_id)}" data-strat="save_copy">사본 저장</button>`

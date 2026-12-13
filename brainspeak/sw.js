@@ -1,4 +1,4 @@
-const CACHE_NAME = "brainspeak-v5.1.0-static";
+const CACHE_NAME = "brainspeak-v5.2.0-static";
 const CACHE_PREFIX = "brainspeak-";
 
 // Mandatory core app shell & V4 modules: installation MUST fail cleanly if any core asset fails to cache (P0-05).
@@ -44,8 +44,10 @@ const CORE_ASSETS = [
   "./src/v4-step2-draft-panel.js",
   "./src/v4-step2-drawers.js",
   "./src/v4-step2-practice-panel.js",
+  "./src/v4-step2-voice-coach.js",
   "./src/v4-step2-view.js",
   "./src/v4-step3-view.js",
+  "./src/v4-step4-history-panel.js",
   "./src/v4-step4-report-panel.js",
   "./src/v4-step4-view.js",
   "./src/v4-settings-drawer.js",

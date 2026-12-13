@@ -366,3 +366,27 @@ input[type="text"], input[type="date"], select {
   .topbar { padding: 8px 12px; }
   .util-btn { padding: 6px 9px; font-size: 12px; }
 }
+
+/* V5.2 Full Report, Routine Banner, Prosody Pure-CSP & Conflict Classes */
+.mt-6 { margin-top: 6px; }
+.mb-6 { margin-bottom: 6px; }
+.small { font-size: 12px; }
+.small-btn { font-size: 12px; padding: 5px 10px; }
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-block; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+.chip-warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.chip-good { background: var(--good-soft); border-color: var(--good); color: var(--good); }
+.prosody-box { padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.prosody-svg { display: block; background: rgba(15, 23, 42, 0.45); border-radius: 8px; border: 1px solid var(--border); }
+.v5-conflict-card { border-color: var(--warn); }
+.v5-routine-banner { margin-bottom: 12px; border-color: var(--accent); }
+.v5-grade-pill { font-size: 13px; padding: 4px 10px; }
+.v5-metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.v5-metric-card { padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); }
+.v5-metric-val { display: block; font-size: 18px; margin-top: 4px; color: var(--ink); }
+.v5-q-detail { padding: 8px 4px 4px; }
+.v5-imp-list { margin: 6px 0 0 18px; padding: 0; font-size: 13px; color: var(--ink-2); }
+.v5-rewrite-box { padding: 8px 10px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--accent); font-size: 13px; }
+.v5-history-list { display: flex; flex-direction: column; gap: 8px; }
+.v5-history-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }

@@ -3,9 +3,11 @@
  * Preserves legacy `voxprep_api_base` -> `brainspeak_api_base` one-time migration (Hard Invariant #5).
  */
 
+import { IS_CUSTOMER_EDITION, STUDIO_TAILSCALE_URL } from "./edition-config.js";
 import { handleOfflineApiRequest } from "./offline-core.js";
 import { loadOfflineCorpusPack, tryHandleOfflineV4Route } from "./offline-v4-router.js";
 import { mirrorPersonalCardsReadThrough, mirrorScriptsReadThrough } from "./v4-migration.js";
+import { mirrorProfileReadThrough } from "./v4-sync-backup.js";
 import {
   broadcastSyncEvent,
   enqueueOutboxEntry,
@@ -21,6 +23,8 @@ const SILENT_MODE_KEY = "brainspeak_silent_commute";
 let offlineFallbackActive = false;
 let cachedCapabilities = null;
 let inMemorySilentMode = null;
+let profileMirrorGen = 0;
+export function bumpProfileMirrorGen() { profileMirrorGen += 1; return profileMirrorGen; }
 
 export function syncSilentModeInMemory(enabled) {
   const flag = Boolean(enabled);
@@ -88,9 +92,10 @@ export function getApiBaseUrl() {
       window.localStorage.removeItem(LEGACY_API_BASE_KEY);
       return migrated;
     }
-  } catch {
-    // Ignore storage restriction
-  }
+    if (!IS_CUSTOMER_EDITION && STUDIO_TAILSCALE_URL && isNativeAndroidShell() && window.localStorage.getItem("brainspeak_api_base_explicit_empty") !== "1") {
+      return STUDIO_TAILSCALE_URL.replace(/\/+$/, "");
+    }
+  } catch { /* ignore */ }
   return "";
 }
 
@@ -114,15 +119,13 @@ export function setApiBaseUrl(url) {
   const validated = validateApiBaseUrl(url);
   try {
     if (!validated) {
-      window.localStorage.removeItem(API_BASE_STORAGE_KEY);
-      window.localStorage.removeItem(LEGACY_API_BASE_KEY);
+      window.localStorage.removeItem(API_BASE_STORAGE_KEY); window.localStorage.removeItem(LEGACY_API_BASE_KEY);
+      window.localStorage.setItem("brainspeak_api_base_explicit_empty", "1");
     } else {
-      window.localStorage.setItem(API_BASE_STORAGE_KEY, validated);
-      window.localStorage.removeItem(LEGACY_API_BASE_KEY);
+      window.localStorage.setItem(API_BASE_STORAGE_KEY, validated); window.localStorage.removeItem(LEGACY_API_BASE_KEY);
+      window.localStorage.removeItem("brainspeak_api_base_explicit_empty");
     }
-  } catch {
-    // Ignore
-  }
+  } catch { /* ignore */ }
   return getApiBaseUrl();
 }
 
@@ -137,12 +140,7 @@ export function getApiToken() {
 
 export function setApiToken(token) {
   const clean = String(token || "").trim();
-  try {
-    if (!clean) window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
-    else window.localStorage.setItem(API_TOKEN_STORAGE_KEY, clean);
-  } catch {
-    // Ignore
-  }
+  try { if (!clean) window.localStorage.removeItem(API_TOKEN_STORAGE_KEY); else window.localStorage.setItem(API_TOKEN_STORAGE_KEY, clean); } catch { /* ignore */ }
   return getApiToken();
 }
 
@@ -169,7 +167,18 @@ export function buildWebSocketUrl(path, singleUseTicket = "") {
 }
 
 function isNetworkError(err) {
-  return err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(String(err?.message || ""));
+  return err instanceof TypeError || err?.name === "AbortError" || /Failed to fetch|NetworkError|Load failed|timeout|aborted/i.test(String(err?.message || ""));
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+  if (typeof AbortController === "undefined" || options?.signal) return fetch(url, options);
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(tid);
+  }
 }
 
 async function dispatchOfflineJson(path, opts) {
@@ -185,31 +194,36 @@ async function dispatchOfflineJson(path, opts) {
   return handleOfflineApiRequest(path, opts);
 }
 
-function mirrorOnlineReadThrough(path, method, data) {
-  if (String(method || "GET").toUpperCase() !== "GET" || !data) return;
-  // P0-03: Only mirror UNFILTERED collection GETs; never overwrite mirror with filtered subsets
-  if (/^\/api\/v1\/profile\/[^/]+\/scripts$/.test(path) && Array.isArray(data.scripts)) {
-    mirrorScriptsReadThrough(data.scripts);
-  } else if (/^\/api\/v1\/profile\/[^/]+\/personal-cards$/.test(path) && Array.isArray(data.cards)) {
-    mirrorPersonalCardsReadThrough(data.cards);
+function mirrorOnlineReadThrough(path, method, data, capturedProfileGen) {
+  const m = String(method || "GET").toUpperCase();
+  if (!data) return;
+  if ((m === "GET" || m === "PUT") && /^\/api\/v1\/profile\/[^/]+$/.test(path) && data.profile_id) {
+    if (capturedProfileGen === profileMirrorGen) mirrorProfileReadThrough(data);
+    return;
   }
+  if (m !== "GET") return;
+  if (/^\/api\/v1\/profile\/[^/]+\/scripts$/.test(path) && Array.isArray(data.scripts)) mirrorScriptsReadThrough(data.scripts);
+  else if (/^\/api\/v1\/profile\/[^/]+\/personal-cards$/.test(path) && Array.isArray(data.cards)) mirrorPersonalCardsReadThrough(data.cards);
 }
 
 export async function apiJson(path, opts = {}, profileId = "owner_dogfooding") {
   const { headers: extraHeaders, ...restOpts } = opts;
+  const isProfileReq = /^\/api\/v1\/profile\/[^/]+$/.test(path);
+  const reqProfileGen = isProfileReq ? ++profileMirrorGen : profileMirrorGen;
   if (isStaticHostedOrigin() && !getApiBaseUrl()) {
     offlineFallbackActive = true;
     return dispatchOfflineJson(path, opts);
   }
   try {
     const isForm = typeof FormData !== "undefined" && restOpts.body instanceof FormData;
-    const res = await fetch(buildApiUrl(path), {
+    const timeoutMs = /preview|grade-variants|exams|instant-coach|prosody|stt/.test(path) || isForm ? 25000 : 8000;
+    const res = await fetchWithTimeout(buildApiUrl(path), {
       ...restOpts,
       headers: {
         ...(isForm ? {} : { "Content-Type": "application/json" }),
         ...buildAuthHeaders(profileId, extraHeaders),
       },
-    });
+    }, timeoutMs);
     let data;
     try {
       data = await res.json();
@@ -224,11 +238,12 @@ export async function apiJson(path, opts = {}, profileId = "owner_dogfooding") {
       throw err;
     }
     offlineFallbackActive = false;
-    mirrorOnlineReadThrough(path, restOpts.method || "GET", data);
+    mirrorOnlineReadThrough(path, restOpts.method || "GET", data, reqProfileGen);
     return data;
   } catch (err) {
     if (isNetworkError(err)) {
       offlineFallbackActive = true;
+      if (isProfileReq && String(restOpts.method || "GET").toUpperCase() === "PUT") profileMirrorGen += 1;
       return dispatchOfflineJson(path, opts);
     }
     throw err;
@@ -241,11 +256,11 @@ async function apiFormWithMeta(path, formData, profileId = "owner_dogfooding") {
     return { data: handleOfflineApiRequest(path, { method: "POST", body: formData }), deliveredOnline: false };
   }
   try {
-    const res = await fetch(buildApiUrl(path), {
+    const res = await fetchWithTimeout(buildApiUrl(path), {
       method: "POST",
       headers: buildAuthHeaders(profileId),
       body: formData,
-    });
+    }, 25000);
     let data;
     try {
       data = await res.json();
@@ -347,11 +362,11 @@ export async function flushPendingOutbox(profileId = "owner_dogfooding") {
         fd.append("request_id", item.attempt_id);
         for (const [k, v] of Object.entries(item.fields || {})) fd.append(k, String(v));
         if (item.wav_blob) fd.append("audio", item.wav_blob, `${item.attempt_id}.wav`);
-        const res = await fetch(buildApiUrl(item.path), {
+        const res = await fetchWithTimeout(buildApiUrl(item.path), {
           method: "POST",
           headers: buildAuthHeaders(item.profile_id || profileId),
           body: fd,
-        });
+        }, 15000);
         if (res.ok) {
           const ack = await res.json().catch(() => null);
           if (isVerifiedPositiveAck(ack)) {

@@ -59,7 +59,7 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "5.1.0";
+    const ver = capRes?.version || "5.2.0";
     if (IS_CUSTOMER_EDITION) {
       el.textContent = isByokActive() ? `v${ver} · BYOK AI` : `v${ver} · 온디바이스`;
       return;
@@ -67,7 +67,7 @@ async function refreshCapabilitiesFooter() {
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = IS_CUSTOMER_EDITION ? "v5.1.0 · 온디바이스" : "v5.1.0 · 오프라인";
+    el.textContent = IS_CUSTOMER_EDITION ? "v5.2.0 · 온디바이스" : "v5.2.0 · 오프라인";
   }
 }
 
@@ -170,7 +170,35 @@ async function bootstrap() {
   } catch { /* ignore */ }
 
   document.querySelectorAll("[data-nav]").forEach((btn) => {
-    btn.addEventListener("click", () => mountRoute(btn.dataset.nav));
+    btn.addEventListener("click", () => {
+      if (window.__bsActiveExamRunning && btn.dataset.nav !== "step4") {
+        if (typeof window.confirm === "function" && !window.confirm("진행 중인 모의고사가 있습니다. 종료하고 이동할까요?")) return;
+      }
+      mountRoute(btn.dataset.nav);
+    });
+  });
+
+  window.__bsHandleNativeBack = () => {
+    if (settingsOpen || analyticsOpen) {
+      mountRoute(activeRoute);
+      return true;
+    }
+    if (window.__bsActiveExamRunning) {
+      if (typeof window.confirm === "function" && window.confirm("진행 중인 모의고사를 종료하고 나가시겠습니까?")) {
+        window.__bsActiveExamRunning = false;
+        mountRoute("step2");
+      }
+      return true;
+    }
+    return false;
+  };
+
+  window.addEventListener("brainspeak:audio-becoming-noisy", () => {
+    stopActiveSpeech();
+    showToast("오디오 출력(이어폰) 연결이 변경되어 재생을 일시정지했습니다.", "warn");
+  });
+  window.addEventListener("pagehide", () => {
+    try { window?.BrainSpeakNative?.setKeepScreenOn?.(false); } catch { /* ignore */ }
   });
 
   $("silentCommuteBtn")?.addEventListener("click", () => {

@@ -37,19 +37,28 @@ export async function mountStep3View(mountEl, ctx) {
   let coachBusy = false;
   let liveCallLog = [];
   let wsSession = null;
+  let wsTurnNo = 0;
+  let ttsQueue = [];
+  let ttsPlaying = false;
   let speechListener = null;
   const recorder = new MicrophoneRecorder();
 
-  const clearDrillAudio = () => {
+  const drainTtsQueue = (myGen) => {
+    if (ttsPlaying || ttsQueue.length === 0 || getSilentCommuteMode() || !isCurrent() || myGen !== drillRecGen) return;
+    ttsPlaying = true;
+    const nextText = ttsQueue.shift();
+    speakEnglishText(nextText, 1.0, () => {
+      ttsPlaying = false;
+      drainTtsQueue(myGen);
+    });
+  };
+
+  const clearDrillAudio = (keepWs = false) => {
     drillRecGen += 1;
-    if (speechListener) {
-      window.removeEventListener("brainspeak:native-speech-result", speechListener);
-      speechListener = null;
-    }
-    if (wsSession) {
-      wsSession.close();
-      wsSession = null;
-    }
+    ttsQueue = [];
+    ttsPlaying = false;
+    if (speechListener) { window.removeEventListener("brainspeak:native-speech-result", speechListener); speechListener = null; }
+    if (!keepWs && wsSession) { wsSession.close(); wsSession = null; wsTurnNo = 0; liveCallLog = []; }
     if (drillAudioEl) {
       try { drillAudioEl.pause(); drillAudioEl.onended = null; drillAudioEl.onerror = null; } catch { /* ignore */ }
       drillAudioEl = null;
@@ -60,21 +69,17 @@ export async function mountStep3View(mountEl, ctx) {
     drillAudioUrl = null;
     coachResult = null;
     coachBusy = false;
-    liveCallLog = [];
     if (recorder.isRecording) recorder.stop().catch(() => {});
     drillRecording = false;
   };
 
   const stopCallTimer = () => {
-    if (callTimer) {
-      clearInterval(callTimer);
-      callTimer = null;
-    }
+    if (callTimer) { clearInterval(callTimer); callTimer = null; }
     callSeconds = 0;
   };
 
   const loadDrills = async () => {
-    const params = new URLSearchParams({ limit: "40" });
+    const params = new URLSearchParams({ limit: "100" });
     if (comboFilter) params.set("combo_type", comboFilter);
     if (topicFilter) params.set("topic_id", topicFilter);
     const res = await apiJson(`/api/v1/profile/${profileId}/drills?${params.toString()}`, {}, profileId).catch(() => ({ drills: [] }));
@@ -160,6 +165,7 @@ export async function mountStep3View(mountEl, ctx) {
             ${isPhone && !IS_CUSTOMER_EDITION ? `<button type="button" id="v4DrillLiveCallBtn" class="btn btn-primary">${wsSession ? "통화 종료" : "실시간 통화 응답"}</button>` : ""}
             <button type="button" id="v4DrillHintBtn" class="btn">${hintOpen ? "힌트 닫기" : "힌트 보기"}</button>
             <button type="button" id="v4DrillToStep2Btn" class="btn">스크립트 만들기</button>
+            <button type="button" id="v4DrillPrevBtn" class="btn" ${drills.length <= 1 ? "disabled" : ""}>이전 문제</button>
             <button type="button" id="v4DrillNextBtn" class="btn btn-good">다음 문제</button>
           </div>
 
@@ -216,7 +222,7 @@ export async function mountStep3View(mountEl, ctx) {
       const myGen = (drillRecGen += 1);
       if (!drillRecording) {
         stopActiveSpeech();
-        clearDrillAudio();
+        clearDrillAudio(Boolean(wsSession));
         const startGen = (drillRecGen += 1);
         try {
           await recorder.start({ sessionId: `drill_${d?.question_id || idx}`, questionNo: 1, persist: false });
@@ -244,6 +250,16 @@ export async function mountStep3View(mountEl, ctx) {
             if (!isCurrent() || myGen !== drillRecGen) return;
             coachBusy = false;
             coachResult = res;
+            if (wsSession && res?.transcript) {
+              wsTurnNo += 1;
+              liveCallLog.push(`나: ${res.transcript}`);
+              wsSession.sendTurn({
+                transcript: res.transcript,
+                topic_id: d?.topic_id || "home",
+                role: d?.combo_role || "rp_ask",
+                turn_no: wsTurnNo,
+              });
+            }
             render();
           }
         } catch (err) {
@@ -257,6 +273,15 @@ export async function mountStep3View(mountEl, ctx) {
     mountEl.querySelector("#v4DrillDictateBtn")?.addEventListener("click", () => {
       if (getSilentCommuteMode()) { showToast("무음 모드에서는 음성 입력을 실행하지 않습니다.", "warn"); return; }
       const myGen = (drillRecGen += 1);
+      const runDictatedCoach = async (tr) => {
+        coachBusy = true;
+        render();
+        const res = await evaluateStep3Recording({ wavBlob: null, transcript: tr, drill: d, profileId });
+        if (!isCurrent() || myGen !== drillRecGen) return;
+        coachBusy = false;
+        coachResult = res || buildLocalKeywordCoachResult(tr, d);
+        render();
+      };
       if (isNativeAndroidShell() && typeof window.BrainSpeakNative?.startNativeSpeechInput === "function") {
         if (speechListener) window.removeEventListener("brainspeak:native-speech-result", speechListener);
         speechListener = (ev) => {
@@ -264,10 +289,7 @@ export async function mountStep3View(mountEl, ctx) {
           speechListener = null;
           if (!isCurrent() || myGen !== drillRecGen) return;
           const tr = String(ev?.detail?.transcript || "").trim();
-          if (tr) {
-            coachResult = buildLocalKeywordCoachResult(tr, d);
-            render();
-          }
+          if (tr) runDictatedCoach(tr);
         };
         window.addEventListener("brainspeak:native-speech-result", speechListener);
         window.BrainSpeakNative.startNativeSpeechInput("en-US");
@@ -279,10 +301,7 @@ export async function mountStep3View(mountEl, ctx) {
       rec.lang = "en-US";
       rec.onresult = (ev) => {
         const tr = String(ev?.results?.[0]?.[0]?.transcript || "").trim();
-        if (isCurrent() && myGen === drillRecGen && tr) {
-          coachResult = buildLocalKeywordCoachResult(tr, d);
-          render();
-        }
+        if (isCurrent() && myGen === drillRecGen && tr) runDictatedCoach(tr);
       };
       rec.start();
     });
@@ -313,24 +332,33 @@ export async function mountStep3View(mountEl, ctx) {
         return;
       }
       const myGen = drillRecGen;
+      wsTurnNo = 1;
+      ttsQueue = [];
+      ttsPlaying = false;
       liveCallLog = ["상대방 응답 연결 중..."];
       render();
+      const firstLine = coachResult?.transcript || (d?.combo_role === "rp_problem"
+        ? "Hi, I'm calling because an unexpected problem came up and I need to discuss alternatives."
+        : "Hello, I'm calling to ask a few questions about this.");
       const session = await createStreamingRoleplaySession({
         profileId,
         initialTurn: {
-          transcript: coachResult?.transcript || d?.prompt_en || "Hello, I am calling about my reservation.",
+          transcript: firstLine,
           topic_id: d?.topic_id || "home",
           role: d?.combo_role || "rp_ask",
-          turn_no: 1,
+          turn_no: wsTurnNo,
         },
         onChunk: (msg) => {
           if (!isCurrent() || myGen !== drillRecGen) return;
           if (liveCallLog[0] === "상대방 응답 연결 중...") liveCallLog = [];
-          liveCallLog.push(msg.text || "");
+          if (msg.text) {
+            liveCallLog.push(`상대방: ${msg.text}`);
+            ttsQueue.push(msg.text);
+            drainTtsQueue(myGen);
+          }
           render();
-          if (!getSilentCommuteMode() && msg.text) speakEnglishText(msg.text, 1.0);
         },
-        onDone: () => { if (isCurrent()) showToast("실시간 롤플레이 응답 완료", "good"); },
+        onDone: () => { if (isCurrent()) showToast("상대방 응답 완료 — '즉석 녹음'으로 다음 턴을 이어 말하세요!", "good"); },
         onError: () => {
           if (!isCurrent()) return;
           wsSession = null;
@@ -368,12 +396,15 @@ export async function mountStep3View(mountEl, ctx) {
         prefillKeywords: Array.isArray(d?.keywords) ? d.keywords.slice(0, 4) : [],
       });
     });
+    mountEl.querySelector("#v4DrillPrevBtn")?.addEventListener("click", () => {
+      stopActiveSpeech(); clearDrillAudio();
+      if (drills.length > 0) idx = (idx - 1 + drills.length) % drills.length;
+      hintOpen = false; render();
+    });
     mountEl.querySelector("#v4DrillNextBtn")?.addEventListener("click", () => {
-      stopActiveSpeech();
-      clearDrillAudio();
+      stopActiveSpeech(); clearDrillAudio();
       if (drills.length > 0) idx = (idx + 1) % drills.length;
-      hintOpen = false;
-      render();
+      hintOpen = false; render();
     });
   };
 

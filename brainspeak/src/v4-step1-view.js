@@ -138,10 +138,18 @@ export async function mountStep1View(mountEl, ctx) {
     const groupedSections = groupSurveyTopicsByOfficialSection(topics);
     const secMap = new Map(surveyEval.sections.map((s) => [s.id, s]));
     const currentAnchor = anchors.find((a) => a.grade_band === activeAnchorGrade) || anchors[0] || null;
+    const ddayBadge = (() => {
+      if (!profile.exam_dday_ymd) return "";
+      const diffDays = Math.ceil((new Date(`${profile.exam_dday_ymd}T00:00:00`).getTime() - Date.now()) / 86400000);
+      if (!Number.isFinite(diffDays)) return "";
+      if (diffDays <= 0) return `<span class="badge badge-crit">D-Day · 최종 리허설</span>`;
+      const dailyTarget = diffDays <= 10 ? 3 : diffDays <= 21 ? 2 : 1;
+      return `<span class="badge badge-accent">D-${diffDays} · 하루 ${dailyTarget}스크립트 권장</span>`;
+    })();
     mountEl.innerHTML = `
       <div class="v4-grid">
         <section class="v4-card">
-          <h2>목표 등급 · D-Day</h2>
+          <div class="analytics-head"><h2>목표 등급 · D-Day</h2>${ddayBadge}</div>
           <div class="field-row">
             <label for="v4PresetSelect">목표 프리셋</label>
             <select id="v4PresetSelect">

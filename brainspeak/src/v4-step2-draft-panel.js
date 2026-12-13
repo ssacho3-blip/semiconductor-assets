@@ -318,8 +318,9 @@ export async function previewAndSaveScript(profileId, targetGrade, { topicId, ro
     method: "POST",
     body: JSON.stringify({
       title: (byokDraft?.title || anchor).slice(0, 48), topic_id: topicId, question_role: role, target_grade: preview.target_grade || targetGrade,
-      personal_anchor_cue: anchor, keywords: kws, main_point_en: preview.main_point_en || "",
-      natural_script_en: naturalScriptEn, origin: byokDraft ? "byok_ai" : (preview.origin || "manual"), rag: preview.rag || null, delivery,
+      personal_anchor_cue: anchor, keywords: kws, reusable_topics: Array.isArray(preview.reusable_topics) ? preview.reusable_topics : [],
+      main_point_en: preview.main_point_en || "",
+      natural_script_en: naturalScriptEn, origin: byokDraft ? "ai" : (preview.origin || "manual"), rag: preview.rag || null, delivery,
     }),
   }, profileId);
 }
@@ -383,28 +384,17 @@ export async function toggleDraftVoiceRecording(ctx) {
     }, 35000);
     setDraftRecording(true);
     render();
-    const started = Boolean(window.BrainSpeakNative.startNativeSpeechInput("en-US"));
-    if (!started) {
-      cleanupNative();
-      setDraftRecording(false);
-      render();
-      showToast("이 기기에 음성 인식 서비스가 설치되어 있지 않습니다. 키보드 마이크를 사용해 주세요.", "warn");
-    }
+    const started = Boolean(window.BrainSpeakNative.startNativeSpeechInput("ko-KR"));
+    if (!started) { cleanupNative(); setDraftRecording(false); render(); showToast("이 기기에 음성 인식 서비스가 설치되어 있지 않습니다.", "warn"); }
     return;
   }
 
-  // Path B: Browser Web SpeechRecognition (Desktop Chrome/Edge)
   const SpeechRec = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
-  if (!SpeechRec) {
-    showToast("이 기기에서는 브라우저 음성 받아쓰기를 지원하지 않습니다. 키보드 마이크나 추천 칩을 사용해 주세요.", "warn");
-    return;
-  }
+  if (!SpeechRec) { showToast("이 기기에서는 브라우저 음성 받아쓰기를 지원하지 않습니다.", "warn"); return; }
   if (getDraftRecording()) {
     setDraftRecording(false);
     const rec = activeDraftRecognition;
-    if (rec) {
-      try { rec.stop(); } catch { stopDraftSpeechRecognition(); }
-    }
+    if (rec) { try { rec.stop(); } catch { stopDraftSpeechRecognition(); } }
     render();
     return;
   }
@@ -414,12 +404,8 @@ export async function toggleDraftVoiceRecording(ctx) {
   let collected = "";
   try {
     const rec = new SpeechRec();
-    rec.lang = "en-US";
-    rec.continuous = true;
-    rec.interimResults = false;
-    activeDraftRecognition = rec;
-    setDraftRecording(true);
-    render();
+    rec.lang = "ko-KR"; rec.continuous = true; rec.interimResults = false;
+    activeDraftRecognition = rec; setDraftRecording(true); render();
     rec.onresult = (ev) => {
       for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
         if (ev.results[i]?.isFinal && ev.results[i][0]?.transcript) {

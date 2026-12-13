@@ -81,6 +81,7 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
   fd.append("question_id", String(drill?.question_id || ""));
   fd.append("topic_id", String(drill?.topic_id || "home"));
   fd.append("prompt_en", String(drill?.prompt_en || ""));
+  fd.append("combo_role", String(drill?.combo_role || ""));
   fd.append("target_keywords", JSON.stringify(kws));
   fd.append("profile_id", String(profileId || getOrCreateProfileId()));
   try {
@@ -110,12 +111,18 @@ export function buildStep3CoachResultHtml(res) {
       })
     : "";
 
+  const rp = res.roleplay_check;
+  const rpHtml = rp
+    ? `<div class="row-wrap mt-6"><span class="badge ${rp.passed ? "badge-good" : "badge-crit"}">롤플레이 4-Slot ${rp.passed ? "충족" : `누락: ${(rp.reason_codes || []).join(", ")}`}</span></div>`
+    : "";
+
   return `
     <div class="v4-card mt-8" id="v5Step3CoachBox">
       <div class="analytics-head">
         <strong>즉석 발화 코칭 결과</strong>
         <span class="badge ${isLive ? "badge-good" : ""}">${modeLabel} · ${Number(res.word_count || 0)}단어</span>
       </div>
+      ${rpHtml}
       ${res.transcript ? `<p class="muted mt-8"><strong>내 발화 전사:</strong> ${escapeHtml(res.transcript)}</p>` : ""}
       <p class="mt-8">${escapeHtml(res.tip_ko || "")}</p>
       ${(hits.length + missed.length) > 0 ? `

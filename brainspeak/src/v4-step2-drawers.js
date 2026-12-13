@@ -6,11 +6,22 @@
 import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 
+function formatIntervalPreview(card, rating) {
+  const stab = Number(card?.stability || 0);
+  if (rating === 1) return "10분";
+  if (stab <= 0) return rating === 2 ? "1일" : rating === 3 ? "3일" : "7일";
+  const mult = rating === 2 ? 1.2 : rating === 3 ? 2.2 : 3.2;
+  const days = Math.max(1, Math.round(stab * mult));
+  return `${days}일`;
+}
+
 function renderFsrsDrawer(mountEl, { profileId, personalCards, fsrsState, onClose, onRefreshLists, onReRender }) {
   const safeCards = Array.isArray(personalCards) ? personalCards : [];
   const now = Date.now();
   const dueCards = safeCards.filter((c) => Number(c.due_at_ms || 0) <= now);
   const mode = fsrsState.mode || (dueCards.length > 0 ? "review" : "manage");
+  const direction = fsrsState.direction || "ko2en";
+  const manageLimit = Number(fsrsState.manageLimit || 20);
   const reviewPool = dueCards.length > 0 ? dueCards : safeCards;
   const activeCard = dueCards.length > 0 ? dueCards[0] : (reviewPool[fsrsState.reviewIdx % Math.max(1, reviewPool.length)] || null);
   if (activeCard && fsrsState.turnCardId !== activeCard.card_id) {
@@ -22,6 +33,7 @@ function renderFsrsDrawer(mountEl, { profileId, personalCards, fsrsState, onClos
     <section class="v4-card">
       <div class="row-wrap">
         <h2>내 표현장 (${Number(safeCards.length)} · 복습 대상 ${Number(dueCards.length)})</h2>
+        ${mode === "review" ? `<button type="button" id="v4FsrsDirBtn" class="btn">${direction === "ko2en" ? "한→영 말하기" : "영→한 뜻확인"}</button>` : ""}
         <button type="button" id="v4FsrsModeBtn" class="btn">${mode === "review" ? "목록 관리" : "복습 시작"}</button>
         <button type="button" id="v4CloseDrawerBtn" class="btn">닫기</button>
       </div>
@@ -33,31 +45,42 @@ function renderFsrsDrawer(mountEl, { profileId, personalCards, fsrsState, onClos
                 <div class="row-wrap">
                   <span class="badge badge-accent">${dueCards.length > 0 ? `오늘 복습 (${dueCards.length}개 남음)` : "자유 복습"}</span>
                   <span class="badge">복습 ${Number(activeCard.reps || 0)}회</span>
+                  <span class="badge">${direction === "ko2en" ? "한→영 구술 인출" : "영→한 의미 인출"}</span>
                 </div>
                 <div class="beat-stage">
-                  <div><strong>${escapeHtml(activeCard.expression)}</strong></div>
                   ${
-                    fsrsState.revealed
-                      ? `<p>${escapeHtml(activeCard.meaning_ko || "")}</p>
-                         <p class="muted">${escapeHtml(activeCard.example_en || "")}</p>`
-                      : `<p class="muted">뜻을 떠올린 뒤 아래 버튼을 눌러 확인하세요</p>`
+                    direction === "ko2en"
+                      ? `<div><strong>${escapeHtml(activeCard.meaning_ko || "(뜻 미입력 — 목록에서 수정 가능)")}</strong></div>
+                         ${
+                           fsrsState.revealed
+                             ? `<p class="mt-6"><strong>${escapeHtml(activeCard.expression)}</strong></p>
+                                <p class="muted">${escapeHtml(activeCard.example_en || "")}</p>`
+                             : `<p class="muted">영어로 입 밖으로 말해본 뒤 정답을 확인하세요</p>`
+                         }`
+                      : `<div><strong>${escapeHtml(activeCard.expression)}</strong></div>
+                         ${
+                           fsrsState.revealed
+                             ? `<p class="mt-6">${escapeHtml(activeCard.meaning_ko || "")}</p>
+                                <p class="muted">${escapeHtml(activeCard.example_en || "")}</p>`
+                             : `<p class="muted">뜻을 떠올린 뒤 아래 버튼을 눌러 확인하세요</p>`
+                         }`
                   }
                 </div>
                 <div class="row-wrap">
-                  <button type="button" id="v4FsrsSpeakBtn" class="btn">발음 듣기</button>
+                  <button type="button" id="v4FsrsSpeakBtn" class="btn" ${direction === "ko2en" && !fsrsState.revealed ? "disabled" : ""}>발음 듣기</button>
                   ${
                     !fsrsState.revealed
-                      ? `<button type="button" id="v4FsrsRevealBtn" class="btn btn-primary">뜻 보기</button>`
-                      : `<button type="button" class="btn btn-crit" data-fsrs-rate="1">다시</button>
-                         <button type="button" class="btn btn-warn" data-fsrs-rate="2">어려움</button>
-                         <button type="button" class="btn btn-primary" data-fsrs-rate="3">보통</button>
-                         <button type="button" class="btn btn-good" data-fsrs-rate="4">쉬움</button>`
+                      ? `<button type="button" id="v4FsrsRevealBtn" class="btn btn-primary">${direction === "ko2en" ? "영어 정답 보기" : "뜻 보기"}</button>`
+                      : `<button type="button" class="btn btn-crit" data-fsrs-rate="1">다시 (${formatIntervalPreview(activeCard, 1)})</button>
+                         <button type="button" class="btn btn-warn" data-fsrs-rate="2">어려움 (${formatIntervalPreview(activeCard, 2)})</button>
+                         <button type="button" class="btn btn-primary" data-fsrs-rate="3">보통 (${formatIntervalPreview(activeCard, 3)})</button>
+                         <button type="button" class="btn btn-good" data-fsrs-rate="4">쉬움 (${formatIntervalPreview(activeCard, 4)})</button>`
                   }
                 </div>
               </div>`
             : `<div id="v4FsrsManageList">
                 ${safeCards
-                  .slice(0, 20)
+                  .slice(0, manageLimit)
                   .map(
                     (c) => `<div class="v4-card" data-card-row="${escapeHtml(c.card_id)}">
                       <div class="row-wrap">
@@ -79,12 +102,22 @@ function renderFsrsDrawer(mountEl, { profileId, personalCards, fsrsState, onClos
                     </div>`
                   )
                   .join("")}
+                ${safeCards.length > manageLimit ? `<div class="row-wrap mt-8"><button type="button" id="v4FsrsMoreBtn" class="btn">더 보기 (+${safeCards.length - manageLimit})</button></div>` : ""}
               </div>`
       }
     </section>
   `;
 
   mountEl.querySelector("#v4CloseDrawerBtn")?.addEventListener("click", () => { stopActiveSpeech(); onClose(); });
+  mountEl.querySelector("#v4FsrsDirBtn")?.addEventListener("click", () => {
+    fsrsState.direction = direction === "ko2en" ? "en2ko" : "ko2en";
+    fsrsState.revealed = false;
+    onReRender();
+  });
+  mountEl.querySelector("#v4FsrsMoreBtn")?.addEventListener("click", () => {
+    fsrsState.manageLimit = manageLimit + 20;
+    onReRender();
+  });
   mountEl.querySelector("#v4FsrsModeBtn")?.addEventListener("click", () => {
     fsrsState.mode = mode === "review" ? "manage" : "review";
     fsrsState.revealed = false;

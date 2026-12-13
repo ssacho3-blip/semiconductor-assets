@@ -19,8 +19,9 @@ import { cacheStep2AudioInMemory, clearStep2MemoryAudio } from "./v4-migration.j
 import { bindStep2DraftEvents, buildStep2DraftLibraryHtml, createQuickQ1Script, previewAndSaveScript, stopDraftSpeechRecognition, toggleDraftVoiceRecording } from "./v4-step2-draft-panel.js";
 import { renderStep2Drawer } from "./v4-step2-drawers.js";
 import { measureWavActiveSpeechMs, renderStep2PracticePanel } from "./v4-step2-practice-panel.js";
+import { buildDailyRoutineBannerHtml, runStep2VoiceAiCheck } from "./v4-step2-voice-coach.js";
 
-const EMPTY_EVIDENCE = () => ({ recording: false, durationMs: 0, activeSpeechMs: 0, playbackDone: false, keywordsChecked: false, hasBlob: false });
+const EMPTY_EVIDENCE = () => ({ recording: false, durationMs: 0, activeSpeechMs: 0, playbackDone: false, keywordsChecked: false, hasBlob: false, aiCheck: null });
 
 export async function mountStep2View(mountEl, ctx, opts = {}) {
   const profileId = ctx.getProfileId();
@@ -75,19 +76,13 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   const stopSelfPlayback = () => {
     compareGen += 1;
     if (compareTimer) { clearTimeout(compareTimer); compareTimer = null; }
-    if (activeSelfAudio) {
-      try { activeSelfAudio.pause(); activeSelfAudio.onended = null; activeSelfAudio.onerror = null; } catch { /* ignore */ }
-      activeSelfAudio = null;
-    }
+    if (activeSelfAudio) { try { activeSelfAudio.pause(); activeSelfAudio.onended = null; activeSelfAudio.onerror = null; } catch { /* ignore */ } activeSelfAudio = null; }
   };
 
   const resetVoiceEvidence = () => {
-    recordingGen += 1;
-    clearRecTickTimer();
-    stopSelfPlayback();
+    recordingGen += 1; clearRecTickTimer(); stopSelfPlayback();
     if (state.script) clearStep2MemoryAudio(state.script.id);
-    lastRecordedUrl = null;
-    voiceEvidence = EMPTY_EVIDENCE();
+    lastRecordedUrl = null; voiceEvidence = EMPTY_EVIDENCE();
   };
 
   const refreshLists = async () => {
@@ -113,33 +108,20 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   const runEffects = (effects) => {
     for (const ef of effects) {
       if (ef.type === "CANCEL_PLAYBACK") {
-        clearShadowGapTimer();
-        stopActiveSpeech({ skipNativeFlush: state.mode === "SILENT" && !ef.forceFlush });
+        clearShadowGapTimer(); stopActiveSpeech({ skipNativeFlush: state.mode === "SILENT" && !ef.forceFlush });
       } else if (ef.type === "STOP_RECORDING" && recorder.isRecording) {
-        clearRecTickTimer();
-        recorder.stop().catch(() => {});
-        voiceEvidence = { ...voiceEvidence, recording: false };
+        clearRecTickTimer(); recorder.stop().catch(() => {}); voiceEvidence = { ...voiceEvidence, recording: false };
       } else if (ef.type === "PLAY_BEAT" || ef.type === "PLAY_WORD") {
         if (state.mode === "SILENT") continue;
         const epoch = ef.epoch, pid = ef.playbackId, isBeat = ef.type === "PLAY_BEAT";
         speakEnglishText(ef.text || "", ef.rate || 1.0, (res) => {
           if (!isCurrent() || epoch !== state.playbackEpoch || pid !== state.activePlaybackId) return;
           if (res && (res.status === "ENDED" || res.status === "ESTIMATED")) {
-            const needGap = isBeat && state.handsfreeActive && state.shadowingGapEnabled && !window.__bsFastPromptTts;
-            if (needGap) {
+            if (isBeat && state.handsfreeActive && state.shadowingGapEnabled && !window.__bsFastPromptTts) {
               clearShadowGapTimer();
-              shadowGapTimer = setTimeout(() => {
-                shadowGapTimer = null;
-                if (isCurrent() && epoch === state.playbackEpoch && pid === state.activePlaybackId) {
-                  dispatch({ type: "PLAY_ENDED", epoch, playbackId: pid });
-                }
-              }, 2500);
-            } else {
-              dispatch({ type: "PLAY_ENDED", epoch, playbackId: pid });
-            }
-          } else {
-            dispatch({ type: "TAB_CHANGED" });
-          }
+              shadowGapTimer = setTimeout(() => { shadowGapTimer = null; if (isCurrent() && epoch === state.playbackEpoch && pid === state.activePlaybackId) dispatch({ type: "PLAY_ENDED", epoch, playbackId: pid }); }, 2500);
+            } else dispatch({ type: "PLAY_ENDED", epoch, playbackId: pid });
+          } else dispatch({ type: "TAB_CHANGED" });
         });
       } else if (ef.type === "START_MICRO_REST_TIMER") {
         clearRestTimer();
@@ -159,9 +141,14 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
         clearRestTimer();
       } else if (ef.type === "SAVE_CARD" && state.script) {
         const keyToSave = ef.cardKey;
+        const matchedExpr = (state.script.keyExpressions || []).find(
+          (x) => String(x?.expression || x?.en || "").trim().toLowerCase() === String(keyToSave).trim().toLowerCase()
+        );
+        const meaningKo = String(matchedExpr?.meaning_ko || matchedExpr?.ko || "").trim() || "뜻 직접 입력 (표현장에서 수정)";
+        const exampleEn = String(matchedExpr?.example_en || state.script.beats[state.beatIndex] || state.script.naturalScriptEn.slice(0, 140));
         apiJson(
           `/api/v1/profile/${profileId}/personal-cards`,
-          { method: "POST", body: JSON.stringify({ source_script_id: state.script.id, expression: keyToSave, meaning_ko: `${state.script.title} 개인 표현`, example_en: state.script.beats[state.beatIndex] || state.script.naturalScriptEn.slice(0, 140) }) },
+          { method: "POST", body: JSON.stringify({ source_script_id: state.script.id, expression: keyToSave, meaning_ko: meaningKo, example_en: exampleEn }) },
           profileId
         )
           .then(() => {
@@ -181,6 +168,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     if (!state.script || state.phase === "DRAFT_INPUT") syncDraftInputs();
     const res = reducePracticeState(state, event);
     state = res.state;
+    try { window?.BrainSpeakNative?.setKeepScreenOn?.(Boolean(state.handsfreeActive)); } catch { /* ignore */ }
     runEffects(res.effects);
     if (isCurrent()) render();
   };
@@ -200,6 +188,8 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
         personalAnchorCue: s.personal_anchor_cue || s.title, targetGrade: s.target_grade || profileTargetGrade,
         keywords: Array.isArray(s.keywords) ? s.keywords : [], beats, naturalScriptEn: s.natural_script_en || "",
         sourcePromptEn: String(s.delivery?.source_prompt_en || "").trim(),
+        keyExpressions: Array.isArray(s.delivery?.key_expressions) ? s.delivery.key_expressions : [],
+        deliveryTipKo: String(s.delivery?.delivery_tip_ko || "").trim(),
       },
     });
   };
@@ -246,14 +236,15 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     if (state.script && state.phase !== "DRAFT_INPUT") {
       renderStep2PracticePanel(mountEl, {
         profileId, state, personalCards, voiceEvidence, dispatch,
-        onBackToDraft: () => {
-          recordingGen += 1; clearRestTimer(); clearShadowGapTimer(); clearRecTickTimer();
-          stopActiveSpeech(); stopDraftSpeechRecognition();
-          if (recorder.isRecording) recorder.stop().catch(() => {});
-          draftRecording = false; resetVoiceEvidence();
-          state = { ...state, phase: "DRAFT_INPUT", script: null, handsfreeActive: false };
-          render();
-        },
+          onBackToDraft: () => {
+            recordingGen += 1; clearRestTimer(); clearShadowGapTimer(); clearRecTickTimer();
+            stopActiveSpeech(); stopDraftSpeechRecognition();
+            if (recorder.isRecording) recorder.stop().catch(() => {});
+            try { window?.BrainSpeakNative?.setKeepScreenOn?.(false); } catch { /* ignore */ }
+            draftRecording = false; resetVoiceEvidence();
+            state = { ...state, phase: "DRAFT_INPUT", script: null, handsfreeActive: false };
+            render();
+          },
         onOpenEdit: () => { clearShadowGapTimer(); stopActiveSpeech(); stopSelfPlayback(); editState.confirmDelete = false; drawerMode = "edit"; render(); },
         onOpenFsrs: () => { clearShadowGapTimer(); stopActiveSpeech(); stopSelfPlayback(); fsrsState.revealed = false; drawerMode = "fsrs"; render(); },
         onOpenGrades: async (s) => {
@@ -299,8 +290,15 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
               const blobUrl = out?.wavBlob && typeof URL !== "undefined" ? URL.createObjectURL(out.wavBlob) : null;
               if (blobUrl && state.script) cacheStep2AudioInMemory(state.script.id, blobUrl);
               lastRecordedUrl = blobUrl;
-              voiceEvidence = { recording: false, durationMs: durMs, activeSpeechMs: Math.min(durMs, measuredActiveMs), playbackDone: false, keywordsChecked: false, hasBlob: Boolean(out?.wavBlob) };
+              voiceEvidence = { recording: false, durationMs: durMs, activeSpeechMs: Math.min(durMs, measuredActiveMs), playbackDone: false, keywordsChecked: false, hasBlob: Boolean(out?.wavBlob), aiCheck: null };
               render();
+              if (out?.wavBlob && state.script) {
+                runStep2VoiceAiCheck({ wavBlob: out.wavBlob, script: state.script, profileId }).then((aiRes) => {
+                  if (!isCurrent() || myGen !== recordingGen || !aiRes) return;
+                  voiceEvidence = { ...voiceEvidence, aiCheck: aiRes };
+                  render();
+                });
+              }
             } catch (err) {
               if (!isCurrent() || myGen !== recordingGen) return;
               voiceEvidence = { ...voiceEvidence, recording: false }; render();
@@ -330,8 +328,12 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     }
 
     const baseScripts = libTopicFilter ? scripts.filter((s) => s.topic_id === libTopicFilter) : scripts;
+    const todayYmd = new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10);
     const visibleScripts = bedtimeOnly
-      ? baseScripts.filter((s) => Number(s.schedule?.relearning_sessions_completed || 0) < 3).slice(0, 2)
+      ? baseScripts
+          .filter((s) => Number(s.schedule?.relearning_sessions_completed || 0) < 3 && String(s.schedule?.last_criterion_ymd || "") !== todayYmd)
+          .sort((a, b) => Number(a.schedule?.next_review_at_ms || 0) - Number(b.schedule?.next_review_at_ms || 0))
+          .slice(0, 3)
       : baseScripts;
 
     const topicOptions = buildStep2TopicOptions(selectedSurveys, corpusTopics, prefillContext?.topicId);
@@ -347,10 +349,14 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     const topicMeta = corpusTopics.find((t) => t.topic_id === state.draft.topicId);
     const recommendedKeywords = mergeRecommendedKeywords(activeQuestion?.keywords, topicMeta?.keywords, 6);
 
-    mountEl.innerHTML = buildStep2DraftLibraryHtml({
+    const routineHtml = buildDailyRoutineBannerHtml({ scripts, personalCards, selectedSurveys });
+    mountEl.innerHTML = routineHtml + buildStep2DraftLibraryHtml({
       state, profileTargetGrade, scripts, visibleScripts, bedtimeOnly, personalCards,
       topicOptions, prefillContext, questionPicker, drillsLoadState, selectedQuestionId, recommendedKeywords, draftRecording, libraryLimit, libTopicFilter,
     });
+    mountEl.querySelector("#v5RoutineFsrsBtn")?.addEventListener("click", () => { syncDraftInputs(); fsrsState.mode = "review"; fsrsState.revealed = false; drawerMode = "fsrs"; render(); });
+    mountEl.querySelector("#v5RoutineScriptBtn")?.addEventListener("click", (ev) => { const found = scripts.find((s) => s.script_id === ev.currentTarget.dataset.routineSid); if (found) openSavedScript(found); });
+    mountEl.querySelector("#v5RoutineDrillBtn")?.addEventListener("click", () => ctx.navigate("step3"));
 
     bindStep2DraftEvents(mountEl, {
       questionPicker, selectedQuestionId, getMode: () => state.mode,
@@ -396,11 +402,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
       onQuickQ1: async () => {
         if (q1InFlight) return;
         const existingQ1 = scripts.find((s) => s.title === Q1_SELF_INTRO_TEMPLATE.title || String(s.title || "").includes("Q1 45초 자기소개"));
-        if (existingQ1) {
-          showToast("기존 Q1 자기소개 스크립트를 열었습니다.", "good");
-          openSavedScript(existingQ1);
-          return;
-        }
+        if (existingQ1) { showToast("기존 Q1 자기소개 스크립트를 열었습니다.", "good"); openSavedScript(existingQ1); return; }
         q1InFlight = true;
         try { const saved = await createQuickQ1Script(profileId, profileTargetGrade); await refreshLists(); if (isCurrent()) openSavedScript(saved); }
         catch (err) { showToast(`불러오기 실패: ${err.message}`, "crit"); }
@@ -424,14 +426,13 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   };
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("brainspeak:silent-mode-changed", onSilentChanged);
-
   await refreshLists();
   render();
-
   return () => {
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
     clearRestTimer(); clearShadowGapTimer(); clearRecTickTimer(); stopDraftSpeechRecognition(); draftRecording = false;
+    try { window?.BrainSpeakNative?.setKeepScreenOn?.(false); } catch { /* ignore */ }
     if (isCurrent()) stopActiveSpeech();
     if (recorder.isRecording) recorder.stop().catch(() => {});
     resetVoiceEvidence();

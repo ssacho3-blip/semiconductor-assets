@@ -15,7 +15,12 @@ import { MicrophoneRecorder } from "./audio-bridge.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import { formatTopicLabelKo, isPhoneRoleplayQuestion } from "./v4-app-viewmodel.js";
 import { measureWavActiveSpeechMs } from "./v4-step2-practice-panel.js";
+import { renderStep4LaunchPanel, renderStep4Q7GatePanel } from "./v4-step4-history-panel.js";
 import { renderStep4ReportView } from "./v4-step4-report-panel.js";
+
+function setNativeKeepScreenOn(enabled) {
+  try { window?.BrainSpeakNative?.setKeepScreenOn?.(Boolean(enabled)); } catch { /* ignore */ }
+}
 
 function getPromptText(q) {
   const en = String(q?.prompt_en || "").trim();
@@ -30,8 +35,10 @@ export async function mountStep4View(mountEl, ctx) {
   let targetGrade = "IH";
   let session = null;
   let report = null;
+  let historySessions = [];
+  let historyLoading = true;
   let replayUsed = false;
-  let blindPromptMode = false;
+  let blindPromptMode = true;
   let promptFinishedAtMs = 0;
   let promptReady = false;
   let isSubmitting = false;
@@ -53,17 +60,10 @@ export async function mountStep4View(mountEl, ctx) {
     }
   } catch { /* fallback defaults */ }
 
-  const stopTimer = (preserveSeconds = false) => {
-    if (timerId) { clearInterval(timerId); timerId = null; }
-    if (!preserveSeconds) answerSec = 0;
-  };
-  const clearReplayExpiryTimer = () => {
-    if (replayExpiryTimer) { clearTimeout(replayExpiryTimer); replayExpiryTimer = null; }
-  };
+  const stopTimer = (preserveSeconds = false) => { if (timerId) { clearInterval(timerId); timerId = null; } if (!preserveSeconds) answerSec = 0; };
+  const clearReplayExpiryTimer = () => { if (replayExpiryTimer) { clearTimeout(replayExpiryTimer); replayExpiryTimer = null; } };
   const revokeRecordedAudioUrls = () => {
-    for (const item of recordedAudioByQNo.values()) {
-      try { if (item?.url && typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(item.url); } catch { /* ignore */ }
-    }
+    for (const item of recordedAudioByQNo.values()) { try { if (item?.url) URL.revokeObjectURL(item.url); } catch { /* ignore */ } }
     recordedAudioByQNo.clear();
   };
 
@@ -102,6 +102,7 @@ export async function mountStep4View(mountEl, ctx) {
       if (answerSec >= 120) {
         stopTimer(true);
         finalizeRecordingIfActive().catch(() => {});
+        showToast("2분 제한 시간에 도달해 녹음을 마쳤습니다. '녹음 완료 · 다음 문항'을 눌러 제출하세요.", "warn");
       }
     }, 1000);
   };
@@ -149,15 +150,24 @@ export async function mountStep4View(mountEl, ctx) {
 
   const render = () => {
     if (!isCurrent()) return;
+    if (typeof window !== "undefined") window.__bsActiveExamRunning = Boolean(session && !report);
     if (report) {
+      setNativeKeepScreenOn(false);
       renderStep4ReportView(mountEl, {
         report,
+        profileId,
         recordedAudioByQNo,
-        onFixTopic: (topicId) => ctx.navigate("step2", { prefillTopic: topicId }),
+        onFixTopic: (fixCtx) => {
+          const payload = typeof fixCtx === "string"
+            ? { prefillTopic: fixCtx }
+            : { prefillTopic: fixCtx?.topicId || "home", prefillRole: fixCtx?.role || "", prefillPromptEn: fixCtx?.promptEn || "" };
+          ctx.navigate("step2", payload);
+        },
         onNewMock: () => {
           revokeRecordedAudioUrls();
           report = null;
           session = null;
+          loadHistory();
           render();
         },
         onGoStep2: () => ctx.navigate("step2"),
@@ -173,20 +183,10 @@ export async function mountStep4View(mountEl, ctx) {
 
       if (phase === "Q7_GATE") {
         const curDiff = Number(session.state?.current_difficulty || difficulty);
-        mountEl.innerHTML = `
-          <section class="v4-card" id="v4Q7GateCard">
-            <h2>중간 난이도 재조정 (Q7 완료)</h2>
-            <p class="muted">현재 난이도 Level ${curDiff}. 남은 문항(Q8~Q${totalQ})의 난이도를 선택하세요.</p>
-            <div class="row-wrap">
-              <button type="button" class="btn" data-q7-diff="${Math.max(2, curDiff - 1)}">한 단계 쉽게</button>
-              <button type="button" class="btn btn-primary" data-q7-diff="${curDiff}">현재 난이도 유지</button>
-              <button type="button" class="btn btn-warn" data-q7-diff="${Math.min(6, curDiff + 1)}">한 단계 어렵게</button>
-            </div>
-          </section>
-        `;
-        mountEl.querySelectorAll("[data-q7-diff]").forEach((btn) => {
-          btn.addEventListener("click", async () => {
-            const newDiff = Number(btn.dataset.q7Diff);
+        renderStep4Q7GatePanel(mountEl, {
+          curDiff,
+          totalQ,
+          onSelectDiff: async (newDiff) => {
             try {
               const updated = await apiJson(
                 `/api/v1/exams/${session.session_id}/q7-gate`,
@@ -201,7 +201,7 @@ export async function mountStep4View(mountEl, ctx) {
             } catch (err) {
               showToast(`난이도 조정 실패: ${err.message}`, "crit");
             }
-          });
+          },
         });
         return;
       }
@@ -311,10 +311,20 @@ export async function mountStep4View(mountEl, ctx) {
           });
           if (myGen !== questionGen || !isCurrent()) { isReplaying = false; return; }
           session = res;
-          replayUsed = false;
           isSubmitting = false;
           finalizedCapture = null;
-          if (res.state?.phase === "COMPLETED" || curNo >= totalQ) {
+          if (res.audio_retry_required) {
+            const reasonTxt = Array.isArray(res.audio_quality_reasons) && res.audio_quality_reasons.length > 0
+              ? res.audio_quality_reasons.join(", ")
+              : "음성 입력 부족";
+            showToast(`음성 재녹음이 필요합니다 (${reasonTxt}). 다시 또렷하게 말씀해 주세요.`, "warn");
+            promptReady = true;
+            render();
+            await startAutoRecord(myGen, session.session_id, curNo);
+            return;
+          }
+          replayUsed = false;
+          if (res.state?.phase === "COMPLETED" || (!res.current_question && curNo >= totalQ)) {
             report = await apiJson(`/api/v1/exams/${session.session_id}/report`, {}, profileId);
             if (isCurrent()) render();
             return;
@@ -329,92 +339,51 @@ export async function mountStep4View(mountEl, ctx) {
       });
 
       mountEl.querySelector("#v4CbtAbortBtn")?.addEventListener("click", () => {
-        questionGen += 1;
-        isSubmitting = false;
-        isReplaying = false;
-        clearReplayExpiryTimer();
-        stopActiveSpeech();
-        stopTimer(false);
+        questionGen += 1; isSubmitting = false; isReplaying = false;
+        clearReplayExpiryTimer(); stopActiveSpeech(); stopTimer(false); setNativeKeepScreenOn(false);
         if (recorder.isRecording) recorder.stop().catch(() => {});
-        revokeRecordedAudioUrls();
-        session = null;
-        finalizedCapture = null;
-        render();
+        revokeRecordedAudioUrls(); session = null; finalizedCapture = null; loadHistory(); render();
       });
       return;
     }
 
-    const silentOn = getSilentCommuteMode();
-    mountEl.innerHTML = `
-      <section class="v4-card">
-        <h2>실전 모의고사</h2>
-        <p class="muted">질문 후 자동 녹음 (최대 2분) · 5초 내 1회 재청취</p>
-        <div class="row-wrap">
-          <span class="badge badge-accent">적용 서베이 ${selectedSurveys.length}개</span>
-          <span class="muted">${escapeHtml(selectedSurveys.slice(0, 5).map(formatTopicLabelKo).join(" · "))}${selectedSurveys.length > 5 ? ` 외 ${selectedSurveys.length - 5}개` : ""}</span>
-          <button type="button" id="v4MockEditSurveyBtn" class="btn">서베이 변경</button>
-        </div>
-        ${
-          silentOn
-            ? `<div class="deduction-box">
-                <p>무음 모드가 켜져 있어 모의고사 마이크 녹음이 차단됩니다.</p>
-                <button type="button" id="v4DisableSilentBtn" class="btn btn-warn">음성 모드로 전환</button>
-              </div>`
-            : ""
-        }
-        <div class="field-row">
-          <label for="v4DiffSelect">난이도</label>
-          <select id="v4DiffSelect">
-            <option value="2" ${difficulty === 2 ? "selected" : ""}>Level 2 (12문항 · IL~IM1)</option>
-            <option value="3" ${difficulty === 3 ? "selected" : ""}>Level 3 (15문항 · IM1~IM2)</option>
-            <option value="4" ${difficulty === 4 ? "selected" : ""}>Level 4 (15문항 · IM2)</option>
-            <option value="5" ${difficulty === 5 ? "selected" : ""}>Level 5 (15문항 · IM3~IH)</option>
-            <option value="6" ${difficulty === 6 ? "selected" : ""}>Level 6 (15문항 · AL)</option>
-          </select>
-        </div>
-        <button type="button" id="v4StartMockBtn" class="btn btn-primary">모의고사 시작</button>
-      </section>
-    `;
-
-    mountEl.querySelector("#v4MockEditSurveyBtn")?.addEventListener("click", () => ctx.navigate("step1"));
-    mountEl.querySelector("#v4DisableSilentBtn")?.addEventListener("click", () => {
-      setSilentCommuteMode(false);
-      showToast("음성 모드로 전환되었습니다.", "good");
-      render();
-    });
-    mountEl.querySelector("#v4DiffSelect")?.addEventListener("change", (ev) => {
-      difficulty = Number(ev.target.value || 5);
-    });
-    mountEl.querySelector("#v4StartMockBtn")?.addEventListener("click", async () => {
-      if (getSilentCommuteMode()) {
-        showToast("실전 모의고사는 마이크 녹음이 필요합니다. 먼저 '음성 모드로 전환'을 눌러주세요.", "warn");
-        return;
-      }
-      try {
-        revokeRecordedAudioUrls();
-        const created = await apiJson(
-          "/api/v1/exams/start",
-          {
+    setNativeKeepScreenOn(false);
+    renderStep4LaunchPanel(mountEl, {
+      difficulty, selectedSurveys, silentOn: getSilentCommuteMode(), historySessions, historyLoading,
+      onEditSurvey: () => ctx.navigate("step1"),
+      onDisableSilent: () => { setSilentCommuteMode(false); showToast("음성 모드로 전환되었습니다.", "good"); render(); },
+      onDifficultyChange: (d) => { difficulty = d; },
+      onStartMock: async () => {
+        if (getSilentCommuteMode()) { showToast("실전 모의고사는 마이크 녹음이 필요합니다. 먼저 '음성 모드로 전환'을 눌러주세요.", "warn"); return; }
+        try {
+          revokeRecordedAudioUrls();
+          const created = await apiJson("/api/v1/exams/start", {
             method: "POST",
-            body: JSON.stringify({
-              profile_id: profileId,
-              initial_difficulty: difficulty,
-              selected_surveys: selectedSurveys,
-              seed_index: Math.floor(Date.now() / 1000) % 10000,
-            }),
-          },
-          profileId
-        );
-        if (!isCurrent()) return;
-        session = created;
-        replayUsed = false;
-        render();
-        await beginQuestionPrompt(session);
-      } catch (err) {
-        showToast(`모의고사 시작 실패: ${err.message}`, "crit");
-      }
+            body: JSON.stringify({ profile_id: profileId, initial_difficulty: difficulty, selected_surveys: selectedSurveys, seed_index: Math.floor(Date.now() / 1000) % 10000 }),
+          }, profileId);
+          if (!isCurrent()) return;
+          session = created; replayUsed = false; setNativeKeepScreenOn(true); render();
+          await beginQuestionPrompt(session);
+        } catch (err) { showToast(`모의고사 시작 실패: ${err.message}`, "crit"); }
+      },
+      onOpenHistoryReport: async (sid) => {
+        if (!sid) return;
+        try {
+          const loaded = await apiJson(`/api/v1/exams/${encodeURIComponent(sid)}/report`, {}, profileId);
+          if (!isCurrent()) return;
+          report = loaded; render();
+        } catch (err) { showToast(`성적표 불러오기 실패: ${err.message}`, "crit"); }
+      },
     });
   };
+
+  const loadHistory = () => {
+    historyLoading = true;
+    apiJson(`/api/v1/sessions/${encodeURIComponent(profileId)}`, {}, profileId)
+      .then((res) => { if (!isCurrent()) return; historySessions = Array.isArray(res?.sessions) ? res.sessions : Array.isArray(res) ? res : []; historyLoading = false; if (!session && !report) render(); })
+      .catch(() => { if (!isCurrent()) return; historyLoading = false; if (!session && !report) render(); });
+  };
+  loadHistory();
 
   const onSilentChanged = (ev) => {
     if (ev.detail?.enabled) {
@@ -437,6 +406,8 @@ export async function mountStep4View(mountEl, ctx) {
     stopTimer(false);
     stopActiveSpeech();
     if (recorder.isRecording) recorder.stop().catch(() => {});
+    if (typeof window !== "undefined") window.__bsActiveExamRunning = false;
+    setNativeKeepScreenOn(false);
     revokeRecordedAudioUrls();
   };
 }

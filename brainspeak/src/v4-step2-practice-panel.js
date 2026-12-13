@@ -7,6 +7,7 @@
 import { apiJson, escapeHtml, showToast } from "./api-client.js";
 import { stopActiveSpeech } from "./speech-playback.js";
 import { tokenizeBeat } from "./practice-tokenizer.js";
+import { buildStep2VoiceCheckHtml, computeRequiredActiveSpeechMs } from "./v4-step2-voice-coach.js";
 
 /** Measure genuine active speech duration strictly from actual PCM16 WAV frames (20ms RMS >= 0.012) — zero inflation (P0-02). */
 export async function measureWavActiveSpeechMs(wavBlob) {
@@ -139,16 +140,17 @@ export function renderStep2PracticePanel(
     playbackDone: false,
     keywordsChecked: false,
     hasBlob: false,
+    aiCheck: null,
   };
+  const reqActiveMs = 15000;
+  const sttAutoPass = Boolean(ev.aiCheck && Number(ev.aiCheck.matchPct || 0) >= 80);
   const canCertifyVoice =
     !isSilent &&
     state.fadeLevel >= 2 &&
     ev.hasBlob &&
-    ev.durationMs >= 15000 &&
-    ev.activeSpeechMs >= 15000 &&
-    ev.playbackDone &&
-    ev.keywordsChecked;
+    (sttAutoPass || (ev.durationMs >= reqActiveMs && ev.activeSpeechMs >= reqActiveMs && ev.playbackDone && ev.keywordsChecked));
   const canSubmitLog = isSilent || canCertifyVoice;
+  const keyExprs = Array.isArray(s.keyExpressions) ? s.keyExpressions.slice(0, 4) : [];
 
   mountEl.innerHTML = `
     <section class="v4-card">
@@ -215,9 +217,25 @@ export function renderStep2PracticePanel(
             `
         }
       </div>
+      ${s.deliveryTipKo ? `<p class="muted small"><strong>전달 팁:</strong> ${escapeHtml(s.deliveryTipKo)}</p>` : ""}
+      ${
+        keyExprs.length > 0
+          ? `<details class="v4-fold mt-6">
+              <summary>핵심 표현 (${keyExprs.length}개 · 탭하여 FSRS 표현장 저장)</summary>
+              <div class="chip-list mt-6">
+                ${keyExprs
+                  .map(
+                    (ex, i) => `<span tabindex="0" class="chip-token v5-save-key-expr" data-kexpr-idx="${i}">${escapeHtml(ex.expression || ex.en || "")} — ${escapeHtml(ex.meaning_ko || ex.ko || "")}</span>`
+                  )
+                  .join("")}
+              </div>
+            </details>`
+          : ""
+      }
+      ${buildStep2VoiceCheckHtml(ev.aiCheck)}
       ${
         !isSilent && !canSubmitLog
-          ? `<p class="v4-subtle-status">키워드·기억 장면 단계에서 실제 발화 15초 이상 녹음(녹음 ${Math.round(ev.durationMs / 1000)}s · 실발화 ${Math.round(ev.activeSpeechMs / 1000)}s) · 듣기 · 키워드 확인 후 완료할 수 있습니다</p>`
+          ? `<p class="v4-subtle-status">키워드·기억 장면 단계에서 실발화 15초 이상(녹음 ${Math.round(ev.durationMs / 1000)}s · 실발화 ${Math.round(ev.activeSpeechMs / 1000)}s) · 듣기 · 키워드 확인(또는 AI 대본 일치율 80%+) 후 완료할 수 있습니다</p>`
           : ""
       }
     </section>
@@ -250,8 +268,20 @@ export function renderStep2PracticePanel(
   mountEl.querySelector("#v4RestStartBtn")?.addEventListener("click", () => dispatch({ type: "START_MICRO_REST" }));
   mountEl.querySelector("#v4SkipRestBtn")?.addEventListener("click", () => dispatch({ type: "SKIP_MICRO_REST" }));
   mountEl.querySelector("#v4SaveCardBtn")?.addEventListener("click", () => {
-    const phrase = s.keywords[0] || s.beats[state.beatIndex]?.slice(0, 40) || s.title;
+    const phrase = selectedWordText || s.beats[state.beatIndex]?.slice(0, 64) || s.keywords[0] || s.title;
     dispatch({ type: "SAVE_PERSONAL_CARD", cardKey: phrase });
+  });
+  mountEl.querySelectorAll(".v5-save-key-expr").forEach((el) => {
+    const saveKeyExpr = () => {
+      const ex = keyExprs[Number(el.dataset.kexprIdx || 0)];
+      const exprText = String(ex?.expression || ex?.en || "").trim();
+      if (!exprText) return;
+      dispatch({ type: "SAVE_PERSONAL_CARD", cardKey: exprText });
+    };
+    el.addEventListener("click", saveKeyExpr);
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); saveKeyExpr(); }
+    });
   });
   mountEl.querySelector("#v4GradeCompareBtn")?.addEventListener("click", () => {
     stopActiveSpeech();
@@ -298,7 +328,8 @@ export function renderStep2PracticePanel(
                   pretest_attempted: state.pretestAttempted,
                   micro_rest_completed: Boolean(state.microRestCompleted),
                   duration_ms: Math.round(ev.durationMs),
-                  metric_source: "recorded_self_review",
+                  metric_source: sttAutoPass ? "whisper_stt" : "recorded_self_review",
+                  word_match_pct: sttAutoPass ? Number(ev.aiCheck.matchPct) : undefined,
                   active_speech_ms: Math.round(ev.activeSpeechMs),
                   self_review_playback_done: Boolean(ev.playbackDone),
                   self_review_keywords_checked: Boolean(ev.keywordsChecked),

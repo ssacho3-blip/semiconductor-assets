@@ -48,8 +48,11 @@ export function handleOfflineCardRoutes({ sub, method, body }) {
       return { card: cards[idx], scheduled_days: 0, scheduled_label: "이미 기록됨", idempotent_replay: true };
     }
     const now = Date.now();
+    const prevPending = Array.isArray(cards[idx]._pendingReviews) ? cards[idx]._pendingReviews : [];
     const res = stepPersonalCardFsrs5(cards[idx], body?.rating || 3, now);
     res.card.updated_at_ms = now;
+    res.card._syncPending = true;
+    res.card._pendingReviews = [...prevPending.slice(-19), { rating: Number(body?.rating || 3), review_id: revId || `rev_${cid}_${now}` }];
     if (revId) res.card._last_review_id = revId;
     cards[idx] = res.card;
     const saved = saveMirroredPersonalCardsStrict(cards);

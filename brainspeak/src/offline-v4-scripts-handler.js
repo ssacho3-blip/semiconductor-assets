@@ -269,6 +269,9 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
       sch.next_review_at_ms = nowMs + capDays * 86_400_000;
       target.schedule = sch;
       target._scheduleDirty = true;
+      target._syncPending = true;
+      const prevPr = Array.isArray(target._pendingPractices) ? target._pendingPractices : [];
+      target._pendingPractices = [...prevPr.slice(-9), { ...body, practice_id: practiceId }];
       const savedS = saveMirroredScriptsStrict(list);
       if (!savedS.ok) {
         delete ledger[ledgerKey];

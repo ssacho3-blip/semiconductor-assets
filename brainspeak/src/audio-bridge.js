@@ -218,45 +218,68 @@ export class MicrophoneRecorder {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
+    const audioTrack = this.stream.getAudioTracks?.()[0];
+    if (audioTrack) {
+      audioTrack.onended = () => {
+        if (this.isRecording && typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("brainspeak:mic-interrupted", { detail: { reason: "track_ended" } }));
+        }
+      };
+    }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     this.audioCtx = new AudioCtx();
     if (this.audioCtx.state === "suspended") await this.audioCtx.resume();
+    this.audioCtx.onstatechange = () => {
+      if (this.isRecording && this.audioCtx?.state === "suspended") {
+        this.audioCtx.resume().catch(() => {});
+      }
+    };
+    try { window?.BrainSpeakNative?.setKeepScreenOn?.(true); } catch { /* ignore */ }
     this.sampleRate = this.audioCtx.sampleRate;
-    const src = this.audioCtx.createMediaStreamSource(this.stream);
+    try {
+      const src = this.audioCtx.createMediaStreamSource(this.stream);
 
-    if (this.audioCtx.audioWorklet) {
-      await this.audioCtx.audioWorklet.addModule(WORKLET_MODULE_URL);
-      this.workletNode = new AudioWorkletNode(this.audioCtx, "brainspeak-recorder-processor");
-      this.workletNode.port.onmessage = (ev) => {
-        const samples = ev.data;
-        if (!this.isRecording || !samples) return;
-        this.chunks.push(samples);
-        if (this.persistEnabled) {
-          this.pendingPersistSamples.push(samples);
-          if (this.pendingPersistSamples.length >= 12) {
-            const batched = mergeFloat32Chunks(this.pendingPersistSamples);
-            this.pendingPersistSamples = [];
-            const seq = (this.chunkSeq += 1);
-            const attId = this.attemptId;
-            const sr = this.sampleRate;
-            this.persistQueue = this.persistQueue.then(() =>
-              appendRecordingChunk(attId, seq, batched, sr).catch(() => {}),
-            );
+      if (this.audioCtx.audioWorklet) {
+        await this.audioCtx.audioWorklet.addModule(WORKLET_MODULE_URL);
+        this.workletNode = new AudioWorkletNode(this.audioCtx, "brainspeak-recorder-processor");
+        this.workletNode.port.onmessage = (ev) => {
+          const samples = ev.data;
+          if (!this.isRecording || !samples) return;
+          this.chunks.push(samples);
+          if (this.persistEnabled) {
+            this.pendingPersistSamples.push(samples);
+            if (this.pendingPersistSamples.length >= 12) {
+              const batched = mergeFloat32Chunks(this.pendingPersistSamples);
+              this.pendingPersistSamples = [];
+              const seq = (this.chunkSeq += 1);
+              const attId = this.attemptId;
+              const sr = this.sampleRate;
+              this.persistQueue = this.persistQueue.then(() =>
+                appendRecordingChunk(attId, seq, batched, sr).catch(() => {}),
+              );
+            }
           }
-        }
-        if (onPeakChunk) onPeakChunk(samples);
-        if (onAudioLevel) {
-          let sumSq = 0;
-          for (let i = 0; i < samples.length; i += 1) sumSq += samples[i] * samples[i];
-          const rms = Math.sqrt(sumSq / samples.length);
-          onAudioLevel(Math.min(1, rms * 5.5));
-        }
-      };
-      this.silentSink = this.audioCtx.createGain();
-      this.silentSink.gain.value = 0.0;
-      src.connect(this.workletNode);
-      this.workletNode.connect(this.silentSink);
-      this.silentSink.connect(this.audioCtx.destination);
+          if (onPeakChunk) onPeakChunk(samples);
+          if (onAudioLevel) {
+            let sumSq = 0;
+            for (let i = 0; i < samples.length; i += 1) sumSq += samples[i] * samples[i];
+            const rms = Math.sqrt(sumSq / samples.length);
+            onAudioLevel(Math.min(1, rms * 5.5));
+          }
+        };
+        this.silentSink = this.audioCtx.createGain();
+        this.silentSink.gain.value = 0.0;
+        src.connect(this.workletNode);
+        this.workletNode.connect(this.silentSink);
+        this.silentSink.connect(this.audioCtx.destination);
+      }
+    } catch (initErr) {
+      try {
+        this.stream?.getTracks().forEach((t) => t.stop());
+        this.audioCtx?.close();
+        if (!window?.__bsActiveExamRunning) window?.BrainSpeakNative?.setKeepScreenOn?.(false);
+      } catch { /* ignore */ }
+      throw initErr;
     }
 
     const noiseGainVal = mapHallNoiseGain(hallNoisePercent) * 0.4;
@@ -323,9 +346,8 @@ export class MicrophoneRecorder {
       this.noiseNode?.stop();
       this.stream?.getTracks().forEach((t) => t.stop());
       this.audioCtx?.close();
-    } catch {
-      // Ignore cleanup errors
-    }
+      if (!window?.__bsActiveExamRunning) window?.BrainSpeakNative?.setKeepScreenOn?.(false);
+    } catch { /* ignore cleanup errors */ }
     let wavBlob = null;
     if (this.chunks.length) {
       const merged = mergeFloat32Chunks(this.chunks);
