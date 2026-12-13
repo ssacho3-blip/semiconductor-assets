@@ -210,6 +210,32 @@ input[type="text"], input[type="date"], select {
 }
 .chip-token.selected { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
+.survey-summary-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 12px; }
+.survey-sections { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.survey-section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+}
+.survey-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.survey-section-title { font-size: 13px; font-weight: 700; color: var(--ink); }
+.survey-section-hint { font-size: 11.5px; color: var(--ink-2); }
+
+.mt-8 { margin-top: 8px; }
+.analytics-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.analytics-section { margin-top: 14px; }
+.analytics-sparkline { display: block; background: var(--muted); border: 1px solid var(--border); border-radius: 8px; }
+.analytics-heatmap-grid { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; margin-top: 6px; }
+.analytics-cell { font-size: 11.5px; padding: 4px 8px; }
+
 .badge {
   display: inline-block;
   font-family: var(--mono);

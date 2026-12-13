@@ -6,6 +6,7 @@ import { apiJson, escapeHtml, getSilentCommuteMode, isNativeAndroidShell, showTo
 import { MicrophoneRecorder } from "./audio-bridge.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import { formatTopicLabelKo, isPhoneRoleplayQuestion, mapDrillRoleToStudioRole } from "./v4-app-viewmodel.js";
+import { buildStep3TopicFilterOptions } from "./v4-survey-viewmodel.js";
 import {
   buildLocalKeywordCoachResult,
   buildStep3CoachResultHtml,
@@ -16,10 +17,12 @@ import {
 export async function mountStep3View(mountEl, ctx) {
   const profileId = ctx.getProfileId();
   const isCurrent = () => (typeof ctx.isCurrentRoute === "function" ? ctx.isCurrentRoute() : true);
-  let comboFilter = "";
+  let comboFilter = "survey";
   let topicFilter = "";
+  let selectedSurveys = [];
   let corpusTopics = [];
   let drills = [];
+  let drillsLoaded = false;
   let idx = 0;
   let hintOpen = false;
   let activePhoneQid = null;
@@ -76,6 +79,7 @@ export async function mountStep3View(mountEl, ctx) {
     const res = await apiJson(`/api/v1/profile/${profileId}/drills?${params.toString()}`, {}, profileId).catch(() => ({ drills: [] }));
     if (!isCurrent()) return;
     drills = Array.isArray(res?.drills) ? res.drills : [];
+    drillsLoaded = true;
     idx = 0;
     hintOpen = false;
     activePhoneQid = null;
@@ -104,20 +108,21 @@ export async function mountStep3View(mountEl, ctx) {
       stopCallTimer();
     }
 
+    const topicFilterSpec = buildStep3TopicFilterOptions(corpusTopics, selectedSurveys, comboFilter);
     mountEl.innerHTML = `
       <section class="v4-card">
         <div class="row-wrap">
           <h2>연습문제</h2>
           <select id="v4ComboFilter">
-            <option value="" ${comboFilter === "" ? "selected" : ""}>전체 혼합</option>
-            <option value="survey" ${comboFilter === "survey" ? "selected" : ""}>서베이 주제</option>
+            <option value="survey" ${comboFilter === "survey" ? "selected" : ""}>내 서베이 주제</option>
+            <option value="" ${comboFilter === "" ? "selected" : ""}>실전 혼합 (내 서베이 + 돌발·RP)</option>
             <option value="unexpected" ${comboFilter === "unexpected" ? "selected" : ""}>돌발 주제</option>
             <option value="roleplay" ${comboFilter === "roleplay" ? "selected" : ""}>롤플레이 (Q11~13)</option>
             <option value="advanced" ${comboFilter === "advanced" ? "selected" : ""}>비교 · 이슈 (Q14~15)</option>
           </select>
           <select id="v4DrillTopicFilter">
-            <option value="" ${topicFilter === "" ? "selected" : ""}>전체 주제 (53개)</option>
-            ${corpusTopics
+            <option value="" ${topicFilter === "" ? "selected" : ""}>${escapeHtml(topicFilterSpec.allLabelKo)}</option>
+            ${topicFilterSpec.topics
               .map(
                 (t) =>
                   `<option value="${escapeHtml(t.topic_id)}" ${topicFilter === t.topic_id ? "selected" : ""}>${escapeHtml(formatTopicLabelKo(t.topic_id))}</option>`
@@ -157,9 +162,9 @@ export async function mountStep3View(mountEl, ctx) {
             <button type="button" id="v4DrillNextBtn" class="btn btn-good">다음 문제</button>
           </div>
 
-          ${coachBusy ? `<div class="muted small" style="margin-top:8px;">발화 분석 및 AI 코칭 생성 중...</div>` : ""}
+          ${coachBusy ? `<div class="muted mt-8">발화 분석 및 AI 코칭 생성 중...</div>` : ""}
           ${buildStep3CoachResultHtml(coachResult)}
-          ${liveCallLog.length > 0 ? `<div class="v4-card" style="margin-top:8px;"><strong>실시간 롤플레이 응답</strong>${liveCallLog.map((t) => `<p class="small" style="margin:4px 0;">${escapeHtml(t)}</p>`).join("")}</div>` : ""}
+          ${liveCallLog.length > 0 ? `<div class="v4-card mt-8"><strong>실시간 롤플레이 응답</strong>${liveCallLog.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("")}</div>` : ""}
 
           ${
             hintOpen
@@ -176,13 +181,22 @@ export async function mountStep3View(mountEl, ctx) {
               : ""
           }
         `
-            : `<p class="muted">문항을 불러오는 중입니다</p>`
+            : drillsLoaded
+              ? `<div class="v4-card"><p class="muted">선택하신 서베이 조건에 맞는 연습문제가 없습니다. Step 1에서 서베이 주제를 먼저 선택해 주세요.</p><button type="button" id="v4DrillGoStep1Btn" class="btn btn-primary">Step 1 서베이 선택으로 이동</button></div>`
+              : `<p class="muted">문항을 불러오는 중입니다</p>`
         }
       </section>
     `;
 
+    mountEl.querySelector("#v4DrillGoStep1Btn")?.addEventListener("click", () => {
+      stopCallTimer();
+      clearDrillAudio();
+      stopActiveSpeech();
+      ctx.navigate("step1");
+    });
     mountEl.querySelector("#v4ComboFilter")?.addEventListener("change", (ev) => {
       comboFilter = ev.target.value;
+      topicFilter = "";
       loadDrills();
     });
     mountEl.querySelector("#v4DrillTopicFilter")?.addEventListener("change", (ev) => {
@@ -371,12 +385,16 @@ export async function mountStep3View(mountEl, ctx) {
   };
   window.addEventListener("brainspeak:silent-mode-changed", onSilentChanged);
 
-  const topicsRes = await apiJson("/api/v1/corpus/topics", {}, profileId).catch(() => ({ topics: [] }));
+  const [topicsRes, profRes] = await Promise.all([
+    apiJson("/api/v1/corpus/topics", {}, profileId).catch(() => ({ topics: [] })),
+    apiJson(`/api/v1/profile/${profileId}`, {}, profileId).catch(() => null),
+  ]);
   if (!isCurrent()) {
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
     return () => { stopCallTimer(); clearDrillAudio(); stopActiveSpeech(); };
   }
   corpusTopics = Array.isArray(topicsRes?.topics) ? topicsRes.topics : [];
+  selectedSurveys = Array.isArray(profRes?.selected_surveys) ? profRes.selected_surveys : [];
   await loadDrills();
   return () => {
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);

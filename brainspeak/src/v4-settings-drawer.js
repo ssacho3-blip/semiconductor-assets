@@ -29,8 +29,8 @@ import {
   syncPendingOfflineChangesToServer,
 } from "./v4-sync-backup.js";
 
-const APP_VERSION_NAME = "5.0.1";
-const APP_BUILD_CODE = 501;
+const APP_VERSION_NAME = "5.0.2";
+const APP_BUILD_CODE = 502;
 const STUDIO_TAILSCALE_URL = "https://ssacho3-mac-macstudio.tail8b8fc5.ts.net";
 const OTA_MANIFEST_URL = "https://ssacho3-blip.github.io/semiconductor-assets/brainspeak/ota_manifest.json";
 

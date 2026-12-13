@@ -121,11 +121,19 @@ export function buildOfflineExamQuestionsFromCorpus(
     new Set((Array.isArray(selectedSurveys) ? selectedSurveys : []).map(normalizeTopicKey).filter(Boolean))
   );
 
-  // Rotate starting offset among user's selected surveys so repeated mocks vary naturally
+  // Rotate starting offset among user's selected surveys so repeated mocks vary naturally.
+  // Strictly pick from user's selected surveys (distinct survey_group first); when selection is empty/stale,
+  // use the explicit selection-agnostic default pair ("home", "cafe") matching backend ExamService parity.
   const userSurveyTopics = normalizedSelected.map((id) => byId.get(id)).filter((t) => t && t.cat === "survey");
   const rot = userSurveyTopics.length > 0 ? Math.abs(seed) % userSurveyTopics.length : 0;
   const rotatedUserSurveys = [...userSurveyTopics.slice(rot), ...userSurveyTopics.slice(0, rot)];
-  const candidateSurveys = [...rotatedUserSurveys, ...surveyAll.filter((t) => !userSurveyTopics.includes(t))];
+  const defaultFallbackTopics = ["home", "cafe"].map((id) => byId.get(id)).filter((t) => t && t.cat === "survey");
+  const candidateSurveys =
+    rotatedUserSurveys.length > 0
+      ? rotatedUserSurveys
+      : defaultFallbackTopics.length > 0
+        ? defaultFallbackTopics
+        : surveyAll;
 
   const chosenSurveys = [];
   const usedGroups = new Set();
@@ -135,6 +143,10 @@ export function buildOfflineExamQuestionsFromCorpus(
     usedGroups.add(grp);
     chosenSurveys.push(t.id);
     if (chosenSurveys.length >= 2) break;
+  }
+  for (const t of candidateSurveys) {
+    if (chosenSurveys.length >= 2) break;
+    if (!chosenSurveys.includes(t.id)) chosenSurveys.push(t.id);
   }
 
   const unexpectedTopics = pack.topics.filter((t) => t.cat === "unexpected");

@@ -5,6 +5,7 @@
 
 import { loadMirroredScripts, runLosslessV3ToV4Migration } from "./v4-migration.js";
 import { interleaveDrillsBySurveyAndTopic, SAMSUNG_PRESETS } from "./v4-app-viewmodel.js";
+import { filterDrillsForUserSurveys } from "./v4-survey-viewmodel.js";
 import { setCachedOfflineCorpusPack } from "./offline-exam-helper.js";
 import { handleOfflineScriptRoutes } from "./offline-v4-scripts-handler.js";
 import { handleOfflineCardRoutes } from "./offline-v4-cards-handler.js";
@@ -92,9 +93,11 @@ async function handleDrillsRoute(qs) {
   const lim = Math.max(1, Math.min(200, Number(qs.get("limit") || 40)));
   const scripts = loadMirroredScripts();
   const filtered = (pack.drills || []).filter((d) => (!tid || d.tid === tid) && (!ct || d.ct === ct) && (!cr || d.role === cr));
+  const selectedSurveys = loadOfflineSelectedSurveys();
+  const scoped = tid ? filtered : filterDrillsForUserSurveys(filtered, selectedSurveys, ct);
   const ordered = tid
-    ? filtered.slice(0, lim)
-    : interleaveDrillsBySurveyAndTopic(filtered, loadOfflineSelectedSurveys(), lim, ct === "roleplay" ? 3 : 1);
+    ? scoped.slice(0, lim)
+    : interleaveDrillsBySurveyAndTopic(scoped, selectedSurveys, lim, ct === "roleplay" ? 3 : 1);
   const drills = ordered.map((d) => {
     const direct = scripts.find((s) => s.topic_id === d.tid);
     const reuse = !direct ? scripts.find((s) => (s.reusable_topics || []).includes(d.tid)) : null;

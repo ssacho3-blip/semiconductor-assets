@@ -1,4 +1,4 @@
-const CACHE_NAME = "brainspeak-v5.0.1-static";
+const CACHE_NAME = "brainspeak-v5.0.2-static";
 const CACHE_PREFIX = "brainspeak-";
 
 // Mandatory core app shell & V4 modules: installation MUST fail cleanly if any core asset fails to cache (P0-05).
@@ -17,6 +17,7 @@ const CORE_ASSETS = [
   "./src/script-schedule-viewmodel.js",
   "./src/script-practice-viewmodel.js",
   "./src/v4-app-viewmodel.js",
+  "./src/v4-survey-viewmodel.js",
   "./src/v4-migration.js",
   "./src/v4-sync-backup.js",
   "./src/v4-prosody-chart.js",

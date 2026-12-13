@@ -13,7 +13,7 @@ import {
 } from "./api-client.js";
 import { MicrophoneRecorder } from "./audio-bridge.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
-import { formatTopicLabelKo } from "./v4-app-viewmodel.js";
+import { formatTopicLabelKo, isPhoneRoleplayQuestion } from "./v4-app-viewmodel.js";
 import { measureWavActiveSpeechMs } from "./v4-step2-practice-panel.js";
 import { renderStep4ReportView } from "./v4-step4-report-panel.js";
 
@@ -209,8 +209,10 @@ export async function mountStep4View(mountEl, ctx) {
       const replayAllowed = promptReady && !replayUsed && !isReplaying && !isSubmitting && Date.now() - promptFinishedAtMs <= 5000;
       const promptText = getPromptText(cur);
       const curTopicLabel = cur?.topic && cur.topic !== "intro" ? formatTopicLabelKo(cur.topic) : "자기소개";
+      const isPhoneRp = cur ? isPhoneRoleplayQuestion(cur.combo_type, cur.combo_role) : false;
       mountEl.innerHTML = `
         <section class="v4-card">
+          ${isPhoneRp ? `<div class="phone-banner">전화 롤플레이 · ${escapeHtml(cur.combo_role === "rp_ask" ? "Q11 질문하기" : "Q12 문제 해결")}</div>` : cur?.combo_role === "rp_past" ? `<div class="badge badge-warn">Q13 · 과거 경험 답변</div>` : ""}
           <div class="row-wrap">
             <span class="badge badge-accent">실전</span>
             <span class="badge" id="v4CbtQBadge">Q${curNo} / ${totalQ}</span>
@@ -347,6 +349,11 @@ export async function mountStep4View(mountEl, ctx) {
       <section class="v4-card">
         <h2>실전 모의고사</h2>
         <p class="muted">질문 후 자동 녹음 (최대 2분) · 5초 내 1회 재청취</p>
+        <div class="row-wrap">
+          <span class="badge badge-accent">적용 서베이 ${selectedSurveys.length}개</span>
+          <span class="muted">${escapeHtml(selectedSurveys.slice(0, 5).map(formatTopicLabelKo).join(" · "))}${selectedSurveys.length > 5 ? ` 외 ${selectedSurveys.length - 5}개` : ""}</span>
+          <button type="button" id="v4MockEditSurveyBtn" class="btn">서베이 변경</button>
+        </div>
         ${
           silentOn
             ? `<div class="deduction-box">
@@ -369,6 +376,7 @@ export async function mountStep4View(mountEl, ctx) {
       </section>
     `;
 
+    mountEl.querySelector("#v4MockEditSurveyBtn")?.addEventListener("click", () => ctx.navigate("step1"));
     mountEl.querySelector("#v4DisableSilentBtn")?.addEventListener("click", () => {
       setSilentCommuteMode(false);
       showToast("음성 모드로 전환되었습니다.", "good");
@@ -392,6 +400,7 @@ export async function mountStep4View(mountEl, ctx) {
               profile_id: profileId,
               initial_difficulty: difficulty,
               selected_surveys: selectedSurveys,
+              seed_index: Math.floor(Date.now() / 1000) % 10000,
             }),
           },
           profileId

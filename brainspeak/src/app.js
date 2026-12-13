@@ -57,11 +57,11 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "5.0.0";
+    const ver = capRes?.version || "5.0.2";
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = "v5.0.0 · 오프라인";
+    el.textContent = "v5.0.2 · 오프라인";
   }
 }
 

@@ -167,7 +167,13 @@ export function buildStep2DraftLibraryHtml({
         <div id="v4ScriptList">
           ${
             visibleScripts.length === 0
-              ? `<p class="muted">저장된 스크립트가 없습니다. 왼쪽에서 질문을 골라 첫 스크립트를 만들어 보세요.</p>`
+              ? `<p class="muted">${
+                  scripts.length === 0
+                    ? "저장된 스크립트가 없습니다. 왼쪽에서 질문을 골라 첫 스크립트를 만들어 보세요."
+                    : bedtimeOnly
+                      ? "취침 전 3분 복습 대상이 모두 완료되었습니다. '취침 전 3분' 버튼을 다시 눌러 전체를 확인하세요."
+                      : "선택한 주제의 스크립트가 아직 없습니다."
+                }</p>`
               : visibleScripts
                   .slice(0, libraryLimit)
                   .map(
@@ -244,9 +250,21 @@ export function bindStep2DraftEvents(mountEl, hooks) {
     const role = mountEl.querySelector("#v4RoleSelect")?.value || "description";
     const note = (mountEl.querySelector("#v4NoteInput")?.value || "").trim();
     const anchor = (mountEl.querySelector("#v4AnchorInput")?.value || "").trim() || note.slice(0, 120);
-    const kws = (mountEl.querySelector("#v4KeywordsInput")?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (!anchor || kws.length < 3 || kws.length > 5) {
-      showToast("내 대답 한 줄과 추천 영어 키워드 3~5개를 선택해 주세요.", "warn");
+    let kws = (mountEl.querySelector("#v4KeywordsInput")?.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (kws.length < 3) {
+      const chips = Array.from(mountEl.querySelectorAll("#v4DraftKwChips [data-kw-chip]")).map((el) => el.dataset.kwChip).filter(Boolean);
+      const lower = new Set(kws.map((k) => k.toLowerCase()));
+      for (const c of chips) {
+        if (kws.length >= 3) break;
+        if (!lower.has(c.toLowerCase())) {
+          kws.push(c);
+          lower.add(c.toLowerCase());
+        }
+      }
+    }
+    if (kws.length > 5) kws = kws.slice(0, 5);
+    if (!anchor || kws.length < 3) {
+      showToast("내 대답 한 줄을 적어주세요 (키워드는 추천 칩에서 자동 보완됩니다).", "warn");
       return;
     }
     const activeQ = (questionPicker?.visible || []).find((q) => q.question_id === selectedQuestionId) || (questionPicker?.visible || [])[0] || null;
