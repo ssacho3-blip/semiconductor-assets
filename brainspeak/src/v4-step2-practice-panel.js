@@ -34,24 +34,23 @@ export async function measureWavActiveSpeechMs(wavBlob) {
 }
 
 export const STUDIO_TOPICS = [
-  ["home", "집 / 거주지 (home)"],
-  ["cafe", "카페 / 커피숍 (cafe)"],
-  ["work_office", "직장 / 사무실 (work_office)"],
-  ["business_trip", "출장 (business_trip)"],
-  ["parks", "공원 산책 (parks)"],
-  ["travel_domestic", "국내 여행 (travel_domestic)"],
-  ["movies", "영화 감상 (movies)"],
-  ["korea_industry", "돌발: 한국 산업·기술 (korea_industry)"],
-  ["recycling", "돌발: 재활용·환경 (recycling)"],
-  ["issue_ai_work", "AL 이슈: AI와 직장 변화 (issue_ai_work)"],
+  ["home", "집 · 거주지"],
+  ["cafe", "카페"],
+  ["work_office", "직장 · 사무실"],
+  ["business_trip", "출장"],
+  ["parks", "공원 산책"],
+  ["travel_domestic", "국내 여행"],
+  ["movies", "영화 감상"],
+  ["korea_industry", "돌발 · 한국 산업"],
+  ["recycling", "돌발 · 재활용"],
+  ["issue_ai_work", "이슈 · AI와 직장"],
 ];
 
 export function buildStep2DraftLibraryHtml({ state, profileTargetGrade, scripts, visibleScripts, bedtimeOnly, personalCards }) {
   return `
     <div class="v4-grid">
       <section class="v4-card">
-        <h2>2. 내 경험으로 스크립트 만들기 (목표 ${escapeHtml(profileTargetGrade)})</h2>
-        <p class="muted">내 실제 기억 장면 1줄과 핵심 키워드 3~5개로 자연 구어 대본을 만듭니다.</p>
+        <h2>새 스크립트 (${escapeHtml(profileTargetGrade)})</h2>
         <div class="field-row">
           <label for="v4TopicSelect">주제</label>
           <select id="v4TopicSelect">
@@ -63,43 +62,42 @@ export function buildStep2DraftLibraryHtml({ state, profileTargetGrade, scripts,
         <div class="field-row">
           <label for="v4RoleSelect">질문 유형</label>
           <select id="v4RoleSelect">
-            <option value="description">묘사 (Q2/5/8)</option>
-            <option value="routine">루틴 (Q2/5/8)</option>
-            <option value="past">기억 경험 (Q3/4/6/7/9/10)</option>
-            <option value="compare">비교 (Q14)</option>
-            <option value="roleplay">롤플레이 (Q11~13)</option>
-            <option value="issue">사회 이슈 (Q15)</option>
+            <option value="description">묘사</option>
+            <option value="routine">루틴</option>
+            <option value="past">기억 경험</option>
+            <option value="compare">비교</option>
+            <option value="roleplay">롤플레이</option>
+            <option value="issue">사회 이슈</option>
           </select>
         </div>
         <div class="field-row">
-          <label for="v4AnchorInput">내 기억 장면 1줄 (필수 · L3 순수 회상 큐)</label>
-          <input type="text" id="v4AnchorInput" maxlength="120" placeholder="예: 작년 가을 퇴근 후 동료와 한강 산책하다 소나기 피한 날" value="${escapeHtml(state.draft.personalAnchorCue)}" />
+          <label for="v4AnchorInput">기억 장면 (한 줄)</label>
+          <input type="text" id="v4AnchorInput" maxlength="120" placeholder="예: 작년 가을 한강 산책하다 소나기 피한 날" value="${escapeHtml(state.draft.personalAnchorCue)}" />
         </div>
         <div class="field-row">
           <label for="v4KeywordsInput">핵심 키워드 3~5개 (쉼표 구분)</label>
-          <input type="text" id="v4KeywordsInput" placeholder="Han River, sudden rain, cozy cafe, coworker" value="${escapeHtml(state.draft.keywords.join(", "))}" />
+          <input type="text" id="v4KeywordsInput" placeholder="Han River, sudden rain, cozy cafe" value="${escapeHtml(state.draft.keywords.join(", "))}" />
         </div>
         <div class="field-row">
-          <label for="v4NoteInput">보조 메모 (선택 · 장소·감정·결과)</label>
-          <input type="text" id="v4NoteInput" maxlength="400" placeholder="예상 밖이라 오히려 힐링됐다" value="${escapeHtml(state.draft.customNote)}" />
+          <label for="v4NoteInput">메모 (선택)</label>
+          <input type="text" id="v4NoteInput" maxlength="400" placeholder="장소 · 감정 · 결과" value="${escapeHtml(state.draft.customNote)}" />
         </div>
         <div class="row-wrap">
-          <button type="button" id="v4GenerateScriptBtn" class="btn btn-primary">내 영어 스크립트 만들기</button>
-          <button type="button" id="v4QuickQ1Btn" class="btn">Q1 45초 자기소개 불러오기</button>
+          <button type="button" id="v4GenerateScriptBtn" class="btn btn-primary">스크립트 만들기</button>
+          <button type="button" id="v4QuickQ1Btn" class="btn">Q1 자기소개 불러오기</button>
         </div>
       </section>
 
       <section class="v4-card">
         <div class="row-wrap">
-          <h2>내 스크립트 보관함 (${Number(scripts.length)}편)</h2>
+          <h2>내 스크립트 (${Number(scripts.length)})</h2>
           <button type="button" id="v4BedtimeFilterBtn" class="btn ${bedtimeOnly ? "btn-warn" : ""}">취침 전 3분</button>
-          <button type="button" id="v4OpenFsrsLibBtn" class="btn">개인 FSRS (${Number(personalCards.length)})</button>
+          <button type="button" id="v4OpenFsrsLibBtn" class="btn">내 표현장 (${Number(personalCards.length)})</button>
         </div>
-        <p class="muted">복습 골든타임(R ≤ 90%) → 재학습 진행 중(1/3~2/3) 순 자동 정렬</p>
         <div id="v4ScriptList">
           ${
             visibleScripts.length === 0
-              ? `<p class="muted">저장된 대본이 없습니다. 왼쪽에서 첫 스토리를 만들거나 [Q1 45초 자기소개]로 60초 안에 시작해보세요.</p>`
+              ? `<p class="muted">저장된 스크립트가 없습니다. 왼쪽에서 새 스크립트를 만들거나 Q1 자기소개를 불러오세요.</p>`
               : visibleScripts
                   .slice(0, 8)
                   .map(
@@ -120,14 +118,14 @@ export function buildStep2DraftLibraryHtml({ state, profileTargetGrade, scripts,
   `;
 }
 
-const FADE_LABELS = ["L0 전문+강세", "L1 Cloze", "L2 키워드", "L3 기억장면만"];
+const FADE_LABELS = ["전체 보기", "빈칸 연습", "키워드만", "기억 장면"];
 
 function renderBeatHtml(state) {
   if (!state.script) return "";
   if (state.fadeLevel === 3) {
-    return `<div class="badge badge-accent">L3 Pure Anchor (영어 0단어)</div>
-      <p><strong>내 기억 장면:</strong> ${escapeHtml(state.script.personalAnchorCue)}</p>
-      <p class="muted">기억 장면만 보고 60초 동안 자기 말로 구술 인출해보세요.</p>`;
+    return `<div class="badge badge-accent">기억 장면</div>
+      <p><strong>${escapeHtml(state.script.personalAnchorCue)}</strong></p>
+      <p class="muted">장면만 떠올리며 영어로 말해보세요</p>`;
   }
   const beat = state.script.beats[state.beatIndex] || "";
   const tokens = tokenizeBeat(
@@ -165,12 +163,12 @@ export function renderStep2Drawer(mountEl, { drawerMode, personalCards, gradeVar
   if (drawerMode === "fsrs") {
     mountEl.innerHTML = `<section class="v4-card">
       <div class="row-wrap">
-        <h2>내 개인 표현 복습 (외부 시드 0장 · ${Number(safeCards.length)}개)</h2>
+        <h2>내 표현장 (${Number(safeCards.length)})</h2>
         <button type="button" id="v4CloseDrawerBtn" class="btn">닫기</button>
       </div>
       ${
         safeCards.length === 0
-          ? `<p class="muted">아직 저장한 개인 표현이 없습니다. Step 2 연습 중 [1탭 표현 저장]을 누르면 여기에 쌓입니다.</p>`
+          ? `<p class="muted">저장된 표현이 없습니다. 연습 중 단어를 탭하거나 표현 저장을 눌러 추가하세요.</p>`
           : safeCards
               .slice(0, 12)
               .map(
@@ -185,7 +183,7 @@ export function renderStep2Drawer(mountEl, { drawerMode, personalCards, gradeVar
   } else if (drawerMode === "grades") {
     mountEl.innerHTML = `<section class="v4-card">
       <div class="row-wrap">
-        <h2>3등급 비교 (IM2 ↔ IH ↔ AL · On-Demand)</h2>
+        <h2>등급별 비교 (IM2 · IH · AL)</h2>
         <button type="button" id="v4CloseDrawerBtn" class="btn">닫기</button>
       </div>
       ${
@@ -199,7 +197,7 @@ export function renderStep2Drawer(mountEl, { drawerMode, personalCards, gradeVar
                 </div>`
               )
               .join("")
-          : `<p class="muted">3등급 비교 버전을 불러오는 중...</p>`
+          : `<p class="muted">불러오는 중...</p>`
       }
     </section>`;
   }
@@ -264,32 +262,32 @@ export function renderStep2PracticePanel(
   mountEl.innerHTML = `
     <section class="v4-card">
       <div class="row-wrap">
-        <button type="button" id="v4BackDraftBtn" class="btn">목록/작성</button>
+        <button type="button" id="v4BackDraftBtn" class="btn">목록</button>
         ${state.fadeLevel === 3 ? "" : `<span class="badge badge-accent">${escapeHtml(s.title)}</span>`}
-        <span class="badge">문장 ${Number(state.beatIndex) + 1} / ${Number(s.beats.length)}</span>
+        <span class="badge">${Number(state.beatIndex) + 1} / ${Number(s.beats.length)}</span>
         <span class="badge badge-good">${FADE_LABELS[state.fadeLevel]}</span>
-        <button type="button" id="v4OpenFsrsBtn" class="btn">개인 FSRS (${Number(safeCards.length)})</button>
+        <button type="button" id="v4OpenFsrsBtn" class="btn">표현장 (${Number(safeCards.length)})</button>
       </div>
 
       ${
         state.handsfreeActive
-          ? `<div class="handsfree-dim">핸즈프리 통근 루프 실행 중 (청크 재생 → 발화 대기 · 화면 절전 모드)</div>`
+          ? `<div class="handsfree-dim">핸즈프리 재생 중</div>`
           : ""
       }
 
       ${
         state.phase === "MICRO_REST_10S"
           ? `<div class="rest-box">
-              <h3>10초 뇌 각인 휴식 (<span id="v4RestSec">${Number(state.microRestRemainingSec)}</span>초)</h3>
-              <p class="muted">화면 보지 말고 방금 말한 내 기억 장면만 떠올려 보세요.</p>
-              <button type="button" id="v4SkipRestBtn" class="btn btn-primary">바로 진행 (스킵)</button>
+              <h3>잠깐 복기 (<span id="v4RestSec">${Number(state.microRestRemainingSec)}</span>초)</h3>
+              <p class="muted">방금 말한 장면을 머릿속으로 떠올려 보세요</p>
+              <button type="button" id="v4SkipRestBtn" class="btn btn-primary">바로 진행</button>
             </div>`
           : `<div id="v4BeatStage" class="beat-stage">${renderBeatHtml(state)}</div>
              ${
                selectedWordText
                  ? `<div class="row-wrap" id="v4WordFocusBar">
-                      <span class="badge badge-accent">선택 단어: ${escapeHtml(selectedWordText)}</span>
-                      <button type="button" id="v4SaveTappedWordBtn" class="btn btn-good">이 단어 FSRS 저장</button>
+                      <span class="badge badge-accent">${escapeHtml(selectedWordText)}</span>
+                      <button type="button" id="v4SaveTappedWordBtn" class="btn btn-good">표현장에 저장</button>
                     </div>`
                  : ""
              }`
@@ -299,31 +297,31 @@ export function renderStep2PracticePanel(
         <button type="button" id="v4PrevBeatBtn" class="btn">이전</button>
         <button type="button" id="v4PlayBeatBtn" class="btn btn-primary">${state.playbackStatus === "PLAYING" ? "정지" : "재생"}</button>
         <button type="button" id="v4NextBeatBtn" class="btn">다음</button>
-        <button type="button" id="v4LoopSingleBtn" class="btn ${state.loopSingleBeat ? "btn-warn" : ""}">A-B 반복</button>
+        <button type="button" id="v4LoopSingleBtn" class="btn ${state.loopSingleBeat ? "btn-warn" : ""}">반복</button>
         <button type="button" id="v4SpeedBtn" class="btn">${Number(state.playbackRate)}x</button>
         <button type="button" id="v4FadeBtn" class="btn">${FADE_LABELS[state.fadeLevel]}</button>
         <button type="button" id="v4HandsfreeBtn" class="btn ${state.handsfreeActive ? "btn-good" : ""}">핸즈프리</button>
-        <button type="button" id="v4RestStartBtn" class="btn">10초 각인</button>
-        <button type="button" id="v4GradeCompareBtn" class="btn">3등급 비교</button>
-        <button type="button" id="v4SaveCardBtn" class="btn">1탭 표현 저장</button>
+        <button type="button" id="v4RestStartBtn" class="btn">10초 복기</button>
+        <button type="button" id="v4GradeCompareBtn" class="btn">등급 비교</button>
+        <button type="button" id="v4SaveCardBtn" class="btn">표현 저장</button>
       </div>
 
       <div class="row-wrap">
         ${
           isSilent
-            ? `<button type="button" id="v4SelfVerifyBtn" class="btn btn-good">무음 입모양 준비 기록</button>`
+            ? `<button type="button" id="v4SelfVerifyBtn" class="btn btn-good">무음 연습 기록</button>`
             : `
-              <button type="button" id="v4RecordVoiceBtn" class="btn ${ev.recording ? "btn-crit" : "btn-warn"}">${ev.recording ? "녹음 종료" : "구술 녹음 시작"}</button>
+              <button type="button" id="v4RecordVoiceBtn" class="btn ${ev.recording ? "btn-crit" : "btn-warn"}">${ev.recording ? "녹음 종료" : "녹음 시작"}</button>
               <button type="button" id="v4PlayMyVoiceBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>내 녹음 듣기${ev.playbackDone ? " ✓" : ""}</button>
-              <button type="button" id="v4CompareVoiceBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>원어민↔내 목소리 비교</button>
-              <button type="button" id="v4CheckKwBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>키워드 발화 확인${ev.keywordsChecked ? " ✓" : ""}</button>
-              <button type="button" id="v4SelfVerifyBtn" class="btn btn-good" ${canSubmitLog ? "" : "disabled"}>구술 인증 제출</button>
+              <button type="button" id="v4CompareVoiceBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>원어민 비교</button>
+              <button type="button" id="v4CheckKwBtn" class="btn" ${ev.hasBlob ? "" : "disabled"}>키워드 확인${ev.keywordsChecked ? " ✓" : ""}</button>
+              <button type="button" id="v4SelfVerifyBtn" class="btn btn-good" ${canSubmitLog ? "" : "disabled"}>연습 완료</button>
             `
         }
       </div>
       ${
-        !isSilent
-          ? `<p class="muted">구술 승격 조건: L2/L3 단계 + 15초 이상 실제 녹음(${Math.round(ev.durationMs / 1000)}s) + 내 녹음 청취 + 키워드 확인 (허위 인증 차단)</p>`
+        !isSilent && !canSubmitLog
+          ? `<p class="v4-subtle-status">키워드·기억 장면 단계에서 15초 이상 녹음(${Math.round(ev.durationMs / 1000)}s) · 듣기 · 키워드 확인 후 완료할 수 있습니다</p>`
           : ""
       }
     </section>

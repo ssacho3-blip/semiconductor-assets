@@ -47,18 +47,15 @@ function applySilentUiState(enabled) {
 }
 
 async function refreshCapabilitiesFooter() {
-  const shellLabel = isNativeAndroidShell() ? "Android Shell" : "Web/Desktop";
+  const el = $("modeBadgeContainer");
+  if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const c = capRes.capabilities || {};
-    if ($("modeBadgeContainer")) {
-      $("modeBadgeContainer").textContent =
-        `v${capRes.version || "4.1.0"} · STT:${c.stt?.engine || "none"} · LLM:${c.llm?.engine || "rule"} · GOP:${c.gop?.status || "UNAVAILABLE"} · ${shellLabel}`;
-    }
+    const ver = capRes?.version || "4.2.0";
+    const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
+    el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    if ($("modeBadgeContainer")) {
-      $("modeBadgeContainer").textContent = `v4.1.0 · 오프라인 자립 모드 · ${shellLabel}`;
-    }
+    el.textContent = "v4.2.0 · 오프라인";
   }
 }
 

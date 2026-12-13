@@ -135,26 +135,26 @@ export async function mountStep4View(mountEl, ctx) {
       const summary = report.session_summary || {};
       mountEl.innerHTML = `
         <section class="v4-card">
-          <h2>실전 모의고사 FACT 리포트</h2>
+          <h2>모의고사 결과</h2>
           <div class="deduction-box" id="v4TopDeductionsBox">
-            <h3>감점 요인 Top-2 직관 요약</h3>
+            <h3>우선 보강 포인트</h3>
             ${
               deductions.length > 0
                 ? deductions
                     .map(
                       (d) => `<div class="row-wrap">
                         <span>${escapeHtml(d.summary_ko)}</span>
-                        <button type="button" class="btn btn-warn" data-fix-topic="${escapeHtml(d.topic_id || "home")}">이 주제 Step 2 보강</button>
+                        <button type="button" class="btn btn-warn" data-fix-topic="${escapeHtml(d.topic_id || "home")}">스크립트 보강</button>
                       </div>`
                     )
                     .join("")
-                : `<p class="muted">응시한 문항을 바탕으로 우선 보강할 주제를 Step 2로 바로 연결할 수 있습니다.</p>`
+                : `<p class="muted">보강할 주제를 선택해 스크립트를 다듬어 보세요</p>`
             }
           </div>
-          <p class="muted">${escapeHtml(summary.grade_notice || report.grade_notice || "채점 미실행 (정량 분석 모드)")}</p>
+          <p class="muted">${escapeHtml(summary.grade_notice || report.grade_notice || "채점 미실행")}</p>
           <div class="row-wrap">
-            <button type="button" id="v4NewMockBtn" class="btn btn-primary">새 모의고사 시작</button>
-            <button type="button" id="v4GoStep2Btn" class="btn">Step 2 내 스크립트 보강</button>
+            <button type="button" id="v4NewMockBtn" class="btn btn-primary">새 모의고사</button>
+            <button type="button" id="v4GoStep2Btn" class="btn">내 스크립트로 이동</button>
           </div>
         </section>
       `;
@@ -215,7 +215,7 @@ export async function mountStep4View(mountEl, ctx) {
       mountEl.innerHTML = `
         <section class="v4-card">
           <div class="row-wrap">
-            <span class="badge badge-accent">실전 CBT (힌트 0건)</span>
+            <span class="badge badge-accent">실전</span>
             <span class="badge" id="v4CbtQBadge">Q${curNo} / ${totalQ}</span>
             <span class="badge badge-warn" id="v4CbtTimer">00:00 / 02:00</span>
           </div>
@@ -223,7 +223,6 @@ export async function mountStep4View(mountEl, ctx) {
             cur
               ? `<div class="beat-stage">
                   <div>${escapeHtml(cur.prompt_text || "")}</div>
-                  <div class="muted">${curNo === 1 ? "Q1 자기소개는 채점관의 Baseline 인상을 결정하는 실전 문항입니다." : "질문 종료 후 자동 녹음 (최대 120초)"}</div>
                 </div>`
               : ""
           }
@@ -332,18 +331,18 @@ export async function mountStep4View(mountEl, ctx) {
 
     mountEl.innerHTML = `
       <section class="v4-card">
-        <h2>4. 실전 모의고사 CBT (Zero-Chrome · 힌트 0건)</h2>
-        <p class="muted">실제 OPIc 규격(선택 3주제 + 돌발 2주제, 질문 종료 즉시 자동 녹음 120초, 5초 내 1회 재청취)으로 실전 감각을 점검합니다.</p>
+        <h2>실전 모의고사</h2>
+        <p class="muted">질문 후 자동 녹음 (최대 2분) · 5초 내 1회 재청취</p>
         <div class="field-row">
-          <label for="v4DiffSelect">자가 난이도 (Level 2 = 12문항 · Level 3~6 = 15문항)</label>
+          <label for="v4DiffSelect">난이도</label>
           <select id="v4DiffSelect">
             <option value="2" ${difficulty === 2 ? "selected" : ""}>Level 2 (12문항 · IL~IM1)</option>
             <option value="4" ${difficulty === 4 ? "selected" : ""}>Level 4 (15문항 · IM2)</option>
-            <option value="5" ${difficulty === 5 ? "selected" : ""}>Level 5 (15문항 · IM3~IH 권장)</option>
+            <option value="5" ${difficulty === 5 ? "selected" : ""}>Level 5 (15문항 · IM3~IH)</option>
             <option value="6" ${difficulty === 6 ? "selected" : ""}>Level 6 (15문항 · AL)</option>
           </select>
         </div>
-        <button type="button" id="v4StartMockBtn" class="btn btn-primary">실전 모의고사 시작</button>
+        <button type="button" id="v4StartMockBtn" class="btn btn-primary">모의고사 시작</button>
       </section>
     `;
 

@@ -4,7 +4,7 @@
 
 import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
-import { isPhoneRoleplayQuestion } from "./v4-app-viewmodel.js";
+import { formatTopicLabelKo, isPhoneRoleplayQuestion } from "./v4-app-viewmodel.js";
 
 export async function mountStep3View(mountEl, ctx) {
   const profileId = ctx.getProfileId();
@@ -60,30 +60,29 @@ export async function mountStep3View(mountEl, ctx) {
     mountEl.innerHTML = `
       <section class="v4-card">
         <div class="row-wrap">
-          <h2>3. 주제별 Interleaved 연습문제</h2>
+          <h2>연습문제</h2>
           <select id="v4ComboFilter">
-            <option value="" ${comboFilter === "" ? "selected" : ""}>전체 교차 출제 (Interleaved)</option>
-            <option value="survey" ${comboFilter === "survey" ? "selected" : ""}>서베이 선택 주제</option>
-            <option value="unexpected" ${comboFilter === "unexpected" ? "selected" : ""}>돌발 주제 (산업·환경·시설·개인)</option>
-            <option value="roleplay" ${comboFilter === "roleplay" ? "selected" : ""}>롤플레이 16세트 (Q11~13)</option>
-            <option value="advanced" ${comboFilter === "advanced" ? "selected" : ""}>AL 고급 비교·이슈 (Q14~15)</option>
+            <option value="" ${comboFilter === "" ? "selected" : ""}>전체 혼합</option>
+            <option value="survey" ${comboFilter === "survey" ? "selected" : ""}>서베이 주제</option>
+            <option value="unexpected" ${comboFilter === "unexpected" ? "selected" : ""}>돌발 주제</option>
+            <option value="roleplay" ${comboFilter === "roleplay" ? "selected" : ""}>롤플레이 (Q11~13)</option>
+            <option value="advanced" ${comboFilter === "advanced" ? "selected" : ""}>비교 · 이슈 (Q14~15)</option>
           </select>
         </div>
-        <p class="muted">서베이·돌발·롤플레이를 혼합 출제해 내 스토리 중 무엇을 꺼낼지 변별 인출을 훈련합니다.</p>
 
         ${
           d
             ? `
           ${
             isPhone
-              ? `<div class="phone-banner">전화 롤플레이 연결 중 (${escapeHtml(d.combo_role === "rp_ask" ? "Q11 질문 3~4개" : "Q12 문제 해결·대안 2~3개")}) · 경과 <span id="v4CallTimer">00:00</span></div>`
+              ? `<div class="phone-banner">전화 롤플레이 · ${escapeHtml(d.combo_role === "rp_ask" ? "Q11 질문하기" : "Q12 문제 해결")} · <span id="v4CallTimer">00:00</span></div>`
               : d.combo_role === "rp_past"
-                ? `<div class="badge badge-warn">Q13 전화 종료 — 일반 과거 경험 서술 모드 (전화 UI 분리)</div>`
+                ? `<div class="badge badge-warn">Q13 · 과거 경험 답변</div>`
                 : ""
           }
           <div class="row-wrap">
             <span class="badge badge-accent">${escapeHtml(d.combo_slot_badge || d.combo_role)}</span>
-            <span class="badge">${escapeHtml(d.topic_id)}</span>
+            <span class="badge">${escapeHtml(formatTopicLabelKo(d.topic_id))}</span>
             <span class="badge">${Number(idx) + 1} / ${Number(drills.length)}</span>
           </div>
           <div class="beat-stage">
@@ -93,8 +92,8 @@ export async function mountStep3View(mountEl, ctx) {
 
           <div class="row-wrap">
             <button type="button" id="v4DrillListenBtn" class="btn btn-primary">질문 듣기</button>
-            <button type="button" id="v4DrillHintBtn" class="btn">${hintOpen ? "내 스토리 힌트 닫기" : "내 스토리 힌트 보기"}</button>
-            <button type="button" id="v4DrillToStep2Btn" class="btn btn-warn">이 주제 Step 2 대본 만들기</button>
+            <button type="button" id="v4DrillHintBtn" class="btn">${hintOpen ? "힌트 닫기" : "힌트 보기"}</button>
+            <button type="button" id="v4DrillToStep2Btn" class="btn btn-warn">스크립트 만들기</button>
             <button type="button" id="v4DrillNextBtn" class="btn btn-good">다음 문제</button>
           </div>
 
@@ -103,18 +102,17 @@ export async function mountStep3View(mountEl, ctx) {
               ? `<div class="v4-card">
                   ${
                     d.story_hint
-                      ? `<h3>내 스토리 힌트 (${escapeHtml(d.story_hint.match_type === "direct" ? "직접 주제 일치" : "재사용 주제 연결")})</h3>
+                      ? `<h3>내 스토리 힌트</h3>
                          <p><strong>${escapeHtml(d.story_hint.title)}</strong> — ${escapeHtml(d.story_hint.personal_anchor_cue)}</p>
                          <div class="chip-list">${(d.story_hint.keywords || []).map((k) => `<span class="chip-token selected">${escapeHtml(k)}</span>`).join("")}</div>`
-                      : `<h3>연결된 내 스토리 없음 (코퍼스 핵심 키워드 가이드)</h3>
-                         <p class="muted">이 주제의 내 스토리가 아직 없습니다. 위 버튼으로 1분 만에 내 대본을 만들 수 있어요.</p>
+                      : `<h3>추천 키워드</h3>
                          <div class="chip-list">${(d.keywords || []).map((k) => `<span class="chip-token">${escapeHtml(k)}</span>`).join("")}</div>`
                   }
                 </div>`
               : ""
           }
         `
-            : `<p class="muted">연습문제를 불러오는 중이거나 조건에 맞는 문항이 없습니다.</p>`
+            : `<p class="muted">문항을 불러오는 중입니다</p>`
         }
       </section>
     `;

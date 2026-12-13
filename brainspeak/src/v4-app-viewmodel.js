@@ -46,14 +46,76 @@ export const SURVEY_SAFETY_RULES_KO                    = [
 ];
 
 export const Q1_SELF_INTRO_TEMPLATE = {
-  title: "Q1 45초 담백한 자기소개 (실전 채점 반영)",
+  title: "Q1 45초 자기소개",
   topicId: "home",
   questionRole: "description",
-  personalAnchorCue: "내 현재 직장·거주지·주말 취미를 45초로 담백하게 소개",
+  personalAnchorCue: "내 직장·거주지·주말 취미를 45초로 담백하게 소개",
   keywords: ["work at a tech company", "live in an apartment", "coffee shops", "weekend walks"],
   naturalScriptEn:
     "Hi there, I'm happy to start the interview today. I work at a tech company and live in a cozy apartment near a subway station. On weekdays my schedule gets pretty busy, so on weekends I love grabbing iced coffee and taking walks by the park. That's a quick introduction about me.",
 };
+
+export const TOPIC_LABELS_KO                                   = {
+  home: "집 · 거주지",
+  cafe: "카페",
+  work_office: "직장 · 사무실",
+  business_trip: "출장",
+  parks: "공원 산책",
+  travel_domestic: "국내 여행",
+  travel_overseas: "해외 여행",
+  travel: "여행",
+  movies: "영화 감상",
+  music: "음악 감상",
+  jogging: "조깅 · 운동",
+  shopping: "쇼핑",
+  cooking: "요리 · 맛집",
+  tech: "기술 · 기기",
+  korea_industry: "돌발 · 한국 산업",
+  recycling: "돌발 · 재활용",
+  weather: "돌발 · 날씨",
+  health: "돌발 · 건강",
+  transportation: "돌발 · 교통",
+  bank: "돌발 · 은행",
+  hotel: "롤플레이 · 호텔",
+  restaurant: "롤플레이 · 식당",
+  issue_ai_work: "이슈 · AI와 직장",
+};
+
+export function formatTopicLabelKo(topicId                           )         {
+  const key = String(topicId || "").trim().toLowerCase();
+  if (!key) return "일반 주제";
+  return TOPIC_LABELS_KO[key] || key.replace(/_/g, " ");
+}
+
+export function formatVoiceEngineKo(engine                           )         {
+  const key = String(engine || "").trim();
+  if (key === "kokoro_sprite") return "Kokoro 신경망 음성 (오프라인)";
+  if (key === "neural_cache") return "신경망 음성 (로컬 캐시)";
+  if (key === "kokoro_api" || key === "edge_neural") return "신경망 음성 (서버)";
+  if (key === "static_mp3") return "기본 원어민 음성";
+  if (key === "android_neural_tts" || key === "android_tts" || key === "web_speech") return "기기 기본 음성";
+  return "대기 중";
+}
+
+export function evaluateOtaCheckComparison(
+  localVersionCode        ,
+  remoteManifest                                                                                                                  ,
+  apkVersionCode = 0
+)                                                                                                                             {
+  const remoteCode = Number(remoteManifest?.bundle_version_code || 0);
+  const remoteName = String(remoteManifest?.bundle_version_name || "").trim();
+  const minApk = Number(remoteManifest?.min_apk_version_code || 0);
+  if (!Number.isFinite(remoteCode) || remoteCode <= 0 || !remoteName) {
+    return { status: "invalid", remoteCode: 0, remoteName: "" };
+  }
+  if (apkVersionCode > 0 && minApk > apkVersionCode) {
+    return { status: "apk_upgrade_required", remoteCode, remoteName };
+  }
+  if (remoteCode > Number(localVersionCode || 0)) {
+    return { status: "update_available", remoteCode, remoteName };
+  }
+  return { status: "up_to_date", remoteCode, remoteName };
+}
 
 export function normalizeV4Route(raw                           )          {
   const s = String(raw || "").trim().toLowerCase().replace(/^#\/?/, "");
@@ -79,20 +141,20 @@ export function evaluateSurveySelectionCount(selectedIds                   )
     return {
       canStartApp: false,
       meetsRealExamMin12: false,
-      messageKo: "관심 주제를 1개 이상 선택하면 바로 Step 2 학습을 시작할 수 있습니다.",
+      messageKo: "관심 주제를 1개 이상 선택해 주세요",
     };
   }
   if (count < 12) {
     return {
       canStartApp: true,
       meetsRealExamMin12: false,
-      messageKo: `${count}개 선택됨 (앱 학습 즉시 가능 · 실제 OPIc 시험장에서는 최소 12항목 체크 필요)`,
+      messageKo: `${count}개 선택됨 (실전 시험은 최소 12개 권장)`,
     };
   }
   return {
     canStartApp: true,
     meetsRealExamMin12: true,
-    messageKo: `${count}개 선택됨 — 실전 OPIc 12항목 서베이 조건 충족 (최소·묶음·독점 원칙 적용 완료)`,
+    messageKo: `${count}개 선택됨 (실전 12항목 기준 충족)`,
   };
 }
 

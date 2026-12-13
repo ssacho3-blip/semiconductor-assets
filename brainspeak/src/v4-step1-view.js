@@ -55,52 +55,50 @@ export async function mountStep1View(mountEl, ctx) {
     mountEl.innerHTML = `
       <div class="v4-grid">
         <section class="v4-card">
-          <h2>1. 목표 등급 · 시험 D-Day</h2>
-          <p class="muted">삼성 어학 프리셋 또는 개인 목표를 선택하세요.</p>
+          <h2>목표 등급 · D-Day</h2>
           <div class="field-row">
             <label for="v4PresetSelect">목표 프리셋</label>
             <select id="v4PresetSelect">
               ${Object.values(SAMSUNG_PRESETS)
                 .map(
                   (p) =>
-                    `<option value="${p.id}" ${profile.goal_preset_id === p.id ? "selected" : ""}>${escapeHtml(p.labelKo)} — ${escapeHtml(p.goalKo)}</option>`
+                    `<option value="${p.id}" ${profile.goal_preset_id === p.id ? "selected" : ""}>${escapeHtml(p.labelKo)}</option>`
                 )
                 .join("")}
             </select>
           </div>
           <div class="field-row">
-            <label for="v4DdayInput">시험 목표일 (D-Day)</label>
+            <label for="v4DdayInput">시험 목표일</label>
             <input type="date" id="v4DdayInput" value="${escapeHtml(profile.exam_dday_ymd || "")}" />
           </div>
           <div class="row-wrap">
-            <button type="button" id="v4SaveStep1Btn" class="btn btn-primary">저장하고 Step 2 시작</button>
+            <button type="button" id="v4SaveStep1Btn" class="btn btn-primary">저장하고 스크립트로 이동</button>
           </div>
         </section>
 
         <section class="v4-card">
-          <h2>3등급 비교 청취 (IM2 ↔ IH ↔ AL)</h2>
-          <p class="muted">같은 질문에 등급별로 무엇이 달라지는지 10초 만에 비교해보세요.</p>
+          <h2>등급별 답변 비교</h2>
           <div class="field-row">
-            <label for="v4AnchorTopicSelect">비교 주제 (10대 핵심)</label>
+            <label for="v4AnchorTopicSelect">주제</label>
             <select id="v4AnchorTopicSelect">
               ${[
-                ["home", "집 / 거주지 (home)"],
-                ["cafe", "카페 (cafe)"],
-                ["work_office", "직장 / 사무실 (work_office)"],
-                ["business_trip", "출장 (business_trip)"],
-                ["travel_domestic", "국내 여행 (travel_domestic)"],
-                ["parks", "공원 (parks)"],
-                ["movies", "영화 (movies)"],
-                ["korea_industry", "돌발: 한국 산업 (korea_industry)"],
-                ["recycling", "돌발: 재활용 (recycling)"],
-                ["issue_ai_work", "AL: AI와 직장 (issue_ai_work)"],
+                ["home", "집 · 거주지"],
+                ["cafe", "카페"],
+                ["work_office", "직장 · 사무실"],
+                ["business_trip", "출장"],
+                ["travel_domestic", "국내 여행"],
+                ["parks", "공원 산책"],
+                ["movies", "영화 감상"],
+                ["korea_industry", "돌발 · 한국 산업"],
+                ["recycling", "돌발 · 재활용"],
+                ["issue_ai_work", "이슈 · AI와 직장"],
               ]
                 .map(([tid, label]) => `<option value="${tid}" ${selectedAnchorTopic === tid ? "selected" : ""}>${escapeHtml(label)}</option>`)
                 .join("")}
             </select>
           </div>
           <div class="row-wrap">
-            <button type="button" id="v4AnchorCycleBtn" class="btn">등급 전환: ${escapeHtml(activeAnchorGrade)}</button>
+            <button type="button" id="v4AnchorCycleBtn" class="btn">등급: ${escapeHtml(activeAnchorGrade)}</button>
             <button type="button" id="v4AnchorListenBtn" class="btn btn-good">예시 듣기</button>
           </div>
           ${
@@ -110,17 +108,18 @@ export async function mountStep1View(mountEl, ctx) {
                   <p>${escapeHtml(currentAnchor.answer_en)}</p>
                   <p class="muted">${escapeHtml(currentAnchor.diff_note_ko)}</p>
                 </div>`
-              : `<p class="muted">오프라인 코퍼스 로딩 중...</p>`
+              : `<p class="muted">불러오는 중...</p>`
           }
         </section>
       </div>
 
       <section class="v4-card">
-        <h2>실전 OPIc 서베이 선택 (직장인 3대 원칙 안전 가이드)</h2>
-        <div class="deduction-box">
-          ${SURVEY_SAFETY_RULES_KO.map((r) => `<div>${escapeHtml(r)}</div>`).join("")}
-        </div>
+        <h2>서베이 주제 선택</h2>
         <p class="muted" id="v4SurveyStatus">${escapeHtml(surveyEval.messageKo)}</p>
+        <details class="v4-fold">
+          <summary>서베이 선택 팁 보기</summary>
+          ${SURVEY_SAFETY_RULES_KO.map((r) => `<div class="muted">${escapeHtml(r)}</div>`).join("")}
+        </details>
         <div id="v4SurveyChipPool" class="chip-list">
           ${topics
             .map(
