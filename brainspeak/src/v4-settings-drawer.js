@@ -5,22 +5,32 @@
 import {
   apiJson,
   buildApiUrl,
+  buildAuthHeaders,
   escapeHtml,
   flushPendingOutbox,
   getApiBaseUrl,
+  getApiToken,
   isNativeAndroidShell,
   isOfflineFallbackActive,
   negotiateCapabilities,
   setApiBaseUrl,
+  setApiToken,
   showToast,
 } from "./api-client.js";
+import { resolveNeuralAudio } from "./neural-voice-player.js";
 import { getLastVoiceEngine, getVoiceSpriteMeta, loadVoiceSpriteIndex } from "./speech-playback.js";
 import { clearTtsCache, getTtsCacheStats } from "./tts-cache.js";
 import { evaluateOtaCheckComparison, formatVoiceEngineKo } from "./v4-app-viewmodel.js";
-import { syncPendingOfflineChangesToServer } from "./v4-sync-backup.js";
+import {
+  buildConflictBannerHtml,
+  listConflictedScripts,
+  precacheSurveyDrillsTts,
+  resolveScriptConflict,
+  syncPendingOfflineChangesToServer,
+} from "./v4-sync-backup.js";
 
-const APP_VERSION_NAME = "4.6.0";
-const APP_BUILD_CODE = 460;
+const APP_VERSION_NAME = "5.0.0";
+const APP_BUILD_CODE = 500;
 const OTA_MANIFEST_URL = "https://ssacho3-blip.github.io/semiconductor-assets/brainspeak/ota_manifest.json";
 
 function readNativeOtaStatus() {
@@ -116,6 +126,7 @@ export async function mountSettingsDrawer(mountEl, ctx) {
           <span class="badge" id="v4CacheStatsBadge">캐시 ${Number(cacheStats.count)}개 (${cacheKb} KiB)</span>
         </div>
         <div class="row-wrap">
+          <button type="button" id="v5PrecacheSurveyTtsBtn" class="btn btn-primary">서베이 음성 일괄 캐싱</button>
           <button type="button" id="v4ClearTtsCacheBtn" class="btn">음성 캐시 비우기</button>
           <button type="button" id="v4ExportJsonBtn" class="btn btn-good">전체 백업 (v2)</button>
           <button type="button" id="v4ImportJsonBtn" class="btn">백업 복원</button>
@@ -129,6 +140,10 @@ export async function mountSettingsDrawer(mountEl, ctx) {
           <label for="v4ApiBaseInput">서버 주소 (로컬 127.0.0.1 또는 Tailscale HTTPS)</label>
           <input type="text" id="v4ApiBaseInput" placeholder="https://your-mac.tailnet.ts.net" value="${escapeHtml(getApiBaseUrl())}" />
         </div>
+        <div class="field-row">
+          <label for="v4ApiTokenInput">API 인증 토큰 (BRAINSPEAK_API_TOKEN 설정 시)</label>
+          <input type="password" id="v4ApiTokenInput" placeholder="선택 입력 (Bearer 토큰)" value="${escapeHtml(getApiToken())}" autocomplete="off" />
+        </div>
         <div class="row-wrap">
           <button type="button" id="v4SaveApiBaseBtn" class="btn btn-primary">저장</button>
           <button type="button" id="v4TestSyncBtn" class="btn btn-good">연결 테스트 · 동기화</button>
@@ -136,6 +151,7 @@ export async function mountSettingsDrawer(mountEl, ctx) {
           <button type="button" id="v4PresetOfflineBtn" class="btn">오프라인 모드</button>
         </div>
         <p class="v4-subtle-status" id="v4SyncStatusText"></p>
+        <div id="v5ConflictBanner"></div>
       </div>
 
       <details class="v4-fold">
@@ -288,12 +304,48 @@ export async function mountSettingsDrawer(mountEl, ctx) {
     ctx.refreshFooter?.();
     showToast("오프라인 모드로 전환되었습니다.", "good");
   });
+  const renderConflicts = () => {
+    const box = mountEl.querySelector("#v5ConflictBanner");
+    if (!box) return;
+    box.innerHTML = buildConflictBannerHtml(listConflictedScripts(), escapeHtml);
+    box.querySelectorAll(".v5-conflict-btn").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const res = await resolveScriptConflict(profileId, b.dataset.sid, b.dataset.strat, apiJson).catch(() => ({ ok: false }));
+        if (!isAlive()) return;
+        showToast(res.ok ? "동기화 충돌이 해결되었습니다." : "충돌 해결에 실패했습니다.", res.ok ? "good" : "crit");
+        renderConflicts();
+      });
+    });
+  };
+  renderConflicts();
+
+  mountEl.querySelector("#v5PrecacheSurveyTtsBtn")?.addEventListener("click", async () => {
+    const btn = mountEl.querySelector("#v5PrecacheSurveyTtsBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "음성 캐싱 중..."; }
+    try {
+      const res = await precacheSurveyDrillsTts(profileId, apiJson, resolveNeuralAudio, (cur, tot) => {
+        if (btn && isAlive()) btn.textContent = `캐싱 ${cur}/${tot}...`;
+      });
+      if (!isAlive()) return;
+      const stats = await getTtsCacheStats().catch(() => ({ count: 0, bytes: 0 }));
+      const badge = mountEl.querySelector("#v4CacheStatsBadge");
+      if (badge) badge.textContent = `캐시 ${Number(stats.count)}개 (${Math.round(Number(stats.bytes || 0) / 1024)} KiB)`;
+      showToast(`서베이 음성 ${res.ready}/${res.total}개 오프라인 준비 완료`, res.ready > 0 ? "good" : "warn");
+    } catch (err) {
+      showToast(`일괄 캐싱 실패: ${err.message}`, "warn");
+    } finally {
+      if (btn && isAlive()) { btn.disabled = false; btn.textContent = "서베이 음성 일괄 캐싱"; }
+    }
+  });
+
   mountEl.querySelector("#v4SaveApiBaseBtn")?.addEventListener("click", () => {
     try {
       const val = mountEl.querySelector("#v4ApiBaseInput")?.value || "";
+      const tok = mountEl.querySelector("#v4ApiTokenInput")?.value || "";
       setApiBaseUrl(val);
+      setApiToken(tok);
       ctx.refreshFooter?.();
-      showToast(val ? "서버 주소가 저장되었습니다." : "오프라인 모드로 전환되었습니다.", "good");
+      showToast(val ? "서버 주소 및 인증 설정이 저장되었습니다." : "오프라인 모드로 전환되었습니다.", "good");
     } catch (err) {
       showToast(err.message, "crit");
     }
@@ -304,8 +356,10 @@ export async function mountSettingsDrawer(mountEl, ctx) {
     const t0 = Date.now();
     try {
       const val = mountEl.querySelector("#v4ApiBaseInput")?.value || "";
+      const tok = mountEl.querySelector("#v4ApiTokenInput")?.value || "";
       setApiBaseUrl(val);
-      const res = await fetch(buildApiUrl("/api/v1/health"), { cache: "no-store" });
+      setApiToken(tok);
+      const res = await fetch(buildApiUrl("/api/v1/health"), { cache: "no-store", headers: buildAuthHeaders(profileId) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const health = await res.json();
       const ms = Date.now() - t0;
@@ -313,18 +367,12 @@ export async function mountSettingsDrawer(mountEl, ctx) {
       const outboxCount = await flushPendingOutbox(profileId).catch(() => 0);
       await ctx.refreshFooter?.();
       if (!isAlive()) return;
-      let summary = "";
-      let tone = "good";
-      if (syncRes.skipped) {
-        summary = `서버 연결됨 (v${health.version || "?"}, ${ms}ms) · 동기화 건너뜀 (진행 중 또는 오프라인 상태)`;
-        tone = "warn";
-      } else if (syncRes.failedCount > 0) {
-        summary = `서버 연결됨 (v${health.version || "?"}, ${ms}ms) · 동기화 일부 실패 ${syncRes.failedCount}건 (성공: 스크립트 ${syncRes.pushedScripts}, 표현 ${syncRes.pushedCards}, 녹음 ${outboxCount})`;
-        tone = "warn";
-      } else {
-        summary = `서버 연결 정상 (v${health.version || "?"}, ${ms}ms) · 동기화: 스크립트 ${syncRes.pushedScripts}, 표현 ${syncRes.pushedCards}, 녹음 ${outboxCount}`;
-        tone = "good";
-      }
+      renderConflicts();
+      const [summary, tone] = syncRes.skipped
+        ? [`서버 연결됨 (v${health.version || "?"}, ${ms}ms) · 동기화 건너뜀 (진행 중 또는 오프라인)`, "warn"]
+        : syncRes.failedCount > 0
+          ? [`서버 연결됨 (v${health.version || "?"}, ${ms}ms) · 동기화 일부 실패 ${syncRes.failedCount}건 (성공: 스크립트 ${syncRes.pushedScripts}, 표현 ${syncRes.pushedCards}, 녹음 ${outboxCount})`, "warn"]
+          : [`서버 연결 정상 (v${health.version || "?"}, ${ms}ms) · 동기화: 스크립트 ${syncRes.pushedScripts}, 표현 ${syncRes.pushedCards}, 녹음 ${outboxCount}`, "good"];
       if (statusEl) statusEl.textContent = summary;
       showToast(summary, tone);
     } catch (err) {
@@ -337,7 +385,7 @@ export async function mountSettingsDrawer(mountEl, ctx) {
   mountEl.querySelector("#v4ExportJsonBtn")?.addEventListener("click", async () => {
     try {
       const data = await apiJson(`/api/v1/profile/${profileId}/export`, {}, profileId);
-      const filename = `brainspeak-v4-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const filename = `brainspeak-v5-backup-${new Date().toISOString().slice(0, 10)}.json`;
       const jsonText = JSON.stringify(data, null, 2);
       if (isNativeAndroidShell() && typeof window.BrainSpeakNative?.shareJsonBackup === "function") {
         if (nativeBackupListener) window.removeEventListener("brainspeak:native-backup-result", nativeBackupListener);
@@ -349,15 +397,11 @@ export async function mountSettingsDrawer(mountEl, ctx) {
           else if (!ev?.detail?.cancelled) showToast("백업 파일 저장에 실패했습니다.", "crit");
         };
         window.addEventListener("brainspeak:native-backup-result", nativeBackupListener);
-        const ok = Boolean(window.BrainSpeakNative.shareJsonBackup(filename, jsonText));
-        if (!ok) showToast("백업 파일 크기가 제한을 초과했습니다.", "crit");
+        if (!window.BrainSpeakNative.shareJsonBackup(filename, jsonText)) showToast("백업 파일 크기가 제한을 초과했습니다.", "crit");
         return;
       }
-      const blob = new Blob([jsonText], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
+      const url = URL.createObjectURL(new Blob([jsonText], { type: "application/json" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: filename });
       a.click();
       URL.revokeObjectURL(url);
       showToast("전체 백업 파일(v2)이 저장되었습니다.", "good");

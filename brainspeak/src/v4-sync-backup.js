@@ -13,7 +13,7 @@ import {
   saveOfflinePracticeLedgerStrict,
 } from "./v4-migration.js";
 
-export function buildOfflineV4Export(profile, legacyCards = [], appVersion = "4.6.0") {
+export function buildOfflineV4Export(profile, legacyCards = [], appVersion = "5.0.0") {
   const userScripts = loadMirroredScripts().filter((s) => s && !s.deleted_at_ms);
   const personalCards = loadMirroredPersonalCards().filter((c) => c && !c.deleted_at_ms);
   const practiceLedger = loadOfflinePracticeLedger();
@@ -81,25 +81,50 @@ function isRealServerCardAck(ack) {
   return Boolean(ack && typeof ack === "object" && ack.card && !ack.card._syncPending && typeof ack.card.card_id === "string");
 }
 
-function reconcileScriptByCompareAndClear(oldId, snapUpdatedAt, nextRecordOrNull) {
+function reconcileScriptByCompareAndClear(oldId, snapUpdatedAt, nextRecordOrNull, serverAckMeta = null) {
   const latest = loadMirroredScripts();
   const idx = latest.findIndex((x) => x && x.script_id === oldId);
   if (idx < 0) return false;
-  // Compare-and-clear: if a newer local edit happened while sync was in-flight, keep the newer dirty record!
-  if (Number(latest[idx].updated_at_ms || 0) !== Number(snapUpdatedAt || 0)) return false;
+  // Compare-and-clear + P2-new-1 write-through: preserve newer dirty edits/deletes AND stamp server rev/id!
+  if (Number(latest[idx].updated_at_ms || 0) !== Number(snapUpdatedAt || 0)) {
+    if (serverAckMeta && Number(serverAckMeta._serverRevision) > 0) {
+      latest[idx] = {
+        ...latest[idx],
+        script_id: serverAckMeta.script_id || latest[idx].script_id,
+        _serverRevision: Number(serverAckMeta._serverRevision),
+        _syncConflict: false,
+      };
+      saveMirroredScriptsStrict(latest);
+    }
+    return false;
+  }
   if (nextRecordOrNull === null) latest.splice(idx, 1);
   else latest[idx] = nextRecordOrNull;
   return saveMirroredScriptsStrict(latest).ok;
 }
 
-function reconcileCardByCompareAndClear(oldId, snapUpdatedAt, nextRecordOrNull) {
+function reconcileCardByCompareAndClear(oldId, snapUpdatedAt, nextRecordOrNull, serverAckMeta = null) {
   const latest = loadMirroredPersonalCards();
   const idx = latest.findIndex((x) => x && x.card_id === oldId);
   if (idx < 0) return false;
-  if (Number(latest[idx].updated_at_ms || 0) !== Number(snapUpdatedAt || 0)) return false;
+  if (Number(latest[idx].updated_at_ms || 0) !== Number(snapUpdatedAt || 0)) {
+    if (serverAckMeta?.card_id) {
+      latest[idx] = { ...latest[idx], card_id: serverAckMeta.card_id, _serverSynced: true };
+      saveMirroredPersonalCardsStrict(latest);
+    }
+    return false;
+  }
   if (nextRecordOrNull === null) latest.splice(idx, 1);
   else latest[idx] = nextRecordOrNull;
   return saveMirroredPersonalCardsStrict(latest).ok;
+}
+
+function markScriptConflict(scriptId, flag) {
+  const latest = loadMirroredScripts();
+  const idx = latest.findIndex((x) => x && x.script_id === scriptId);
+  if (idx < 0) return;
+  latest[idx] = { ...latest[idx], _syncConflict: Boolean(flag) };
+  saveMirroredScriptsStrict(latest);
 }
 
 let syncInFlight = false;
@@ -115,6 +140,7 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
   let pushedScripts = 0;
   let pushedCards = 0;
   let failedCount = 0;
+  const conflicts = [];
   try {
     // 1. Push pending V4 scripts with explicit server ACK & compare-and-clear
     const scriptSnapshot = loadMirroredScripts().filter((s) => s && s._syncPending);
@@ -197,12 +223,22 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
           }
         }
         if (isRealServerScriptAck(ack)) {
-          reconcileScriptByCompareAndClear(s.script_id, snapTs, { ...ack, _serverRevision: Number(ack.revision || 1), _syncPending: false });
+          const ackRev = Number(ack.revision || 1);
+          reconcileScriptByCompareAndClear(
+            s.script_id,
+            snapTs,
+            { ...ack, _serverRevision: ackRev, _syncPending: false, _syncConflict: false },
+            { script_id: ack.script_id, _serverRevision: ackRev }
+          );
           pushedScripts += 1;
         } else {
           failedCount += 1;
         }
-      } catch {
+      } catch (err) {
+        if (err?.status === 409) {
+          markScriptConflict(s.script_id, true);
+          conflicts.push({ script_id: s.script_id, title: s.title || s.script_id });
+        }
         failedCount += 1;
       }
     }
@@ -256,7 +292,12 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
           }
         }
         if (isRealServerCardAck(ack)) {
-          reconcileCardByCompareAndClear(c.card_id, snapTs, { ...ack.card, _serverSynced: true, _syncPending: false });
+          reconcileCardByCompareAndClear(
+            c.card_id,
+            snapTs,
+            { ...ack.card, _serverSynced: true, _syncPending: false },
+            { card_id: ack.card.card_id }
+          );
           pushedCards += 1;
         } else {
           failedCount += 1;
@@ -265,8 +306,99 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
         failedCount += 1;
       }
     }
-    return { pushedScripts, pushedCards, failedCount, skipped: false };
+    return { pushedScripts, pushedCards, failedCount, conflicts, skipped: false };
   } finally {
     syncInFlight = false;
   }
+}
+
+export function listConflictedScripts() {
+  return loadMirroredScripts().filter((s) => s && s._syncConflict && !s.deleted_at_ms);
+}
+
+export function buildConflictBannerHtml(conflicts, escFn) {
+  if (!Array.isArray(conflicts) || conflicts.length === 0) return "";
+  return conflicts.map((s) => (
+    `<div class="v4-card" style="margin-top:8px;border-color:var(--warn);">`
+    + `<div class="small"><strong>동기화 충돌 (409):</strong> ${escFn(s.title || s.script_id)}</div>`
+    + `<div class="row-wrap" style="margin-top:6px;">`
+    + `<button type="button" class="btn small-btn v5-conflict-btn" data-sid="${escFn(s.script_id)}" data-strat="keep_local">내 기기 유지</button>`
+    + `<button type="button" class="btn small-btn v5-conflict-btn" data-sid="${escFn(s.script_id)}" data-strat="use_server">서버 적용</button>`
+    + `<button type="button" class="btn small-btn v5-conflict-btn" data-sid="${escFn(s.script_id)}" data-strat="save_copy">사본 저장</button>`
+    + `</div></div>`
+  )).join("");
+}
+
+export async function resolveScriptConflict(profileId, scriptId, strategy, apiJsonFn) {
+  const initialList = loadMirroredScripts();
+  const initialLocal = initialList.find((s) => s && s.script_id === scriptId);
+  if (!initialLocal) return { ok: false, reason: "NOT_FOUND" };
+  const snapUpdatedAt = Number(initialLocal.updated_at_ms || 0);
+  const encProfile = encodeURIComponent(profileId);
+  const encScript = encodeURIComponent(scriptId);
+  const remote = await apiJsonFn(`/api/v1/profile/${encProfile}/scripts/${encScript}`, {}, profileId);
+  if (!remote || !remote.script_id) return { ok: false, reason: "REMOTE_UNAVAILABLE" };
+
+  if (strategy === "use_server") {
+    const fresh = loadMirroredScripts();
+    const idx = fresh.findIndex((s) => s && s.script_id === scriptId);
+    if (idx < 0 || Number(fresh[idx].updated_at_ms || 0) !== snapUpdatedAt) return { ok: false, reason: "STALE_LOCAL_CHANGED" };
+    fresh[idx] = { ...remote, _serverRevision: Number(remote.revision || 1), _syncPending: false, _syncConflict: false };
+    saveMirroredScriptsStrict(fresh);
+    return { ok: true, strategy };
+  }
+  if (strategy === "save_copy") {
+    const fresh = loadMirroredScripts();
+    const idx = fresh.findIndex((s) => s && s.script_id === scriptId);
+    if (idx < 0 || Number(fresh[idx].updated_at_ms || 0) !== snapUpdatedAt) return { ok: false, reason: "STALE_LOCAL_CHANGED" };
+    const copyId = `loc_copy_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const curLocal = fresh[idx];
+    fresh[idx] = { ...remote, _serverRevision: Number(remote.revision || 1), _syncPending: false, _syncConflict: false };
+    fresh.unshift({ ...curLocal, script_id: copyId, title: `${curLocal.title || "스크립트"} (내 기기 사본)`, _serverRevision: undefined, _syncPending: true, _syncConflict: false, updated_at_ms: Date.now() });
+    saveMirroredScriptsStrict(fresh);
+    return { ok: true, strategy, copy_script_id: copyId };
+  }
+  const cleanKws = Array.isArray(initialLocal.keywords) ? initialLocal.keywords.map((k) => String(k || "").trim()).filter(Boolean).slice(0, 5) : [];
+  if (cleanKws.length < 3) return { ok: false, reason: "KEYWORDS_REQUIRED" };
+  const patched = await apiJsonFn(
+    `/api/v1/profile/${encProfile}/scripts/${encScript}`,
+    {
+      method: "PATCH",
+      headers: { "If-Match": `"${Number(remote.revision || 1)}"` },
+      body: JSON.stringify({
+        title: initialLocal.title,
+        topic_id: initialLocal.topic_id || "home",
+        question_role: initialLocal.question_role || "description",
+        target_grade: initialLocal.target_grade || "IH",
+        personal_anchor_cue: initialLocal.personal_anchor_cue || initialLocal.title,
+        keywords: cleanKws,
+        natural_script_en: initialLocal.natural_script_en,
+      }),
+    },
+    profileId
+  );
+  if (isRealServerScriptAck(patched)) {
+    const fresh = loadMirroredScripts();
+    const idx = fresh.findIndex((s) => s && s.script_id === scriptId);
+    if (idx >= 0 && Number(fresh[idx].updated_at_ms || 0) === snapUpdatedAt) {
+      fresh[idx] = { ...patched, _serverRevision: Number(patched.revision || 1), _syncPending: false, _syncConflict: false };
+      saveMirroredScriptsStrict(fresh);
+    }
+    return { ok: true, strategy };
+  }
+  return { ok: false, reason: "PATCH_FAILED" };
+}
+
+export async function precacheSurveyDrillsTts(profileId, apiJsonFn, resolveAudioFn, onProgress) {
+  const drillsRes = await apiJsonFn(`/api/v1/profile/${profileId}/drills?combo_type=survey&limit=36`, {}, profileId);
+  const prompts = Array.from(new Set((drillsRes?.drills || []).map((d) => String(d?.prompt_en || "").trim()).filter(Boolean)));
+  let ready = 0;
+  for (let i = 0; i < prompts.length; i += 1) {
+    onProgress?.(i + 1, prompts.length);
+    try {
+      const res = await resolveAudioFn(prompts[i]);
+      if (res) ready += 1;
+    } catch { /* skip single item */ }
+  }
+  return { total: prompts.length, ready };
 }

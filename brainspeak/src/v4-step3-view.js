@@ -2,10 +2,16 @@
  * V4 Step 3 View — 668 Interleaved Topic Drills, Q2~15 Combo Badges, Story Hints & Q11/Q12 Phone UI (Q13 Separated).
  */
 
-import { apiJson, escapeHtml, getSilentCommuteMode, showToast } from "./api-client.js";
+import { apiJson, escapeHtml, getSilentCommuteMode, isNativeAndroidShell, showToast } from "./api-client.js";
 import { MicrophoneRecorder } from "./audio-bridge.js";
 import { speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
 import { formatTopicLabelKo, isPhoneRoleplayQuestion, mapDrillRoleToStudioRole } from "./v4-app-viewmodel.js";
+import {
+  buildLocalKeywordCoachResult,
+  buildStep3CoachResultHtml,
+  createStreamingRoleplaySession,
+  evaluateStep3Recording,
+} from "./v4-step3-coach.js";
 
 export async function mountStep3View(mountEl, ctx) {
   const profileId = ctx.getProfileId();
@@ -23,10 +29,23 @@ export async function mountStep3View(mountEl, ctx) {
   let drillAudioUrl = null;
   let drillAudioEl = null;
   let drillRecGen = 0;
+  let coachResult = null;
+  let coachBusy = false;
+  let liveCallLog = [];
+  let wsSession = null;
+  let speechListener = null;
   const recorder = new MicrophoneRecorder();
 
   const clearDrillAudio = () => {
     drillRecGen += 1;
+    if (speechListener) {
+      window.removeEventListener("brainspeak:native-speech-result", speechListener);
+      speechListener = null;
+    }
+    if (wsSession) {
+      wsSession.close();
+      wsSession = null;
+    }
     if (drillAudioEl) {
       try { drillAudioEl.pause(); drillAudioEl.onended = null; drillAudioEl.onerror = null; } catch { /* ignore */ }
       drillAudioEl = null;
@@ -35,6 +54,9 @@ export async function mountStep3View(mountEl, ctx) {
       try { URL.revokeObjectURL(drillAudioUrl); } catch { /* ignore */ }
     }
     drillAudioUrl = null;
+    coachResult = null;
+    coachBusy = false;
+    liveCallLog = [];
     if (recorder.isRecording) recorder.stop().catch(() => {});
     drillRecording = false;
   };
@@ -126,12 +148,18 @@ export async function mountStep3View(mountEl, ctx) {
 
           <div class="row-wrap">
             <button type="button" id="v4DrillListenBtn" class="btn btn-primary">질문 듣기</button>
-            <button type="button" id="v4DrillRecordBtn" class="btn ${drillRecording ? "btn-crit" : "btn-warn"}">${drillRecording ? "녹음 종료" : "즉석 녹음"}</button>
+            <button type="button" id="v4DrillRecordBtn" class="btn ${drillRecording ? "btn-crit" : "btn-warn"}">${drillRecording ? "녹음 종료 · 코칭" : "즉석 녹음"}</button>
+            <button type="button" id="v4DrillDictateBtn" class="btn">음성 키워드 점검</button>
             <button type="button" id="v4DrillPlayMineBtn" class="btn" ${drillAudioUrl ? "" : "disabled"}>내 답변 듣기</button>
+            ${isPhone ? `<button type="button" id="v4DrillLiveCallBtn" class="btn btn-primary">${wsSession ? "통화 종료" : "실시간 통화 응답"}</button>` : ""}
             <button type="button" id="v4DrillHintBtn" class="btn">${hintOpen ? "힌트 닫기" : "힌트 보기"}</button>
             <button type="button" id="v4DrillToStep2Btn" class="btn">스크립트 만들기</button>
             <button type="button" id="v4DrillNextBtn" class="btn btn-good">다음 문제</button>
           </div>
+
+          ${coachBusy ? `<div class="muted small" style="margin-top:8px;">발화 분석 및 AI 코칭 생성 중...</div>` : ""}
+          ${buildStep3CoachResultHtml(coachResult)}
+          ${liveCallLog.length > 0 ? `<div class="v4-card" style="margin-top:8px;"><strong>실시간 롤플레이 응답</strong>${liveCallLog.map((t) => `<p class="small" style="margin:4px 0;">${escapeHtml(t)}</p>`).join("")}</div>` : ""}
 
           ${
             hintOpen
@@ -193,14 +221,114 @@ export async function mountStep3View(mountEl, ctx) {
           if (!isCurrent() || myGen !== drillRecGen) return;
           if (drillAudioUrl && typeof URL !== "undefined" && URL.revokeObjectURL) try { URL.revokeObjectURL(drillAudioUrl); } catch { /* ignore */ }
           drillAudioUrl = out?.wavBlob && typeof URL !== "undefined" ? URL.createObjectURL(out.wavBlob) : null;
-          if (drillAudioUrl) showToast(`녹음 완료 (${Math.round(Number(out?.durationSec || 0))}초)`, "good");
+          if (drillAudioUrl) showToast(`녹음 완료 (${Math.round(Number(out?.durationSec || 0))}초) — 코칭 분석 중`, "good");
+          coachBusy = Boolean(out?.wavBlob);
           render();
+          if (out?.wavBlob) {
+            const res = await evaluateStep3Recording({ wavBlob: out.wavBlob, drill: d, profileId });
+            if (!isCurrent() || myGen !== drillRecGen) return;
+            coachBusy = false;
+            coachResult = res;
+            render();
+          }
         } catch (err) {
           drillRecording = false;
+          coachBusy = false;
           render();
           showToast(`녹음 종료 실패: ${err.message}`, "crit");
         }
       }
+    });
+    mountEl.querySelector("#v4DrillDictateBtn")?.addEventListener("click", () => {
+      if (getSilentCommuteMode()) { showToast("무음 모드에서는 음성 입력을 실행하지 않습니다.", "warn"); return; }
+      const myGen = (drillRecGen += 1);
+      if (isNativeAndroidShell() && typeof window.BrainSpeakNative?.startNativeSpeechInput === "function") {
+        if (speechListener) window.removeEventListener("brainspeak:native-speech-result", speechListener);
+        speechListener = (ev) => {
+          window.removeEventListener("brainspeak:native-speech-result", speechListener);
+          speechListener = null;
+          if (!isCurrent() || myGen !== drillRecGen) return;
+          const tr = String(ev?.detail?.transcript || "").trim();
+          if (tr) {
+            coachResult = buildLocalKeywordCoachResult(tr, d);
+            render();
+          }
+        };
+        window.addEventListener("brainspeak:native-speech-result", speechListener);
+        window.BrainSpeakNative.startNativeSpeechInput("en-US");
+        return;
+      }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { showToast("이 브라우저에서는 음성 받아쓰기를 지원하지 않습니다.", "warn"); return; }
+      const rec = new SR();
+      rec.lang = "en-US";
+      rec.onresult = (ev) => {
+        const tr = String(ev?.results?.[0]?.[0]?.transcript || "").trim();
+        if (isCurrent() && myGen === drillRecGen && tr) {
+          coachResult = buildLocalKeywordCoachResult(tr, d);
+          render();
+        }
+      };
+      rec.start();
+    });
+    mountEl.querySelector("#v4DrillSaveExprBtn")?.addEventListener("click", async () => {
+      const expr = coachResult?.suggested_expression;
+      if (!expr?.expression) return;
+      try {
+        await apiJson(`/api/v1/profile/${profileId}/personal-cards`, {
+          method: "POST",
+          body: JSON.stringify({
+            expression: expr.expression,
+            meaning_ko: expr.meaning_ko || "내 표현",
+            example_en: expr.example_en || expr.expression,
+            source_tag: "STEP3_COACH",
+          }),
+        }, profileId);
+        showToast("Step 2 개인 표현장(FSRS-5)에 저장했습니다.", "good");
+      } catch (err) {
+        showToast(`저장 실패: ${err.message}`, "crit");
+      }
+    });
+    mountEl.querySelector("#v4DrillLiveCallBtn")?.addEventListener("click", async () => {
+      if (wsSession) {
+        wsSession.bargeIn();
+        wsSession.close();
+        wsSession = null;
+        render();
+        return;
+      }
+      const myGen = drillRecGen;
+      liveCallLog = ["상대방 응답 연결 중..."];
+      render();
+      const session = await createStreamingRoleplaySession({
+        profileId,
+        initialTurn: {
+          transcript: coachResult?.transcript || d?.prompt_en || "Hello, I am calling about my reservation.",
+          topic_id: d?.topic_id || "home",
+          role: d?.combo_role || "rp_ask",
+          turn_no: 1,
+        },
+        onChunk: (msg) => {
+          if (!isCurrent() || myGen !== drillRecGen) return;
+          if (liveCallLog[0] === "상대방 응답 연결 중...") liveCallLog = [];
+          liveCallLog.push(msg.text || "");
+          render();
+          if (!getSilentCommuteMode() && msg.text) speakEnglishText(msg.text, 1.0);
+        },
+        onDone: () => { if (isCurrent()) showToast("실시간 롤플레이 응답 완료", "good"); },
+        onError: () => {
+          if (!isCurrent()) return;
+          wsSession = null;
+          liveCallLog = ["서버 WebSocket 미연결 — 오프라인 모드에서는 즉석 녹음으로 연습하세요."];
+          render();
+        },
+      });
+      if (!isCurrent() || myGen !== drillRecGen) {
+        session?.close();
+        return;
+      }
+      wsSession = session;
+      render();
     });
     mountEl.querySelector("#v4DrillPlayMineBtn")?.addEventListener("click", () => {
       if (!drillAudioUrl || getSilentCommuteMode()) return;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https: http://127.0.0.1:* http://localhost:*; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self';"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https: http://127.0.0.1:* http://localhost:*; connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; object-src 'none'; base-uri 'self';"
   />
   <title>BrainSpeak — OPIc Speaking Studio</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -31,6 +31,7 @@
         <span id="silentCommuteLabel">무음 모드</span>
       </button>
       <button type="button" id="themeToggle" class="util-btn">다크</button>
+      <button type="button" id="v5AnalyticsBtn" class="util-btn" aria-label="30일 학습 통계">통계</button>
       <button type="button" id="openSettingsBtn" class="util-btn" aria-label="설정 및 백업">설정</button>
     </div>
   </header>
@@ -40,7 +41,7 @@
   <main id="v4StageMount" class="stage-shell" tabindex="-1"></main>
 
   <footer class="app-footer">
-    <span id="modeBadgeContainer">v4.6.0</span>
+    <span id="modeBadgeContainer">v5.0.0</span>
     <span>ACTFL/LTI 비공식 독립 SW</span>
   </footer>
 

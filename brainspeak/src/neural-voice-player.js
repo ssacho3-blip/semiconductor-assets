@@ -6,7 +6,7 @@
  *   Tier 4 (Fallback):    Returns null -> upgraded sentence-chunked Android Neural / OS Speech
  */
 
-import { buildApiUrl, getApiBaseUrl, isStaticHostedOrigin } from "./api-client.js";
+import { buildApiUrl, buildAuthHeaders, getApiBaseUrl, isStaticHostedOrigin } from "./api-client.js";
 import { getCachedTtsBlob, putCachedTtsBlob } from "./tts-cache.js";
 
 const SPRITE_INDEX_URL = "./audio/v4_voice_sprites.json";
@@ -124,14 +124,14 @@ async function fetchBackendNeuralBlob(text, key) {
   try {
     const res = await fetch(buildApiUrl("/api/v1/tts/synthesize"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
       body: JSON.stringify({ text, rate: 1.0, voice: "en-US-JennyNeural" }),
       signal: ctrl?.signal,
     });
     if (!res.ok) return null;
     const meta = await res.json().catch(() => null);
     if (!meta || meta.status !== "ready" || !meta.audio_url) return null;
-    const audioRes = await fetch(buildApiUrl(meta.audio_url), { signal: ctrl?.signal });
+    const audioRes = await fetch(buildApiUrl(meta.audio_url), { headers: buildAuthHeaders(), signal: ctrl?.signal });
     if (!audioRes.ok) return null;
     const blob = await audioRes.blob();
     if (!blob || blob.size <= 128) return null;

@@ -18,6 +18,7 @@ import { recoverInterruptedRecordingIfAny } from "./audio-bridge.js";
 import { initSyncChannel } from "./idb-outbox.js";
 import { loadVoiceSpriteIndex, stopActiveSpeech } from "./speech-playback.js";
 import { normalizeV4Route } from "./v4-app-viewmodel.js";
+import { mountAnalyticsDrawer } from "./v4-analytics-drawer.js";
 import { runLosslessV3ToV4Migration } from "./v4-migration.js";
 import { mountSettingsDrawer } from "./v4-settings-drawer.js";
 import { syncPendingOfflineChangesToServer } from "./v4-sync-backup.js";
@@ -31,6 +32,7 @@ const THEME_STORAGE_KEY = "brainspeak_theme_v1";
 let activeRoute = "step2";
 let activeCleanup = null;
 let settingsOpen = false;
+let analyticsOpen = false;
 let routeGen = 0;
 
 function syncNavTabs(route) {
@@ -55,11 +57,11 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "4.6.0";
+    const ver = capRes?.version || "5.0.0";
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = "v4.6.0 · 오프라인";
+    el.textContent = "v5.0.0 · 오프라인";
   }
 }
 
@@ -74,6 +76,7 @@ async function mountRoute(route, opts = {}) {
   stopActiveSpeech();
   mountEl.innerHTML = "";
   settingsOpen = false;
+  analyticsOpen = false;
   activeRoute = normalizeV4Route(route);
   syncNavTabs(activeRoute);
 
@@ -112,6 +115,7 @@ async function openSettings() {
   stopActiveSpeech();
   mountEl.innerHTML = "";
   settingsOpen = true;
+  analyticsOpen = false;
   const cleanup = await mountSettingsDrawer(mountEl, {
     getProfileId: () => PROFILE_ID,
     isCurrentRoute: () => myGen === routeGen,
@@ -125,6 +129,26 @@ async function openSettings() {
     return;
   }
   activeCleanup = cleanup;
+}
+
+async function openAnalytics() {
+  const mountEl = $("v4StageMount");
+  if (!mountEl) return;
+  const myGen = (routeGen += 1);
+  if (typeof activeCleanup === "function") {
+    try { activeCleanup(); } catch { /* ignore */ }
+    activeCleanup = null;
+  }
+  stopActiveSpeech();
+  mountEl.innerHTML = "";
+  settingsOpen = false;
+  analyticsOpen = true;
+  await mountAnalyticsDrawer(mountEl, {
+    profileId: PROFILE_ID,
+    isAlive: () => myGen === routeGen,
+    closeAnalytics: () => mountRoute(activeRoute),
+    navigate: (nextRoute, nextOpts) => mountRoute(nextRoute, nextOpts),
+  });
 }
 
 async function bootstrap() {
@@ -163,6 +187,11 @@ async function bootstrap() {
     html.setAttribute("data-theme", next);
     $("themeToggle").textContent = next === "dark" ? "라이트" : "다크";
     try { window.localStorage.setItem(THEME_STORAGE_KEY, next); } catch { /* ignore */ }
+  });
+
+  $("v5AnalyticsBtn")?.addEventListener("click", () => {
+    if (analyticsOpen) mountRoute(activeRoute);
+    else openAnalytics();
   });
 
   $("openSettingsBtn")?.addEventListener("click", () => {

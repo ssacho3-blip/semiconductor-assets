@@ -179,6 +179,7 @@ export function buildOfflineRichScript({
   const kws = Array.from(new Set((Array.isArray(keywords) ? keywords : []).map((k) => String(k || "").trim()).filter(Boolean)));
   const kw = weaveKeywordClause(kws);
   const enNote = formatEnglishNote(customNote);
+  const hasPendingKoNote = hasKorean(customNote) && String(customNote || "").trim().length > 0;
   const story = findMatchingStory(pack, topicId);
 
   const scriptEn =
@@ -196,6 +197,8 @@ export function buildOfflineRichScript({
     main_point_en: story?.mp || beats[0] || "",
     natural_script_en: scriptEn,
     word_count: scriptEn.split(/\s+/).filter(Boolean).length,
+    pending_ko_note: hasPendingKoNote ? String(customNote).trim().slice(0, 400) : "",
+    needs_ai_polish: hasPendingKoNote,
     delivery: {
       format_version: 2,
       source_prompt_en: String(promptEn || "").trim(),
@@ -269,6 +272,7 @@ export function stepPersonalCardFsrs5(card, rating, nowMs = Date.now()) {
     phase: r === 1 ? "relearning" : "review",
     due_at_ms: nowMs + (days > 0 ? days * DAY_MS : 600_000),
     last_review_ms: nowMs,
+    updated_at_ms: nowMs,
     _syncPending: true,
   };
   return { card: updated, scheduled_days: days, scheduled_label: days > 0 ? `${days}일 후` : "10분 후" };

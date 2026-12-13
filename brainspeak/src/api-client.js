@@ -15,6 +15,7 @@ import {
 } from "./idb-outbox.js";
 
 const API_BASE_STORAGE_KEY = "brainspeak_api_base";
+const API_TOKEN_STORAGE_KEY = "brainspeak_api_token";
 const LEGACY_API_BASE_KEY = "voxprep_api_base";
 const SILENT_MODE_KEY = "brainspeak_silent_commute";
 let offlineFallbackActive = false;
@@ -125,9 +126,46 @@ export function setApiBaseUrl(url) {
   return getApiBaseUrl();
 }
 
+export function getApiToken() {
+  if (typeof window === "undefined") return "";
+  try {
+    return String(window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function setApiToken(token) {
+  const clean = String(token || "").trim();
+  try {
+    if (!clean) window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
+    else window.localStorage.setItem(API_TOKEN_STORAGE_KEY, clean);
+  } catch {
+    // Ignore
+  }
+  return getApiToken();
+}
+
+export function buildAuthHeaders(profileId = "owner_dogfooding", extraHeaders = {}) {
+  const tok = getApiToken();
+  return {
+    "X-BrainSpeak-Profile": profileId,
+    ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+    ...(extraHeaders || {}),
+  };
+}
+
 export function buildApiUrl(path) {
   if (/^https?:\/\//i.test(path)) return path;
   return `${getApiBaseUrl()}${path}`;
+}
+
+export function buildWebSocketUrl(path, singleUseTicket = "") {
+  const base = getApiBaseUrl() || (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8765");
+  const wsBase = base.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:").replace(/\/+$/, "");
+  const t = String(singleUseTicket || "").trim();
+  const sep = path.includes("?") ? "&" : "?";
+  return t ? `${wsBase}${path}${sep}ticket=${encodeURIComponent(t)}` : `${wsBase}${path}`;
 }
 
 function isNetworkError(err) {
@@ -169,8 +207,7 @@ export async function apiJson(path, opts = {}, profileId = "owner_dogfooding") {
       ...restOpts,
       headers: {
         ...(isForm ? {} : { "Content-Type": "application/json" }),
-        "X-BrainSpeak-Profile": profileId,
-        ...(extraHeaders || {}),
+        ...buildAuthHeaders(profileId, extraHeaders),
       },
     });
     let data;
@@ -206,7 +243,7 @@ async function apiFormWithMeta(path, formData, profileId = "owner_dogfooding") {
   try {
     const res = await fetch(buildApiUrl(path), {
       method: "POST",
-      headers: { "X-BrainSpeak-Profile": profileId },
+      headers: buildAuthHeaders(profileId),
       body: formData,
     });
     let data;
@@ -312,7 +349,7 @@ export async function flushPendingOutbox(profileId = "owner_dogfooding") {
         if (item.wav_blob) fd.append("audio", item.wav_blob, `${item.attempt_id}.wav`);
         const res = await fetch(buildApiUrl(item.path), {
           method: "POST",
-          headers: { "X-BrainSpeak-Profile": item.profile_id || profileId },
+          headers: buildAuthHeaders(item.profile_id || profileId),
           body: fd,
         });
         if (res.ok) {
