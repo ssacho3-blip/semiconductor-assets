@@ -68,6 +68,28 @@ export async function mountStep1View(mountEl, ctx) {
                 .join("")}
             </select>
           </div>
+          ${
+            profile.goal_preset_id === "CUSTOM"
+              ? `<div class="field-row">
+                  <label for="v4CustomGradeSelect">목표 등급 직접 선택</label>
+                  <select id="v4CustomGradeSelect">
+                    ${[
+                      ["IL", 2, "IL (Level 2 · 12문항)"],
+                      ["IM1", 3, "IM1 (Level 3 · 15문항)"],
+                      ["IM2", 4, "IM2 (Level 4 · 15문항)"],
+                      ["IM3", 5, "IM3 (Level 5 · 15문항)"],
+                      ["IH", 5, "IH (Level 5 · 15문항)"],
+                      ["AL", 6, "AL (Level 6 · 15문항)"],
+                    ]
+                      .map(
+                        ([g, diff, label]) =>
+                          `<option value="${g}" data-diff="${diff}" ${profile.target_grade === g ? "selected" : ""}>${escapeHtml(label)}</option>`
+                      )
+                      .join("")}
+                  </select>
+                </div>`
+              : ""
+          }
           <div class="field-row">
             <label for="v4DdayInput">시험 목표일</label>
             <input type="date" id="v4DdayInput" value="${escapeHtml(profile.exam_dday_ymd || "")}" />
@@ -135,8 +157,19 @@ export async function mountStep1View(mountEl, ctx) {
       const pid = ev.target.value;
       const preset = SAMSUNG_PRESETS[pid] || SAMSUNG_PRESETS.CUSTOM;
       profile.goal_preset_id = pid;
-      profile.target_grade = preset.targetGrade;
-      profile.default_difficulty = preset.difficulty;
+      if (pid !== "CUSTOM") {
+        profile.target_grade = preset.targetGrade;
+        profile.default_difficulty = preset.difficulty;
+      }
+      render();
+    });
+
+    mountEl.querySelector("#v4CustomGradeSelect")?.addEventListener("change", (ev) => {
+      const sel = ev.target;
+      const grade = sel.value || "IH";
+      const diffMap = { IL: 2, IM1: 3, IM2: 4, IM3: 5, IH: 5, AL: 6 };
+      profile.target_grade = grade;
+      profile.default_difficulty = diffMap[grade] || 5;
     });
 
     mountEl.querySelector("#v4DdayInput")?.addEventListener("change", (ev) => {

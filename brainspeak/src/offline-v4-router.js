@@ -13,20 +13,41 @@ import {
   saveMirroredScriptsStrict,
   saveOfflinePracticeLedgerStrict,
 } from "./v4-migration.js";
-import { hasUntranslatedKorean, suggestEnglishChipsForTopic, SAMSUNG_PRESETS } from "./v4-app-viewmodel.js";
+import {
+  hasUntranslatedKorean,
+  interleaveDrillsBySurveyAndTopic,
+  SAMSUNG_PRESETS,
+  suggestEnglishChipsForTopic,
+} from "./v4-app-viewmodel.js";
+import { setCachedOfflineCorpusPack } from "./offline-exam-helper.js";
 import { canPromoteCriterionToday } from "./script-practice-viewmodel.js";
 
 let cachedCorpusPack = null;
 
 export async function loadOfflineCorpusPack() {
-  if (cachedCorpusPack) return cachedCorpusPack;
+  if (cachedCorpusPack) {
+    setCachedOfflineCorpusPack(cachedCorpusPack);
+    return cachedCorpusPack;
+  }
   try {
     const resp = await fetch("./data/corpus_pack_v4.json");
     if (!resp.ok) return null;
     cachedCorpusPack = await resp.json();
+    setCachedOfflineCorpusPack(cachedCorpusPack);
     return cachedCorpusPack;
   } catch {
     return null;
+  }
+}
+
+function loadOfflineSelectedSurveys() {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem("brainspeak_offline_store_v21") : null;
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.profile?.selected_surveys) ? parsed.profile.selected_surveys : [];
+  } catch {
+    return [];
   }
 }
 
@@ -311,11 +332,13 @@ export async function tryHandleOfflineV4Route(path, method = "GET", body = null)
     const tid = qs.get("topic_id");
     const ct = qs.get("combo_type");
     const cr = qs.get("combo_role");
+    const lim = Math.max(1, Math.min(200, Number(qs.get("limit") || 40)));
     const scripts = loadMirroredScripts();
-    const drills = (pack.drills || [])
-      .filter((d) => (!tid || d.tid === tid) && (!ct || d.ct === ct) && (!cr || d.role === cr))
-      .slice(0, 40)
-      .map((d) => {
+    const filtered = (pack.drills || []).filter((d) => (!tid || d.tid === tid) && (!ct || d.ct === ct) && (!cr || d.role === cr));
+    const ordered = tid
+      ? filtered.slice(0, lim)
+      : interleaveDrillsBySurveyAndTopic(filtered, loadOfflineSelectedSurveys(), lim, ct === "roleplay" ? 3 : 1);
+    const drills = ordered.map((d) => {
         const direct = scripts.find((s) => s.topic_id === d.tid);
         const reuse = !direct ? scripts.find((s) => (s.reusable_topics || []).includes(d.tid)) : null;
         const matched = direct || reuse;

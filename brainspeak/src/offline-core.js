@@ -4,6 +4,12 @@
  */
 
 import { computeInlineWordDiff, computeWordMatchRatio, previewFsrsIntervals, wrapMeasuredMetric } from "./brainspeak-viewmodel.js";
+import {
+  buildOfflineExamQuestionsFromCorpus,
+  buildOfflineExamReportSummary,
+  DEFAULT_OFFLINE_QUESTIONS as OFFLINE_QUESTIONS,
+  getCachedOfflineCorpusPack,
+} from "./offline-exam-helper.js";
 import { handleOfflineScriptRequest } from "./offline-script-fallback.js";
 const STORE_KEY = "brainspeak_offline_store_v21";
 const LEGACY_STORE_KEY = "voxprep_offline_store_v21";
@@ -145,24 +151,6 @@ function buildProgressSummary(store) {
   };
 }
 
-const OFFLINE_QUESTIONS = [
-  { question_id: "Q01", combo_type: "warmup", combo_role: "intro", topic: "intro", prompt_en: "Let's start the interview now. Tell me a little bit about yourself.", prompt_hint_ko: "Q1 자기소개 (실전 채점 반영 · 45초 담백한 소개)", expected_tense: "present" },
-  { question_id: "Q02", combo_type: "survey", combo_role: "description", topic: "home", prompt_en: "Tell me about the home you currently live in and your favorite room.", prompt_hint_ko: "집 묘사 + 최애 방(personal sanctuary)", expected_tense: "present" },
-  { question_id: "Q03", combo_type: "survey", combo_role: "routine", topic: "home", prompt_en: "What do you usually do at home on weekends?", prompt_hint_ko: "주말 집 일상 루틴", expected_tense: "present" },
-  { question_id: "Q04", combo_type: "survey", combo_role: "past", topic: "home", prompt_en: "Tell me about a memorable event that happened at home recently.", prompt_hint_ko: "최근 집에서 있었던 기억에 남는 일(과거 시제)", expected_tense: "past" },
-  { question_id: "Q05", combo_type: "survey", combo_role: "description", topic: "cafe", prompt_en: "Describe your favorite coffee shop and its atmosphere.", prompt_hint_ko: "단골 카페 분위기 묘사", expected_tense: "present" },
-  { question_id: "Q06", combo_type: "survey", combo_role: "routine", topic: "cafe", prompt_en: "What do you typically order or do when visiting a cafe?", prompt_hint_ko: "평소 카페 주문 및 휴식 루틴", expected_tense: "present" },
-  { question_id: "Q07", combo_type: "survey", combo_role: "past", topic: "cafe", prompt_en: "Tell me about a memorable recent visit to a cafe.", prompt_hint_ko: "최근 카페 방문 에피소드(과거 시제)", expected_tense: "past" },
-  { question_id: "Q08", combo_type: "unexpected", combo_role: "description", topic: "technology", prompt_en: "What smart devices do you rely on most in your daily life?", prompt_hint_ko: "돌발(기술): 가장 자주 쓰는 기기 묘사", expected_tense: "present" },
-  { question_id: "Q09", combo_type: "unexpected", combo_role: "routine", topic: "technology", prompt_en: "How do you use smartphones to manage your schedule?", prompt_hint_ko: "돌발(기술): 일정 관리 루틴", expected_tense: "present" },
-  { question_id: "Q10", combo_type: "unexpected", combo_role: "past", topic: "technology", prompt_en: "Tell me about a time a device stopped working when you needed it.", prompt_hint_ko: "돌발(기술): 기기 먹통 해결 경험", expected_tense: "past" },
-  { question_id: "Q11", combo_type: "roleplay", combo_role: "rp_ask", topic: "roleplay", prompt_en: "You want to reserve a table at a restaurant. Ask three or four questions.", prompt_hint_ko: "Q11: 인사 + 질문 3~4개 + 마무리", expected_tense: "present" },
-  { question_id: "Q12", combo_type: "roleplay", combo_role: "rp_problem", topic: "roleplay", prompt_en: "You feel under the weather and cannot make dinner tonight. Explain, apologize, and suggest two alternatives.", prompt_hint_ko: "Q12 4-Slot: 문제·사과·대안2개·확인", expected_tense: "present" },
-  { question_id: "Q13", combo_type: "roleplay", combo_role: "rp_past", topic: "roleplay", prompt_en: "Have you ever canceled an important plan at the last minute? What happened?", prompt_hint_ko: "Q13: 약속 변경 실제 과거 경험", expected_tense: "past" },
-  { question_id: "Q14", combo_type: "advanced", combo_role: "compare", topic: "advanced", prompt_en: "Compare how families spend free time today versus when you were a child.", prompt_hint_ko: "Q14: 과거 vs 현재 가족 여가 비교", expected_tense: "mixed" },
-  { question_id: "Q15", combo_type: "advanced", combo_role: "issue", topic: "advanced", prompt_en: "How have AI tools and remote work reshaped daily routines, and what is your stance?", prompt_hint_ko: "Q15: AI·원격근무 이슈 양면 논증", expected_tense: "mixed" },
-];
-
 const OFFLINE_PATTERNS = [
   { pattern_id: "pat_il_01", grade_band: "IL", category: "선호·취향", chunk_en: "I'm really into [noun / -ing]", meaning_ko: "~에 푹 빠져 있다", learn_tip_ko: "I like 대체 청크", practice_sentence_en: "I'm really into watching sci-fi movies on weekends.", apply_prompt_en: "Describe your favorite hobby.", apply_cue_ko: "주말에 푹 빠져 있는 취미를 말해보세요" },
   { pattern_id: "pat_im1_01", grade_band: "IM1", category: "비교·선호", chunk_en: "I prefer [A] over [B] because ...", meaning_ko: "B보다 A를 더 선호한다", learn_tip_ko: "비교 질문 핵심 패턴", practice_sentence_en: "I prefer streaming movies at home over going to crowded theaters.", apply_prompt_en: "Compare two ways you relax.", apply_cue_ko: "극장보다 집에서 영화 보는 것을 더 선호한다고 말해보세요" },
@@ -258,7 +246,10 @@ export function handleOfflineApiRequest(path, opts = {}) {
   const method = String(opts.method || "GET").toUpperCase();
   let body = {};
   if (opts.body instanceof FormData) {
-    for (const [k, v] of opts.body.entries()) if (typeof v === "string") body[k] = v;
+    for (const [k, v] of opts.body.entries()) {
+      if (typeof v === "string") body[k] = v;
+      else if (k === "audio") body._has_audio = Boolean(v && typeof v === "object" && Number(v.size || 0) > 44);
+    }
   } else if (opts.body && typeof opts.body === "string") {
     body = JSON.parse(opts.body);
   }
@@ -266,7 +257,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
 
   if (path === "/api/v1/health") {
     return {
-      status: "ok", version: "4.3.0", build: 430, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
+      status: "ok", version: "4.4.0", build: 440, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
       pipeline_diagnostics: {
         stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" },
         llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -278,7 +269,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/capabilities") {
     return {
-      version: "4.3.0", build: 430, offline_standalone: true,
+      version: "4.4.0", build: 440, offline_standalone: true,
       capabilities: {
         stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false },
         llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" },
@@ -325,9 +316,9 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/exams/start" && method === "POST") {
     const diff = Number(body.initial_difficulty || 5);
-    const total = diff <= 2 ? 12 : 15;
+    const qsList = buildOfflineExamQuestionsFromCorpus(getCachedOfflineCorpusPack(), body.selected_surveys || store.profile.selected_surveys, diff, OFFLINE_QUESTIONS, now);
     const sid = `off-sess-${now}`;
-    const sess = { session_id: sid, total_questions: total, state: { phase: "PLAYING_PROMPT", current_question_no: 1, initial_difficulty: diff, adjusted_difficulty: null, prompt_finished_at_ms: null, replay_used_for_current: false }, current_question: OFFLINE_QUESTIONS[0], answers: [] };
+    const sess = { session_id: sid, total_questions: qsList.length, questions: qsList, state: { phase: "PLAYING_PROMPT", current_question_no: 1, initial_difficulty: diff, adjusted_difficulty: null, prompt_finished_at_ms: null, replay_used_for_current: false }, current_question: qsList[0], answers: [] };
     store.sessions[sid] = sess; saveStore(store); return sess;
   }
   if (path.startsWith("/api/v1/exams/") && path.endsWith("/prompt-finished")) {
@@ -346,7 +337,8 @@ export function handleOfflineApiRequest(path, opts = {}) {
       sess.total_questions = nextDiff <= 2 ? 12 : 15;
       sess.state.current_question_no = 8;
       sess.state.phase = "PLAYING_PROMPT";
-      sess.current_question = OFFLINE_QUESTIONS[7];
+      const qsList = sess.questions || OFFLINE_QUESTIONS;
+      sess.current_question = qsList[7] || OFFLINE_QUESTIONS[7];
       saveStore(store); return sess;
     }
   }
@@ -358,10 +350,13 @@ export function handleOfflineApiRequest(path, opts = {}) {
     const wpm = dur > 0 && wc > 0 ? Math.round((wc / dur) * 60) : null;
     const rw = offlineRewrite(txt, body.target_grade);
     const qNo = sess ? sess.state.current_question_no : 1;
-    const curQ = OFFLINE_QUESTIONS[qNo - 1] || OFFLINE_QUESTIONS[0];
+    const qsList = sess?.questions || OFFLINE_QUESTIONS;
+    const curQ = qsList[qNo - 1] || OFFLINE_QUESTIONS[0];
+    const activeMs = Math.max(0, Number(body.active_speech_ms || 0));
+    const hasAudio = Boolean(body._has_audio);
     const rubric = offlineRuleRubric(txt, curQ.expected_tense, curQ.combo_type, body.target_grade || "IH", rw.kHits, now);
     const report = {
-      question_no: qNo, engine: "RULE_BASED", model_version: "offline-js-v3", degraded: ["QUALITATIVE_LLM_DISCOURSE"],
+      question_no: qNo, topic: curQ.topic || "home", engine: "RULE_BASED", model_version: "offline-js-v4", degraded: ["QUALITATIVE_LLM_DISCOURSE"],
       overall_grade_band: null, word_count: wc, wpm, composite_score: rubric.composite,
       question_prompt_en: curQ.prompt_en, question_hint_ko: curQ.prompt_hint_ko,
       inline_diff: computeInlineWordDiff(txt, rw.step1), target_inline_diff: computeInlineWordDiff(txt, rw.step2),
@@ -371,22 +366,23 @@ export function handleOfflineApiRequest(path, opts = {}) {
       step1_simple_rewrite: rw.step1, step2_target_rewrite: rw.step2,
     };
     if (sess) {
-      sess.answers.push({ session_id: sid, question_no: qNo, has_audio: false, transcript: txt, report });
+      sess.answers.push({ session_id: sid, question_no: qNo, topic_id: curQ.topic || "home", has_audio: hasAudio, duration_s: dur, active_speech_ms: activeMs, transcript: txt, report });
       if (qNo === 7 && sess.state.adjusted_difficulty === null) {
         sess.state.phase = "Q7_GATE";
       } else if (qNo >= sess.total_questions) {
         sess.state.phase = "COMPLETED";
       } else {
-        sess.state.current_question_no = qNo + 1; sess.state.phase = "PLAYING_PROMPT"; sess.state.replay_used_for_current = false; sess.current_question = OFFLINE_QUESTIONS[qNo];
+        sess.state.current_question_no = qNo + 1; sess.state.phase = "PLAYING_PROMPT"; sess.state.replay_used_for_current = false; sess.current_question = qsList[qNo] || OFFLINE_QUESTIONS[qNo];
       }
-      recordDaily(store, { sentences: Math.max(1, wc > 0 ? 2 : 0), mocks: sess.state.phase === "COMPLETED" ? 1 : 0 });
+      recordDaily(store, { sentences: Math.max(1, wc > 0 || hasAudio ? 2 : 0), mocks: sess.state.phase === "COMPLETED" ? 1 : 0 });
       saveStore(store);
       return { ...sess, audio_retry_required: false, last_answer_report: report };
     }
   }
   if (path.startsWith("/api/v1/exams/") && path.endsWith("/report")) {
     const sid = path.split("/")[4]; const sess = store.sessions[sid] || { total_questions: 15, answers: [] };
-    return { session_id: sid, phase: sess.state?.phase || "COMPLETED", total_questions: sess.total_questions, answered_count: sess.answers.length, overall_grade_band: null, engines_used: ["RULE_BASED"], degraded: ["QUALITATIVE_LLM_DISCOURSE"], grade_notice: "오프라인 규칙 루브릭 진단 [source: rule] (예상 등급 미산출)", metrics_summary: { avg_wpm: null, off_topic_warnings: 0 }, answers: sess.answers };
+    const offSum = buildOfflineExamReportSummary(sess);
+    return { session_id: sid, phase: sess.state?.phase || "COMPLETED", total_questions: sess.total_questions, answered_count: sess.answers.length, overall_grade_band: null, engines_used: ["RULE_BASED"], degraded: ["QUALITATIVE_LLM_DISCOURSE"], grade_notice: offSum.grade_notice, top_deductions: offSum.top_deductions, session_summary: { grade_notice: offSum.grade_notice, ...offSum.acoustic_summary }, metrics_summary: { avg_wpm: null, off_topic_warnings: 0 }, answers: sess.answers };
   }
   if (path === "/api/v1/diagnostics/fast10") {
     const ans = body.answers || [];
@@ -433,7 +429,7 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/presets/surveys") return { gukrul: { topics: store.profile.selected_surveys }, fast10_prompts: OFFLINE_QUESTIONS.slice(1, 4), total_bank_questions: 220 };
   if (path.startsWith("/api/v1/scripts/")) return handleOfflineScriptRequest(path, body, store, saveStore);
-  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return { schema_version: 1, app_version: "4.3.0", exported_at_ms: Date.now(), profile: store.profile, cards: store.cards };
+  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return { schema_version: 1, app_version: "4.4.0", exported_at_ms: Date.now(), profile: store.profile, cards: store.cards };
   if (path.endsWith("/import") && path.startsWith("/api/v1/profile/")) {
     if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
     let imported = 0;

@@ -24,6 +24,7 @@ import { mountStep3View } from "./v4-step3-view.js";
 import { mountStep4View } from "./v4-step4-view.js";
 
 const PROFILE_ID = "owner_dogfooding";
+const THEME_STORAGE_KEY = "brainspeak_theme_v1";
 let activeRoute = "step2";
 let activeCleanup = null;
 let settingsOpen = false;
@@ -51,11 +52,11 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "4.3.0";
+    const ver = capRes?.version || "4.4.0";
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = "v4.3.0 · 오프라인";
+    el.textContent = "v4.4.0 · 오프라인";
   }
 }
 
@@ -125,6 +126,14 @@ async function openSettings() {
 async function bootstrap() {
   try { runLosslessV3ToV4Migration(); } catch { /* fail-safe */ }
   applySilentUiState(getSilentCommuteMode());
+  try {
+    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (savedTheme === "dark" || savedTheme === "light") {
+      document.documentElement.setAttribute("data-theme", savedTheme);
+      const tBtn = $("themeToggle");
+      if (tBtn) tBtn.textContent = savedTheme === "dark" ? "라이트" : "다크";
+    }
+  } catch { /* ignore */ }
 
   document.querySelectorAll("[data-nav]").forEach((btn) => {
     btn.addEventListener("click", () => mountRoute(btn.dataset.nav));
@@ -140,11 +149,16 @@ async function bootstrap() {
     );
   });
 
+  window.addEventListener("brainspeak:silent-mode-changed", (ev) => {
+    applySilentUiState(Boolean(ev?.detail?.enabled));
+  });
+
   $("themeToggle")?.addEventListener("click", () => {
     const html = document.documentElement;
     const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
     html.setAttribute("data-theme", next);
     $("themeToggle").textContent = next === "dark" ? "라이트" : "다크";
+    try { window.localStorage.setItem(THEME_STORAGE_KEY, next); } catch { /* ignore */ }
   });
 
   $("openSettingsBtn")?.addEventListener("click", () => {
@@ -180,21 +194,22 @@ async function bootstrap() {
 
   if (initialMountOk && isNativeAndroidShell()) {
     try { window.BrainSpeakNative?.confirmOtaBoot?.(); } catch { /* ignore */ }
+    const toastEl = $("bsToast");
+    if (toastEl && !toastEl.dataset.otaListenerBound) {
+      toastEl.dataset.otaListenerBound = "1";
+      toastEl.addEventListener("click", () => {
+        if (toastEl.dataset.otaReady !== "1") return;
+        if (document.getElementById("v4CbtQBadge") || document.getElementById("v4Q7GateCard")) {
+          showToast("진행 중인 Step 4 모의고사를 마친 뒤 적용해 주세요.", "warn");
+          return;
+        }
+        toastEl.dataset.otaReady = "0";
+        try { window.BrainSpeakNative?.applyPendingOta?.(); } catch { /* ignore */ }
+      });
+    }
     window.addEventListener("brainspeak:ota-ready", (ev) => {
       const ver = String(ev?.detail?.versionName || "최신");
-      showToast(`OTA 업데이트(v${ver}) 준비됨 — 탭하여 즉시 적용`, "good", 0);
-      const toastEl = $("bsToast");
-      if (toastEl) {
-        const applyOnce = () => {
-          if (document.getElementById("v4CbtQBadge") || document.getElementById("v4Q7GateCard")) {
-            showToast("진행 중인 Step 4 모의고사를 마친 뒤 적용해 주세요.", "warn");
-            return;
-          }
-          toastEl.removeEventListener("click", applyOnce);
-          try { window.BrainSpeakNative?.applyPendingOta?.(); } catch { /* ignore */ }
-        };
-        toastEl.addEventListener("click", applyOnce);
-      }
+      showToast(`OTA 업데이트(v${ver}) 준비됨 — 탭하여 즉시 적용`, "good", 0, { otaReady: true });
     });
   }
 

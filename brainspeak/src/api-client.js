@@ -4,7 +4,7 @@
  */
 
 import { handleOfflineApiRequest } from "./offline-core.js";
-import { tryHandleOfflineV4Route } from "./offline-v4-router.js";
+import { loadOfflineCorpusPack, tryHandleOfflineV4Route } from "./offline-v4-router.js";
 import { mirrorPersonalCardsReadThrough, mirrorScriptsReadThrough } from "./v4-migration.js";
 import {
   broadcastSyncEvent,
@@ -141,6 +141,9 @@ async function dispatchOfflineJson(path, opts) {
   }
   const v4 = await tryHandleOfflineV4Route(path, opts?.method || "GET", body);
   if (v4 !== null) return v4;
+  if (path === "/api/v1/exams/start") {
+    await loadOfflineCorpusPack().catch(() => null);
+  }
   return handleOfflineApiRequest(path, opts);
 }
 
@@ -361,7 +364,7 @@ export function $(id) {
 let toastTimer = null;
 let boundToastEl = null;
 
-export function showToast(message, tone = "info", durationMs = 4000) {
+export function showToast(message, tone = "info", durationMs = 4000, opts = {}) {
   if (typeof document === "undefined") return;
   const el = $("bsToast");
   if (!el) return;
@@ -374,6 +377,7 @@ export function showToast(message, tone = "info", durationMs = 4000) {
     boundToastEl = el;
   }
   if (toastTimer) clearTimeout(toastTimer);
+  el.dataset.otaReady = opts?.otaReady === true ? "1" : "0";
   el.textContent = String(message ?? "");
   el.classList.remove("hidden", "toast-good", "toast-warn", "toast-crit");
   if (tone === "good" || tone === "toast-good") el.classList.add("toast-good");

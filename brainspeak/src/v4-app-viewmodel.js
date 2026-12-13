@@ -56,30 +56,79 @@ export const Q1_SELF_INTRO_TEMPLATE = {
 };
 
 export const TOPIC_LABELS_KO                                   = {
-  home: "집 · 거주지",
-  cafe: "카페",
-  work_office: "직장 · 사무실",
-  business_trip: "출장",
-  parks: "공원 산책",
-  travel_domestic: "국내 여행",
-  travel_overseas: "해외 여행",
-  travel: "여행",
-  movies: "영화 감상",
-  music: "음악 감상",
-  jogging: "조깅 · 운동",
-  shopping: "쇼핑",
-  cooking: "요리 · 맛집",
-  tech: "기술 · 기기",
-  korea_industry: "돌발 · 한국 산업",
-  recycling: "돌발 · 재활용",
-  weather: "돌발 · 날씨",
-  health: "돌발 · 건강",
-  transportation: "돌발 · 교통",
-  bank: "돌발 · 은행",
-  hotel: "롤플레이 · 호텔",
-  restaurant: "롤플레이 · 식당",
-  issue_ai_work: "이슈 · AI와 직장",
+  home: "집 · 거주지", cafe: "카페 · 커피숍", work_office: "직장 · 사무실", business_trip: "출장 · 외근",
+  commute_daily: "출퇴근 일상", work_training: "사내 교육 · 세미나", parks: "공원 산책", beach: "해변 · 바다",
+  camping_hiking: "캠핑 · 하이킹", staycation: "집에서 휴가", travel_domestic: "국내 여행", travel_overseas: "해외 여행",
+  travel: "여행", movies: "영화 감상", concerts: "콘서트 · 공연", music: "음악 감상",
+  jogging: "조깅 · 걷기", gym_fitness: "헬스 · 피트니스", racket_golf_swim: "골프 · 테니스 · 수영",
+  shopping: "쇼핑", bars_pubs: "술집 · 동네 펍", driving: "자동차 · 운전", cooking: "요리",
+  reading_study: "독서 · 자기계발", personal_finance: "재테크 · 소비 관리", family: "가족 · 친구",
+  parenting_family_outing: "가족 나들이", pets: "반려동물",
+  bank: "돌발 · 은행", fashion: "돌발 · 패션", furniture_appliances: "돌발 · 가구/가전",
+  gatherings_celebrations: "돌발 · 모임/파티", geography: "돌발 · 지형", health_hospital: "돌발 · 건강/병원",
+  health: "돌발 · 건강", holidays: "돌발 · 명절/축제", hotel: "돌발 · 호텔/숙소",
+  housework_chores: "돌발 · 집안일", korea_industry: "돌발 · 한국 산업", library: "돌발 · 도서관",
+  neighbors_appointments: "돌발 · 이웃/약속", public_transport: "돌발 · 대중교통", transportation: "돌발 · 교통",
+  recycling: "돌발 · 재활용", restaurants_food: "돌발 · 식당/외식", restaurant: "롤플레이 · 식당",
+  technology: "돌발 · 기술/스마트폰", tech: "기술 · 기기", tv_news_media: "돌발 · TV/뉴스", weather: "돌발 · 날씨",
+  issue_ai_work: "이슈 · AI와 일자리", issue_climate_env: "이슈 · 기후변화", issue_delivery_waste: "이슈 · 배달/포장재",
+  issue_digital_privacy: "이슈 · 디지털 프라이버시", issue_housing_single: "이슈 · 1인가구/주거비",
+  issue_mobility: "이슈 · 친환경 모빌리티", issue_ott_media: "이슈 · OTT/숏폼", issue_remote_work: "이슈 · 재택/하이브리드",
+  roleplay: "롤플레이", advanced: "비교 · 이슈",
 };
+
+export function interleaveDrillsBySurveyAndTopic                                               (
+  drills                                 ,
+  selectedSurveys                                      ,
+  limit = 40,
+  chunkPerTopic = 1
+)      {
+  const list = Array.isArray(drills) ? drills : [];
+  if (list.length === 0) return [];
+  const cap = Number.isFinite(Number(limit)) ? Math.max(1, Number(limit)) : 40;
+  const step = Math.max(1, Number(chunkPerTopic || 1));
+  const buckets = new Map             ();
+  for (const item of list) {
+    const tid = normalizeSurveyTopicId(item?.topic_id || item?.tid || "");
+    if (!buckets.has(tid)) buckets.set(tid, []);
+    buckets.get(tid) .push(item);
+  }
+  const orderedKeys           = [];
+  const seen = new Set        ();
+  for (const raw of selectedSurveys || []) {
+    const tid = normalizeSurveyTopicId(raw);
+    if (tid && buckets.has(tid) && !seen.has(tid)) {
+      seen.add(tid);
+      orderedKeys.push(tid);
+    }
+  }
+  for (const tid of buckets.keys()) {
+    if (!seen.has(tid)) {
+      seen.add(tid);
+      orderedKeys.push(tid);
+    }
+  }
+  const out      = [];
+  let offset = 0;
+  while (out.length < cap) {
+    let progressed = false;
+    for (const tid of orderedKeys) {
+      const q = buckets.get(tid);
+      if (q && offset < q.length) {
+        const slice = q.slice(offset, offset + step);
+        for (const item of slice) {
+          out.push(item);
+          if (out.length >= cap) break;
+        }
+        progressed = true;
+        if (out.length >= cap) break;
+      }
+    }
+    if (!progressed) break;
+    offset += step;
+  }
+  return out;
+}
 
 export function formatTopicLabelKo(topicId                           )         {
   const key = normalizeSurveyTopicId(topicId);

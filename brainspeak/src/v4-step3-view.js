@@ -10,6 +10,8 @@ export async function mountStep3View(mountEl, ctx) {
   const profileId = ctx.getProfileId();
   const isCurrent = () => (typeof ctx.isCurrentRoute === "function" ? ctx.isCurrentRoute() : true);
   let comboFilter = "";
+  let topicFilter = "";
+  let corpusTopics = [];
   let drills = [];
   let idx = 0;
   let hintOpen = false;
@@ -26,8 +28,10 @@ export async function mountStep3View(mountEl, ctx) {
   };
 
   const loadDrills = async () => {
-    const q = comboFilter ? `?combo_type=${encodeURIComponent(comboFilter)}&limit=40` : "?limit=40";
-    const res = await apiJson(`/api/v1/profile/${profileId}/drills${q}`, {}, profileId).catch(() => ({ drills: [] }));
+    const params = new URLSearchParams({ limit: "40" });
+    if (comboFilter) params.set("combo_type", comboFilter);
+    if (topicFilter) params.set("topic_id", topicFilter);
+    const res = await apiJson(`/api/v1/profile/${profileId}/drills?${params.toString()}`, {}, profileId).catch(() => ({ drills: [] }));
     if (!isCurrent()) return;
     drills = Array.isArray(res?.drills) ? res.drills : [];
     idx = 0;
@@ -67,6 +71,15 @@ export async function mountStep3View(mountEl, ctx) {
             <option value="unexpected" ${comboFilter === "unexpected" ? "selected" : ""}>돌발 주제</option>
             <option value="roleplay" ${comboFilter === "roleplay" ? "selected" : ""}>롤플레이 (Q11~13)</option>
             <option value="advanced" ${comboFilter === "advanced" ? "selected" : ""}>비교 · 이슈 (Q14~15)</option>
+          </select>
+          <select id="v4DrillTopicFilter">
+            <option value="" ${topicFilter === "" ? "selected" : ""}>전체 주제 (53개)</option>
+            ${corpusTopics
+              .map(
+                (t) =>
+                  `<option value="${escapeHtml(t.topic_id)}" ${topicFilter === t.topic_id ? "selected" : ""}>${escapeHtml(formatTopicLabelKo(t.topic_id))}</option>`
+              )
+              .join("")}
           </select>
         </div>
 
@@ -121,6 +134,10 @@ export async function mountStep3View(mountEl, ctx) {
       comboFilter = ev.target.value;
       loadDrills();
     });
+    mountEl.querySelector("#v4DrillTopicFilter")?.addEventListener("change", (ev) => {
+      topicFilter = ev.target.value;
+      loadDrills();
+    });
     mountEl.querySelector("#v4DrillListenBtn")?.addEventListener("click", () => {
       if (getSilentCommuteMode()) {
         showToast("무음 모드 활성화 상태입니다 (오디오 호출 0건).", "warn");
@@ -151,6 +168,9 @@ export async function mountStep3View(mountEl, ctx) {
     });
   };
 
+  const topicsRes = await apiJson("/api/v1/corpus/topics", {}, profileId).catch(() => ({ topics: [] }));
+  if (!isCurrent()) return () => { stopCallTimer(); stopActiveSpeech(); };
+  corpusTopics = Array.isArray(topicsRes?.topics) ? topicsRes.topics : [];
   await loadDrills();
   return () => {
     stopCallTimer();

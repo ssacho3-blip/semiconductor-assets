@@ -7,7 +7,11 @@ const LS_V4_SCRIPTS_KEY = "brainspeak_v4_scripts_cache_v1";
 const LS_V4_CARDS_KEY = "brainspeak_v4_personal_cards_v1";
 const LS_V4_PRACTICE_LEDGER_KEY = "brainspeak_v4_practice_ledger_v1";
 const LS_V4_MIGRATED_KEY = "brainspeak_v4_migrated_flag_v1";
-const LS_LEGACY_STORE_KEY = "brainspeak_offline_store_v1";
+const LS_LEGACY_STORE_KEYS = [
+  "brainspeak_offline_store_v21",
+  "brainspeak_offline_store_v1",
+  "voxprep_offline_store_v21",
+];
 const MAX_STEP2_AUDIO_RING_SIZE = 3;
 
 const step2MemoryAudioRing = new Map();
@@ -182,12 +186,24 @@ export function runLosslessV3ToV4Migration() {
     if (localStorage.getItem(LS_V4_MIGRATED_KEY) === "1") {
       return { migrated: 0, preservedLegacy: true, alreadyDone: true };
     }
-    const rawLegacy = localStorage.getItem(LS_LEGACY_STORE_KEY);
-    if (!rawLegacy) {
+    let legacy = null;
+    for (const key of LS_LEGACY_STORE_KEYS) {
+      const candidate = localStorage.getItem(key);
+      if (!candidate) continue;
+      try {
+        const parsed = JSON.parse(candidate);
+        if (parsed && typeof parsed === "object" && Array.isArray(parsed?.profile?.story_bank) && parsed.profile.story_bank.length > 0) {
+          legacy = parsed;
+          break;
+        }
+      } catch {
+        // Ignore corrupt/unparseable candidate and continue checking fallback legacy keys
+      }
+    }
+    if (!legacy) {
       localStorage.setItem(LS_V4_MIGRATED_KEY, "1");
       return { migrated: 0, preservedLegacy: true };
     }
-    const legacy = JSON.parse(rawLegacy);
     const storyBank = legacy?.profile?.story_bank;
     const existingV4 = loadMirroredScripts();
     const existingIds = new Set(existingV4.map((s) => s.script_id));
