@@ -13,6 +13,7 @@ import {
 } from "./api-client.js";
 import { computeNormalizedLcsPct } from "./practice-tokenizer.js";
 import { formatTopicLabelKo } from "./v4-app-viewmodel.js";
+import { computeDailyRoutineModel } from "./script-schedule-viewmodel.js";
 
 export function computeRequiredActiveSpeechMs(script) {
   const words = String(script?.naturalScriptEn || script?.beats?.join(" ") || "")
@@ -74,32 +75,37 @@ export function buildStep2VoiceCheckHtml(check) {
   `;
 }
 
-export function buildDailyRoutineBannerHtml({ scripts = [], personalCards = [], selectedSurveys = [] }) {
-  const now = Date.now();
-  const dueCards = personalCards.filter((c) => !c.deleted_at_ms && Number(c.due_at_ms || 0) <= now).length;
-  const dueScripts = scripts.filter((s) => {
-    const comp = Number(s?.schedule?.relearning_sessions_completed || 0);
-    const nextAt = Number(s?.schedule?.next_review_at_ms || 0);
-    return comp < 3 || (nextAt > 0 && nextAt <= now);
-  });
-  const countByTopic = new Map();
-  for (const s of scripts) {
-    const tid = String(s?.topic_id || "").toLowerCase();
-    if (tid) countByTopic.set(tid, (countByTopic.get(tid) || 0) + 1);
-  }
-  const activeSurveys = (Array.isArray(selectedSurveys) ? selectedSurveys : []).filter(
-    (tid) => String(tid || "").toLowerCase() !== "no_sports"
+export function partitionScriptsBySurveyScope(scripts = [], selectedSurveys = [], libScope = "survey", libTopicFilter = "") {
+  const surveySet = new Set(
+    (Array.isArray(selectedSurveys) ? selectedSurveys : [])
+      .map((t) => String(t || "").trim().toLowerCase())
+      .filter((t) => t && t !== "no_sports")
   );
-  const uncoveredCount = activeSurveys.filter((tid) => !countByTopic.has(String(tid || "").toLowerCase())).length;
-  const coverageChips = activeSurveys
-    .map((tid) => {
-      const k = String(tid || "").toLowerCase();
-      const cnt = countByTopic.get(k) || 0;
-      const cls = cnt > 0 ? "chip-token selected" : "chip-token";
-      const prefix = cnt > 0 ? `✓ ${formatTopicLabelKo(k)} (${cnt})` : `○ ${formatTopicLabelKo(k)}`;
+  const all = (Array.isArray(scripts) ? scripts : []).filter((s) => s && !s.deleted_at_ms);
+  const surveyScripts = surveySet.size > 0 ? all.filter((s) => surveySet.has(String(s.topic_id || "").toLowerCase())) : all;
+  const extraScripts = surveySet.size > 0 ? all.filter((s) => !surveySet.has(String(s.topic_id || "").toLowerCase())) : [];
+  const effectiveScope = libScope === "survey" || libScope === "extra" || libScope === "all" ? libScope : "survey";
+  const scopedList = effectiveScope === "survey" ? surveyScripts : effectiveScope === "extra" ? extraScripts : all;
+  const filteredList = libTopicFilter ? scopedList.filter((s) => s.topic_id === libTopicFilter) : scopedList;
+  return { surveyScripts, extraScripts, scopedList, filteredList, effectiveScope };
+}
+
+export function buildDailyRoutineBannerHtml({ scripts = [], personalCards = [], selectedSurveys = [], targetGrade = "" }) {
+  const vm = computeDailyRoutineModel({ scripts, personalCards, selectedSurveys, targetGrade, nowMs: Date.now() });
+  const { dueCards, dueScripts, activeSurveys, uncoveredCount, coverageItems } = vm;
+  const coverageChips = coverageItems
+    .map(({ topicId: k, directCount: directCnt, totalCount: totalCnt }) => {
+      const cls = totalCnt > 0 ? "chip-token selected" : "chip-token";
+      const prefix = directCnt > 0 ? `✓ ${formatTopicLabelKo(k)} (${directCnt})`
+        : totalCnt > 0 ? `↻ ${formatTopicLabelKo(k)} (재사용)` : `○ ${formatTopicLabelKo(k)}`;
       return `<span tabindex="0" class="${cls}" data-pick-survey-topic="${escapeHtml(k)}">${escapeHtml(prefix)}</span>`;
     })
     .join("");
+  const covBadge = activeSurveys.length === 0
+    ? `<span class="badge">서베이 미선택</span>`
+    : uncoveredCount > 0
+      ? `<span class="badge">미작성 서베이 ${uncoveredCount}주제</span>`
+      : `<span class="badge badge-good">서베이 100% 커버</span>`;
   return `
     <section class="v4-card v5-routine-banner" id="v5DailyRoutineBanner">
       <div class="analytics-head">
@@ -107,7 +113,7 @@ export function buildDailyRoutineBannerHtml({ scripts = [], personalCards = [], 
         <div class="row-wrap">
           <span class="badge ${dueCards > 0 ? "badge-warn" : "badge-good"}">복습 표현 ${dueCards}개</span>
           <span class="badge ${dueScripts.length > 0 ? "badge-accent" : "badge-good"}">복습 스크립트 ${dueScripts.length}개</span>
-          ${uncoveredCount > 0 ? `<span class="badge">미작성 서베이 ${uncoveredCount}주제</span>` : `<span class="badge badge-good">서베이 100% 커버</span>`}
+          ${covBadge}
         </div>
       </div>
       <div class="row-wrap mt-6">

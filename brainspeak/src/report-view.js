@@ -73,7 +73,11 @@ export function initReportView({ getProfileId, setArenaMode, onStartNewExam, onD
           example_en: rep.step2_target_rewrite || "",
         };
         const fm = rep.fluency_metrics || {};
-        const scoreLabel = rep.composite_score !== null && rep.composite_score !== undefined ? `${rep.composite_score}점` : "비채점/규칙";
+        const scoreLabel = Number(ans.question_no) === 1
+          ? "워밍업 · 등급 미반영"
+          : rep.composite_score !== null && rep.composite_score !== undefined
+            ? `${rep.composite_score}점`
+            : "비채점/규칙";
         const rpBadge = rep.roleplay_check
           ? `<span class="tag ${rep.roleplay_check.passed ? "tag-good" : "tag-crit"}">롤플레이 ${rep.roleplay_check.passed ? "PASS" : "보완 필요"}</span>`
           : "";

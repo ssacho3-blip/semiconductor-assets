@@ -205,8 +205,12 @@ export function evaluateOfficialSurveySelection(
     q6_sports: 0,
     q7_vacation: 0,
   };
+  const validUnique           = [];
   for (const id of unique) {
-    const sec = resolveOfficialSurveySectionId(id);
+    // P1-02: Only registered official survey topics count toward Q1~Q7 quotas (ignore garbage IDs)
+    const sec = TOPIC_TO_OFFICIAL_SECTION[id];
+    if (!sec) continue;
+    validUnique.push(id);
     counts[sec] += 1;
   }
 
@@ -225,14 +229,14 @@ export function evaluateOfficialSurveySelection(
   const part13Count = counts.part1_3_background;
   const q4to7Count = counts.q4_leisure + counts.q5_hobbies + counts.q6_sports + counts.q7_vacation;
   const q4to7Sections = sections.filter((s) => s.countsTowardMin12);
-  const missingSectionsKo = q4to7Sections
+  const missingSectionsKo = sections
     .filter((s) => !s.met)
     .map((s) => `${s.shortLabelKo}(${s.minRequired}+)`);
-  const meetsSectionMins = missingSectionsKo.length === 0;
+  const meetsSectionMins = q4to7Sections.every((s) => s.met) && part13Count >= 1;
   const meetsOfficial12 = q4to7Count >= 12 && meetsSectionMins;
 
   let messageKo        ;
-  if (unique.length === 0) {
+  if (validUnique.length === 0) {
     messageKo = "Part 1~3 배경과 Q4~Q7(합계 12개 이상)을 구분별로 선택해 주세요";
   } else if (meetsOfficial12) {
     messageKo = `실전 서베이 기준 충족! Q4~Q7 ${q4to7Count}/12개 · 배경 ${part13Count}개`;
@@ -245,8 +249,8 @@ export function evaluateOfficialSurveySelection(
   }
 
   return {
-    canStartApp: unique.length > 0,
-    totalCount: unique.length,
+    canStartApp: stripNonQuestionSurveyIds(validUnique).length > 0,
+    totalCount: validUnique.length,
     part13Count,
     q4to7Count,
     meetsSectionMins,
@@ -263,14 +267,28 @@ export function evaluateOfficialSurveySelection(
  * - comboType === "" (mixed): selected survey topics + non-survey (unexpected/roleplay/advanced) topics only.
  * - comboType === "unexpected" | "roleplay" | "advanced": unchanged.
  */
+const SPORTS_SURVEY_TOPICS = new Set(["gym_fitness", "jogging", "racket_golf_swim", "camping_hiking"]);
+
+function hasNoSportsSelection(selectedSurveyIds                                      )          {
+  if (!Array.isArray(selectedSurveyIds)) return false;
+  return selectedSurveyIds.some((id) => normalizeSurveyTopicId(id) === "no_sports");
+}
+
 export function filterDrillsForUserSurveys                                                                                 (
   drills                                 ,
   selectedSurveyIds                                      ,
   comboType
 )      {
-  const list = Array.isArray(drills) ? [...drills] : [];
+  let list = Array.isArray(drills) ? [...drills] : [];
   if (list.length === 0) return list;
+  const noSports = hasNoSportsSelection(selectedSurveyIds);
+  if (noSports) {
+    list = list.filter((d) => !SPORTS_SURVEY_TOPICS.has(normalizeSurveyTopicId(d?.topic_id || d?.tid)));
+  }
   const selectedSet = new Set(stripNonQuestionSurveyIds(selectedSurveyIds));
+  if (noSports) {
+    for (const sp of SPORTS_SURVEY_TOPICS) selectedSet.delete(sp);
+  }
   const ct = String(comboType || "").trim().toLowerCase();
   if (ct === "survey") {
     return list.filter((d) => selectedSet.has(normalizeSurveyTopicId(d?.topic_id || d?.tid)));
@@ -284,13 +302,24 @@ export function filterDrillsForUserSurveys                                      
   return list;
 }
 
+const ROLEPLAY_FALLBACK_TOPICS                    = [
+  "business_trip", "concerts", "driving", "gatherings_celebrations", "gym_fitness",
+  "health_hospital", "home", "hotel", "neighbors_appointments", "restaurants_food",
+  "shopping", "travel_domestic", "travel_overseas",
+];
+
 export function buildStep3TopicFilterOptions                                (
   corpusTopics                                 ,
   selectedSurveyIds                                      ,
-  comboFilter
+  comboFilter                ,
+  drills
 )                                      {
   const all = Array.isArray(corpusTopics) ? corpusTopics : [];
+  const noSports = hasNoSportsSelection(selectedSurveyIds);
   const selectedSet = new Set(stripNonQuestionSurveyIds(selectedSurveyIds));
+  if (noSports) {
+    for (const sp of SPORTS_SURVEY_TOPICS) selectedSet.delete(sp);
+  }
   const cf = String(comboFilter || "").trim().toLowerCase();
 
   if (cf === "survey") {
@@ -299,18 +328,34 @@ export function buildStep3TopicFilterOptions                                (
     );
     return { allLabelKo: `내 서베이 전체 (${out.length}개)`, topics: out };
   }
-  if (cf === "unexpected" || cf === "roleplay" || cf === "advanced") {
-    const out = all.filter((t) => t.category === cf);
-    const labelMap                         = {
-      unexpected: "돌발 전체",
-      roleplay: "롤플레이 전체",
-      advanced: "비교·이슈 전체",
-    };
-    return { allLabelKo: `${labelMap[cf]} (${out.length}개)`, topics: out };
+  if (cf === "unexpected") {
+    const out = all.filter((t) => t.category === "unexpected");
+    return { allLabelKo: `돌발 전체 (${out.length}개)`, topics: out };
   }
-  const mixed = all.filter(
-    (t) => t.category !== "survey" || selectedSet.has(normalizeSurveyTopicId(t.topic_id))
-  );
+  if (cf === "advanced") {
+    const out = all.filter((t) => t.category === "advanced" || t.category === "advanced_issue");
+    return { allLabelKo: `비교·이슈 전체 (${out.length}개)`, topics: out };
+  }
+  if (cf === "roleplay") {
+    // Always preserve full roleplay topic catalog so selecting 1 RP topic never collapses the dropdown.
+    const rpTids = new Set        (ROLEPLAY_FALLBACK_TOPICS);
+    if (Array.isArray(drills)) {
+      for (const d of drills) {
+        const dct = String(d?.combo_type || d?.ct || "").toLowerCase();
+        if (dct === "roleplay") rpTids.add(normalizeSurveyTopicId(d?.topic_id || d?.tid));
+      }
+    }
+    if (noSports) {
+      for (const sp of SPORTS_SURVEY_TOPICS) rpTids.delete(sp);
+    }
+    const out = all.filter((t) => rpTids.has(normalizeSurveyTopicId(t.topic_id)));
+    return { allLabelKo: `롤플레이 전체 (${out.length}개)`, topics: out };
+  }
+  const mixed = all.filter((t) => {
+    const tid = normalizeSurveyTopicId(t.topic_id);
+    if (noSports && SPORTS_SURVEY_TOPICS.has(tid)) return false;
+    return t.category !== "survey" || selectedSet.has(tid);
+  });
   return { allLabelKo: `실전 범위 전체 (${mixed.length}개)`, topics: mixed };
 }
 

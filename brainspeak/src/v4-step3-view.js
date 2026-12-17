@@ -21,6 +21,7 @@ export async function mountStep3View(mountEl, ctx) {
   let comboFilter = "survey";
   let topicFilter = "";
   let selectedSurveys = [];
+  let profileDifficulty = 5, profileTargetGrade = "IH";
   let corpusTopics = [];
   let drills = [];
   let drillsLoaded = false;
@@ -33,6 +34,9 @@ export async function mountStep3View(mountEl, ctx) {
   let drillAudioUrl = null;
   let drillAudioEl = null;
   let drillRecGen = 0;
+  let wsCallGen = 0;
+  let loadReqGen = 0;
+  let activeSpeechRec = null;
   let coachResult = null;
   let coachBusy = false;
   let liveCallLog = [];
@@ -43,22 +47,26 @@ export async function mountStep3View(mountEl, ctx) {
   let speechListener = null;
   const recorder = new MicrophoneRecorder();
 
-  const drainTtsQueue = (myGen) => {
-    if (ttsPlaying || ttsQueue.length === 0 || getSilentCommuteMode() || !isCurrent() || myGen !== drillRecGen) return;
+  const drainTtsQueue = (myCallGen) => {
+    if (ttsPlaying || ttsQueue.length === 0 || getSilentCommuteMode() || !isCurrent() || myCallGen !== wsCallGen) return;
     ttsPlaying = true;
     const nextText = ttsQueue.shift();
     speakEnglishText(nextText, 1.0, () => {
       ttsPlaying = false;
-      drainTtsQueue(myGen);
+      drainTtsQueue(myCallGen);
     });
   };
 
   const clearDrillAudio = (keepWs = false) => {
     drillRecGen += 1;
-    ttsQueue = [];
-    ttsPlaying = false;
+    if (activeSpeechRec) { try { activeSpeechRec.abort(); } catch { /* ignore */ } activeSpeechRec = null; }
     if (speechListener) { window.removeEventListener("brainspeak:native-speech-result", speechListener); speechListener = null; }
-    if (!keepWs && wsSession) { wsSession.close(); wsSession = null; wsTurnNo = 0; liveCallLog = []; }
+    if (!keepWs) {
+      wsCallGen += 1;
+      ttsQueue = [];
+      ttsPlaying = false;
+      if (wsSession) { wsSession.close(); wsSession = null; wsTurnNo = 0; liveCallLog = []; }
+    }
     if (drillAudioEl) {
       try { drillAudioEl.pause(); drillAudioEl.onended = null; drillAudioEl.onerror = null; } catch { /* ignore */ }
       drillAudioEl = null;
@@ -79,11 +87,12 @@ export async function mountStep3View(mountEl, ctx) {
   };
 
   const loadDrills = async () => {
-    const params = new URLSearchParams({ limit: "100" });
+    const reqGen = (loadReqGen += 1);
+    const params = new URLSearchParams({ limit: "100", difficulty: String(profileDifficulty), target_grade: profileTargetGrade });
     if (comboFilter) params.set("combo_type", comboFilter);
     if (topicFilter) params.set("topic_id", topicFilter);
     const res = await apiJson(`/api/v1/profile/${profileId}/drills?${params.toString()}`, {}, profileId).catch(() => ({ drills: [] }));
-    if (!isCurrent()) return;
+    if (!isCurrent() || reqGen !== loadReqGen) return;
     drills = Array.isArray(res?.drills) ? res.drills : [];
     drillsLoaded = true;
     idx = 0;
@@ -114,26 +123,21 @@ export async function mountStep3View(mountEl, ctx) {
       stopCallTimer();
     }
 
-    const topicFilterSpec = buildStep3TopicFilterOptions(corpusTopics, selectedSurveys, comboFilter);
+    const topicFilterSpec = buildStep3TopicFilterOptions(corpusTopics, selectedSurveys, comboFilter, drills);
     mountEl.innerHTML = `
       <section class="v4-card">
         <div class="row-wrap">
           <h2>연습문제</h2>
-          <select id="v4ComboFilter">
+          <select id="v4ComboFilter" aria-label="문항 유형 필터">
             <option value="survey" ${comboFilter === "survey" ? "selected" : ""}>내 서베이 주제</option>
             <option value="" ${comboFilter === "" ? "selected" : ""}>실전 혼합 (내 서베이 + 돌발·RP)</option>
             <option value="unexpected" ${comboFilter === "unexpected" ? "selected" : ""}>돌발 주제</option>
             <option value="roleplay" ${comboFilter === "roleplay" ? "selected" : ""}>롤플레이 (Q11~13)</option>
-            <option value="advanced" ${comboFilter === "advanced" ? "selected" : ""}>비교 · 이슈 (Q14~15)</option>
+            ${profileDifficulty >= 4 ? `<option value="advanced" ${comboFilter === "advanced" ? "selected" : ""}>비교 · 이슈 (Q14~15)</option>` : ""}
           </select>
-          <select id="v4DrillTopicFilter">
+          <select id="v4DrillTopicFilter" aria-label="주제 선택 필터">
             <option value="" ${topicFilter === "" ? "selected" : ""}>${escapeHtml(topicFilterSpec.allLabelKo)}</option>
-            ${topicFilterSpec.topics
-              .map(
-                (t) =>
-                  `<option value="${escapeHtml(t.topic_id)}" ${topicFilter === t.topic_id ? "selected" : ""}>${escapeHtml(formatTopicLabelKo(t.topic_id))}</option>`
-              )
-              .join("")}
+            ${topicFilterSpec.topics.map((t) => `<option value="${escapeHtml(t.topic_id)}" ${topicFilter === t.topic_id ? "selected" : ""}>${escapeHtml(formatTopicLabelKo(t.topic_id))}</option>`).join("")}
           </select>
         </div>
 
@@ -246,7 +250,7 @@ export async function mountStep3View(mountEl, ctx) {
           coachBusy = Boolean(out?.wavBlob);
           render();
           if (out?.wavBlob) {
-            const res = await evaluateStep3Recording({ wavBlob: out.wavBlob, drill: d, profileId });
+            const res = await evaluateStep3Recording({ wavBlob: out.wavBlob, drill: d, profileId, targetGrade: profileTargetGrade, difficulty: profileDifficulty });
             if (!isCurrent() || myGen !== drillRecGen) return;
             coachBusy = false;
             coachResult = res;
@@ -276,7 +280,7 @@ export async function mountStep3View(mountEl, ctx) {
       const runDictatedCoach = async (tr) => {
         coachBusy = true;
         render();
-        const res = await evaluateStep3Recording({ wavBlob: null, transcript: tr, drill: d, profileId });
+        const res = await evaluateStep3Recording({ wavBlob: null, transcript: tr, drill: d, profileId, targetGrade: profileTargetGrade, difficulty: profileDifficulty });
         if (!isCurrent() || myGen !== drillRecGen) return;
         coachBusy = false;
         coachResult = res || buildLocalKeywordCoachResult(tr, d);
@@ -292,17 +296,20 @@ export async function mountStep3View(mountEl, ctx) {
           if (tr) runDictatedCoach(tr);
         };
         window.addEventListener("brainspeak:native-speech-result", speechListener);
-        window.BrainSpeakNative.startNativeSpeechInput("en-US");
+        const started = window.BrainSpeakNative.startNativeSpeechInput("en-US");
+        if (started === false) {
+          if (speechListener) { window.removeEventListener("brainspeak:native-speech-result", speechListener); speechListener = null; }
+          showToast("기기 음성 인식을 시작할 수 없습니다. 즉석 녹음을 사용해 주세요.", "warn");
+        }
         return;
       }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) { showToast("이 브라우저에서는 음성 받아쓰기를 지원하지 않습니다.", "warn"); return; }
-      const rec = new SR();
-      rec.lang = "en-US";
-      rec.onresult = (ev) => {
-        const tr = String(ev?.results?.[0]?.[0]?.transcript || "").trim();
-        if (isCurrent() && myGen === drillRecGen && tr) runDictatedCoach(tr);
-      };
+      if (activeSpeechRec) { try { activeSpeechRec.abort(); } catch { /* ignore */ } }
+      const rec = new SR(); activeSpeechRec = rec; rec.lang = "en-US";
+      rec.onresult = (ev) => { activeSpeechRec = null; const tr = String(ev?.results?.[0]?.[0]?.transcript || "").trim(); if (isCurrent() && myGen === drillRecGen && tr) runDictatedCoach(tr); };
+      rec.onerror = () => { activeSpeechRec = null; };
+      rec.onend = () => { if (activeSpeechRec === rec) activeSpeechRec = null; };
       rec.start();
     });
     mountEl.querySelector("#v4DrillSaveExprBtn")?.addEventListener("click", async () => {
@@ -331,7 +338,7 @@ export async function mountStep3View(mountEl, ctx) {
         render();
         return;
       }
-      const myGen = drillRecGen;
+      const myCallGen = (wsCallGen += 1);
       wsTurnNo = 1;
       ttsQueue = [];
       ttsPlaying = false;
@@ -349,29 +356,30 @@ export async function mountStep3View(mountEl, ctx) {
           turn_no: wsTurnNo,
         },
         onChunk: (msg) => {
-          if (!isCurrent() || myGen !== drillRecGen) return;
+          if (!isCurrent() || myCallGen !== wsCallGen) return;
           if (liveCallLog[0] === "상대방 응답 연결 중...") liveCallLog = [];
           if (msg.text) {
             liveCallLog.push(`상대방: ${msg.text}`);
             ttsQueue.push(msg.text);
-            drainTtsQueue(myGen);
+            drainTtsQueue(myCallGen);
           }
           render();
         },
-        onDone: () => { if (isCurrent()) showToast("상대방 응답 완료 — '즉석 녹음'으로 다음 턴을 이어 말하세요!", "good"); },
+        onDone: () => { if (isCurrent() && myCallGen === wsCallGen) showToast("상대방 응답 완료 — '즉석 녹음'으로 다음 턴을 이어 말하세요!", "good"); },
+        onClose: () => {
+          if (!isCurrent() || myCallGen !== wsCallGen) return;
+          wsSession = null;
+          render();
+        },
         onError: () => {
-          if (!isCurrent()) return;
+          if (!isCurrent() || myCallGen !== wsCallGen) return;
           wsSession = null;
           liveCallLog = ["서버 WebSocket 미연결 — 오프라인 모드에서는 즉석 녹음으로 연습하세요."];
           render();
         },
       });
-      if (!isCurrent() || myGen !== drillRecGen) {
-        session?.close();
-        return;
-      }
-      wsSession = session;
-      render();
+      if (!isCurrent() || myCallGen !== wsCallGen) { session?.close(); return; }
+      wsSession = session; render();
     });
     mountEl.querySelector("#v4DrillPlayMineBtn")?.addEventListener("click", () => {
       if (!drillAudioUrl || getSilentCommuteMode()) return;
@@ -427,6 +435,9 @@ export async function mountStep3View(mountEl, ctx) {
   }
   corpusTopics = Array.isArray(topicsRes?.topics) ? topicsRes.topics : [];
   selectedSurveys = Array.isArray(profRes?.selected_surveys) ? profRes.selected_surveys : [];
+  profileDifficulty = Math.max(1, Math.min(6, Number(profRes?.default_difficulty || 5)));
+  profileTargetGrade = String(profRes?.target_grade || "IH").trim().toUpperCase();
+  if (profileDifficulty <= 3 && comboFilter === "advanced") comboFilter = "survey";
   await loadDrills();
   return () => {
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);

@@ -16,8 +16,10 @@ import { generateByokDrillCoach, isByokActive } from "./byok-ai-client.js";
 import { getOrCreateProfileId } from "./edition-config.js";
 import { buildProsodyOverlayHtml } from "./v4-prosody-chart.js";
 
-export function buildLocalKeywordCoachResult(transcript, drill) {
+export function buildLocalKeywordCoachResult(transcript, drill, targetGrade = "IH") {
   const clean = String(transcript || "").trim();
+  const tg = String(targetGrade || "IH").trim().toUpperCase();
+  const isBasic = tg === "IL" || tg === "IM1";
   const kws = Array.isArray(drill?.story_hint?.keywords) && drill.story_hint.keywords.length > 0
     ? drill.story_hint.keywords
     : (Array.isArray(drill?.keywords) ? drill.keywords : []);
@@ -26,11 +28,14 @@ export function buildLocalKeywordCoachResult(transcript, drill) {
   const missed = kws.filter((k) => String(k).trim() && !low.includes(String(k).toLowerCase()));
   const ratio = kws.length > 0 ? Math.round((matched.length / kws.length) * 1000) / 1000 : 0;
   const words = (clean.match(/[A-Za-z']+/g) || []).length;
+  const minW = isBasic ? 18 : 25;
   const tip = words === 0
     ? "받아쓰기 텍스트가 비어 있습니다. 영어로 또렷하게 말씀해 주세요."
     : missed.length > 0
       ? `오프라인 키워드 점검 (${words}단어, ${matched.length}/${kws.length} 적중) — 다음엔 '${missed.slice(0, 2).join(", ")}'를 포함해 보세요.`
-      : `오프라인 키워드 100% 적중 (${words}단어)! 서버 연결 시 문법·억양 정밀 교정도 받을 수 있습니다.`;
+      : words < minW
+        ? `${tg} 기준 오프라인 키워드 적중 (${words}단어) — ${isBasic ? "이유 1문장만 더해 3~4문장으로 마무리해 보세요." : "구체적 에피소드 2문장을 더 붙여 보세요."}`
+        : `오프라인 키워드 100% 적중 (${words}단어, ${tg})! 서버 연결 시 문법·억양 정밀 교정도 받을 수 있습니다.`;
   return {
     ok: true,
     scoring_mode: "RULE_BASED",
@@ -50,16 +55,28 @@ export function buildLocalKeywordCoachResult(transcript, drill) {
   };
 }
 
-export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, profileId }) {
+export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, profileId, targetGrade = "", difficulty = 0 }) {
   const canCallServer = !(isStaticHostedOrigin() && !getApiBaseUrl()) && !isOfflineFallbackActive();
   if (!canCallServer) {
-    const localRes = buildLocalKeywordCoachResult(transcript, drill);
+    if (!String(transcript || "").trim() && wavBlob) {
+      return {
+        scoring_mode: "OFFLINE_AUDIO_ONLY",
+        transcript: "",
+        word_count: 0,
+        keyword_hits: [],
+        keyword_missed: Array.isArray(drill?.keywords) ? drill.keywords.slice(0, 4) : [],
+        tip_ko: "오프라인 모드에서는 녹음 파일 자동 전사(STT)가 불가합니다. 녹음 재생으로 자가 점검하거나 '음성 키워드 점검'을 이용해 주세요.",
+        suggested_expression: null,
+      };
+    }
+    const localRes = buildLocalKeywordCoachResult(transcript, drill, targetGrade);
     if (isByokActive() && localRes.transcript) {
       const byok = await generateByokDrillCoach({
         promptEn: drill?.prompt_en || "",
         transcript: localRes.transcript,
         topicId: drill?.topic_id || "home",
         missedKeywords: localRes.keyword_missed,
+        targetGrade,
       });
       if (byok) {
         return {
@@ -84,13 +101,15 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
   fd.append("combo_role", String(drill?.combo_role || ""));
   fd.append("target_keywords", JSON.stringify(kws));
   fd.append("profile_id", String(profileId || getOrCreateProfileId()));
+  if (difficulty) fd.append("difficulty", String(difficulty));
+  if (targetGrade) fd.append("target_grade", String(targetGrade));
   try {
     const res = await apiForm("/api/v1/drills/instant-coach", fd, profileId);
     if (res && typeof res.tip_ko === "string") return res;
   } catch {
     // Graceful honest RULE_BASED fallback
   }
-  return buildLocalKeywordCoachResult(transcript, drill);
+  return buildLocalKeywordCoachResult(transcript, drill, targetGrade);
 }
 
 export function buildStep3CoachResultHtml(res) {
@@ -112,8 +131,9 @@ export function buildStep3CoachResultHtml(res) {
     : "";
 
   const rp = res.roleplay_check;
+  const rpSlotLabel = rp?.question_kind === "Q11_ASK" ? "롤플레이 3-Slot" : "롤플레이 4-Slot";
   const rpHtml = rp
-    ? `<div class="row-wrap mt-6"><span class="badge ${rp.passed ? "badge-good" : "badge-crit"}">롤플레이 4-Slot ${rp.passed ? "충족" : `누락: ${(rp.reason_codes || []).join(", ")}`}</span></div>`
+    ? `<div class="row-wrap mt-6"><span class="badge ${rp.passed ? "badge-good" : "badge-crit"}">${rpSlotLabel} ${rp.passed ? "충족" : `누락: ${escapeHtml((rp.reason_codes || []).join(", "))}`}</span></div>`
     : "";
 
   return `
@@ -142,7 +162,7 @@ export function buildStep3CoachResultHtml(res) {
   `;
 }
 
-export async function createStreamingRoleplaySession({ profileId, initialTurn = null, onChunk, onDone, onError }) {
+export async function createStreamingRoleplaySession({ profileId, initialTurn = null, onChunk, onDone, onClose, onError }) {
   if (typeof WebSocket === "undefined") return null;
   let ticket = "";
   if (getApiToken()) {
@@ -177,6 +197,7 @@ export async function createStreamingRoleplaySession({ profileId, initialTurn = 
     } catch { /* ignore */ }
   };
   ws.onerror = (err) => onError?.(err);
+  ws.onclose = () => onClose?.();
   return {
     sendTurn: (payload) => {
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "user_turn", ...payload }));

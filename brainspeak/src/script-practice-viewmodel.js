@@ -322,7 +322,9 @@ export function reducePracticeState(
     }
 
     case "RECORD_WEAK_BEATS": {
-      const weak = Array.from(new Set((event.indices || []).map(Number).filter((n) => n >= 0))).sort((a, b) => a - b);
+      const weak           = Array.from(
+        new Set        ((event.indices || []).map((v         ) => Number(v)).filter((n        ) => Number.isFinite(n) && n >= 0))
+      ).sort((a, b) => a - b);
       return { state: { ...state, weakBeatIndices: weak, phase: "LOOP_COMPLETE" }, effects };
     }
 

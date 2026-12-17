@@ -83,17 +83,28 @@ export function bindByokSettingsEvents(mountEl, { isAlive, refreshFooter }) {
     badgeEl.textContent = on ? `${cfg.provider.toUpperCase()} 연결 설정됨` : "오프라인 무료 모드";
   };
 
+  let testGen = 0;
+
   providerEl?.addEventListener("change", () => {
+    testGen += 1;
     const p = providerEl.value || "none";
     if (modelEl) modelEl.innerHTML = renderModelOptions(p, "");
+    const stored = getByokConfig();
+    if (keyEl) keyEl.value = p === "none" ? "" : String(stored.keysByProvider?.[p] || "");
   });
 
   mountEl.querySelector("#v5ByokSaveBtn")?.addEventListener("click", () => {
+    testGen += 1;
     const saved = saveByokConfig({
       provider: providerEl?.value || "none",
       model: modelEl?.value || "",
       apiKey: keyEl?.value || "",
     });
+    if (saved.storageOk === false) {
+      if (statusEl) statusEl.textContent = "기기 저장소 쓰기에 실패했습니다. 저장 공간을 확인해 주세요.";
+      showToast("API 키 저장 실패 (기기 저장소 오류)", "crit");
+      return;
+    }
     updateBadge(saved);
     refreshFooter?.();
     if (statusEl) {
@@ -105,7 +116,9 @@ export function bindByokSettingsEvents(mountEl, { isAlive, refreshFooter }) {
   });
 
   mountEl.querySelector("#v5ByokClearBtn")?.addEventListener("click", () => {
+    testGen += 1;
     const cleared = clearByokConfig();
+    if (cleared.storageOk === false) { showToast("저장소 키 삭제 실패", "crit"); return; }
     if (providerEl) providerEl.value = "none";
     if (modelEl) modelEl.innerHTML = renderModelOptions("none", "");
     if (keyEl) keyEl.value = "";
@@ -116,16 +129,18 @@ export function bindByokSettingsEvents(mountEl, { isAlive, refreshFooter }) {
   });
 
   mountEl.querySelector("#v5ByokTestBtn")?.addEventListener("click", async () => {
-    const saved = saveByokConfig({
+    const myTestGen = (testGen += 1);
+    const candidate = {
       provider: providerEl?.value || "none",
       model: modelEl?.value || "",
       apiKey: keyEl?.value || "",
-    });
-    updateBadge(saved);
+    };
     if (statusEl) statusEl.textContent = "AI 제공사 연결 확인 중...";
-    const res = await testByokConnection();
-    if (!isAlive()) return;
+    const res = await testByokConnection(candidate);
+    if (!isAlive() || myTestGen !== testGen) return;
     if (res.ok) {
+      const saved = saveByokConfig(candidate);
+      updateBadge(saved);
       const msg = `연결 정상 (${String(res.provider).toUpperCase()} · ${res.model} · ${res.latencyMs}ms)`;
       if (statusEl) statusEl.textContent = msg;
       showToast(msg, "good");

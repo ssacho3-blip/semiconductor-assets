@@ -42,20 +42,21 @@ export const SAMSUNG_PRESETS
 export const SURVEY_SAFETY_RULES_KO                    = [
   "① 최소의 법칙: 실제 시험은 Part 1~3(직업·거주)과 별도로 Q4 여가(2+)·Q5 취미(1+)·Q6 운동(1+)·Q7 휴가/출장(1+) 합계 12개만 채워 범위를 압축하세요.",
   "② 묶음의 법칙: 공원·조깅·카페·국내여행·집처럼 내 스토리 1개로 3~5주제를 방어할 유사 항목을 묶으세요.",
-  "③ 독점의 원칙: 같은 설문 번호에서는 1개 주제만 출제됩니다. 직장인 '관리자(Manager)=예'는 고난도 질문이 집중되므로 주의하세요.",
+  "③ 과다 선택 주의: 12개를 크게 초과하면 출제 범위가 넓어져 준비 부담이 커집니다. 직장인 '관리자(Manager)=예'는 고난도 업무 질문이 집중되므로 주의하세요.",
 ];
 
 export const Q1_SELF_INTRO_TEMPLATE = {
   title: "Q1 45초 자기소개",
   topicId: "home",
   questionRole: "description",
-  personalAnchorCue: "내 직장·거주지·주말 취미를 45초로 담백하게 소개",
+  personalAnchorCue: "채점 미반영 워밍업 · 내 직장·거주지·주말 취미를 45초로 담백하게 소개",
   keywords: ["work at a tech company", "live in an apartment", "coffee shops", "weekend walks"],
   naturalScriptEn:
     "Hi there, I'm happy to start the interview today. I work at a tech company and live in a cozy apartment near a subway station. On weekdays my schedule gets pretty busy, so on weekends I love grabbing iced coffee and taking walks by the park. That's a quick introduction about me.",
 };
 
 export const TOPIC_LABELS_KO                                   = {
+  intro: "자기소개 (워밍업)",
   home: "집 · 거주지", cafe: "카페 · 커피숍", work_office: "직장 · 사무실", business_trip: "출장 · 외근",
   commute_daily: "출퇴근 일상", work_training: "사내 교육 · 세미나", parks: "공원 산책", beach: "해변 · 바다",
   camping_hiking: "캠핑 · 하이킹", staycation: "집에서 휴가", travel_domestic: "국내 여행", travel_overseas: "해외 여행",

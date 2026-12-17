@@ -142,11 +142,13 @@ export function renderStep2PracticePanel(
     hasBlob: false,
     aiCheck: null,
   };
-  const reqActiveMs = 15000;
+  const reqActiveMs = computeRequiredActiveSpeechMs(s);
   const sttAutoPass = Boolean(ev.aiCheck && Number(ev.aiCheck.matchPct || 0) >= 80);
+  const recordedFade = ev.recordedFadeLevel !== undefined ? Number(ev.recordedFadeLevel) : state.fadeLevel;
   const canCertifyVoice =
     !isSilent &&
     state.fadeLevel >= 2 &&
+    recordedFade >= 2 &&
     ev.hasBlob &&
     (sttAutoPass || (ev.durationMs >= reqActiveMs && ev.activeSpeechMs >= reqActiveMs && ev.playbackDone && ev.keywordsChecked));
   const canSubmitLog = isSilent || canCertifyVoice;
@@ -338,7 +340,12 @@ export function renderStep2PracticePanel(
         },
         profileId
       );
-      showToast(res.badge_ko || (isSilent ? "무음 입모양 준비 완료!" : "구술 인증 완료!"), "good");
+      const fallbackMsg = isSilent
+        ? "무음 입모양 준비 완료!"
+        : res.promoted === false
+          ? "연습 기록 저장됨 (승격 기준 15초 미달 또는 오늘 이미 승격됨)"
+          : "구술 인증 완료!";
+      showToast(res.badge_ko || fallbackMsg, res.promoted === false && !isSilent ? "warn" : "good");
       await onRefreshLists();
     } catch (err) {
       showToast(`기록 오류: ${err.message}`, "crit");

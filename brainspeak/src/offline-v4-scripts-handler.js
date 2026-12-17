@@ -29,9 +29,7 @@ function makeOfflinePayloadFingerprint(body) {
 }
 
 function makeConflictError(code) {
-  const err = new Error(code);
-  err.status = 409;
-  return err;
+  return Object.assign(new Error(code), { status: 409 });
 }
 
 export function buildOfflineAnalytics(profileId, pack, days = 30) {
@@ -191,10 +189,11 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
     if (body?.personal_anchor_cue !== undefined) target.personal_anchor_cue = String(body.personal_anchor_cue).trim().slice(0, 120) || target.personal_anchor_cue;
     if (Array.isArray(body?.keywords) && body.keywords.length >= 3) target.keywords = body.keywords.map((k) => String(k).trim()).filter(Boolean).slice(0, 5);
     if (body?.natural_script_en !== undefined) {
-      const nextText = String(body.natural_script_en).trim().slice(0, 4000);
-      if (nextText.length < 20) throw new Error("SCRIPT_TOO_SHORT");
-      target.natural_script_en = nextText;
-      target.delivery = { ...(target.delivery || {}), spoken_beats: splitBeatsMax12(nextText), grade_variants: {} };
+      const rawText = String(body.natural_script_en).trim();
+      if (rawText.length > 4000) throw new Error("SCRIPT_TOO_LONG");
+      if (rawText.length < 20) throw new Error("SCRIPT_TOO_SHORT");
+      target.natural_script_en = rawText;
+      target.delivery = { ...(target.delivery || {}), spoken_beats: splitBeatsMax12(rawText), grade_variants: {} };
     }
     // Only stamp _serverRevision for server-originated IDs (never fake server confirmation for local-only loc_* IDs!)
     if (target._serverRevision === undefined && !/^(loc_|legacy_local_|imp_)/.test(String(target.script_id || ""))) {
@@ -255,7 +254,7 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
     const sch = target.schedule || { fade_level_max: 0, relearning_sessions_completed: 0, last_criterion_ymd: "", last_criterion_at_ms: 0, fsrs_stability: 0, fsrs_difficulty: 5.0, next_review_at_ms: 0 };
     const durMs = Number(body?.duration_ms || 0), activeMs = Number(body?.active_speech_ms || 0);
     const isSelfReview = body?.metric_source === "recorded_self_review" && body?.stage === "voice_check" && !body?.silent_mode && durMs >= 15000 && activeMs >= 15000 && activeMs <= durMs && Boolean(body?.self_review_playback_done) && Boolean(body?.self_review_keywords_checked);
-    const isSttPass = (body?.metric_source === "whisper_stt" || body?.metric_source === "web_speech") && body?.stage === "voice_check" && !body?.silent_mode && Number(body?.word_match_pct || 0) >= 80;
+    const isSttPass = (body?.metric_source === "whisper_stt" || body?.metric_source === "web_speech") && body?.stage === "voice_check" && !body?.silent_mode && durMs >= 5000 && Number(body?.word_match_pct || 0) >= 80;
     const promoted = !body?.silent_mode && Number(body?.fade_level || 0) >= 2 && (isSelfReview || isSttPass) && canPromoteCriterionToday(sch.last_criterion_ymd, sch.last_criterion_at_ms, studyDay, nowMs);
     ledger[ledgerKey] = { fp, promoted, at: nowMs };
     const savedL = saveOfflinePracticeLedgerStrict(ledger);
@@ -279,7 +278,12 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
         throw new Error(`STORAGE_WRITE_FAILED:${savedS.reason}`);
       }
     }
-    return { idempotent_replay: false, practice_id: practiceId, promoted, schedule: sch };
+    const badgeKo = body?.silent_mode
+      ? "무음 입모양 준비 완료!"
+      : promoted
+        ? "구술 인증 완료!"
+        : "연습 기록 저장됨 (승격 기준 미달 또는 일일 승격 완료)";
+    return { idempotent_replay: false, practice_id: practiceId, promoted, badge_ko: badgeKo, schedule: sch };
   }
   return null;
 }

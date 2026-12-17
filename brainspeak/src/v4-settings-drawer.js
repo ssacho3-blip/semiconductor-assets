@@ -13,6 +13,7 @@ import {
   isNativeAndroidShell,
   isOfflineFallbackActive,
   negotiateCapabilities,
+  resetOfflineCircuit,
   setApiBaseUrl,
   setApiToken,
   showToast,
@@ -27,12 +28,13 @@ import {
   buildConflictBannerHtml,
   listConflictedScripts,
   precacheSurveyDrillsTts,
+  pullFullProfileFromServer,
   resolveScriptConflict,
   syncPendingOfflineChangesToServer,
 } from "./v4-sync-backup.js";
 
-const APP_VERSION_NAME = "5.2.1";
-const APP_BUILD_CODE = 521;
+const APP_VERSION_NAME = "5.2.2";
+const APP_BUILD_CODE = 522;
 
 function readNativeOtaStatus() {
   if (!isNativeAndroidShell()) return null;
@@ -146,7 +148,8 @@ export async function mountSettingsDrawer(mountEl, ctx) {
               </div>
               <div class="row-wrap">
                 <button type="button" id="v4SaveApiBaseBtn" class="btn btn-primary">저장</button>
-                <button type="button" id="v4TestSyncBtn" class="btn btn-good">연결 테스트 · 동기화</button>
+                <button type="button" id="v4TestSyncBtn" class="btn btn-good">연결 · 양방향 동기화</button>
+                <button type="button" id="v5PullFromServerBtn" class="btn">서버에서 내 데이터 가져오기</button>
                 ${STUDIO_TAILSCALE_URL ? `<button type="button" id="v4PresetStudioBtn" class="btn">Mac Studio (Tailscale)</button>` : ""}
                 <button type="button" id="v4PresetLocalBtn" class="btn">로컬 Mac</button>
                 <button type="button" id="v4PresetOfflineBtn" class="btn">오프라인 모드</button>
@@ -351,29 +354,28 @@ export async function mountSettingsDrawer(mountEl, ctx) {
       showToast(err.message, "crit");
     }
   });
-  mountEl.querySelector("#v4TestSyncBtn")?.addEventListener("click", async () => {
+  const runFullSync = async (pullOnly = false) => {
     const statusEl = mountEl.querySelector("#v4SyncStatusText");
-    if (statusEl) statusEl.textContent = "서버 연결 및 미동기화 데이터 확인 중...";
+    if (statusEl) statusEl.textContent = pullOnly ? "서버에서 내 프로필·스크립트 내려받는 중..." : "서버 연결 및 양방향 동기화 중...";
     const t0 = Date.now();
     try {
-      const val = mountEl.querySelector("#v4ApiBaseInput")?.value || "";
-      const tok = mountEl.querySelector("#v4ApiTokenInput")?.value || "";
-      setApiBaseUrl(val);
-      setApiToken(tok);
+      setApiBaseUrl(mountEl.querySelector("#v4ApiBaseInput")?.value || "");
+      setApiToken(mountEl.querySelector("#v4ApiTokenInput")?.value || "");
+      resetOfflineCircuit();
       const res = await fetch(buildApiUrl("/api/v1/health"), { cache: "no-store", headers: buildAuthHeaders(profileId) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const health = await res.json();
       const ms = Date.now() - t0;
-      const syncRes = await syncPendingOfflineChangesToServer(profileId, apiJson, isOfflineFallbackActive);
-      const outboxCount = await flushPendingOutbox(profileId).catch(() => 0);
+      const pullRes = await pullFullProfileFromServer(profileId, apiJson, isOfflineFallbackActive);
+      const syncRes = pullOnly ? { pushedScripts: 0, pushedCards: 0, failedCount: 0, skipped: false } : await syncPendingOfflineChangesToServer(profileId, apiJson, isOfflineFallbackActive);
+      const outboxCount = pullOnly ? 0 : await flushPendingOutbox(profileId).catch(() => 0);
       await ctx.refreshFooter?.();
       if (!isAlive()) return;
       renderConflicts();
-      const [summary, tone] = syncRes.skipped
-        ? [`서버 연결됨 (v${health.version || "?"}, ${ms}ms) · 동기화 건너뜀 (진행 중 또는 오프라인)`, "warn"]
-        : syncRes.failedCount > 0
-          ? [`서버 연결됨 (v${health.version || "?"}, ${ms}ms) · 동기화 일부 실패 ${syncRes.failedCount}건 (성공: 스크립트 ${syncRes.pushedScripts}, 표현 ${syncRes.pushedCards}, 녹음 ${outboxCount})`, "warn"]
-          : [`서버 연결 정상 (v${health.version || "?"}, ${ms}ms) · 동기화: 스크립트 ${syncRes.pushedScripts}, 표현 ${syncRes.pushedCards}, 녹음 ${outboxCount}`, "good"];
+      const pullTxt = pullRes.ok ? `수신: 대본 ${pullRes.scriptsCount} · 표현 ${pullRes.cardsCount}` : "수신 실패";
+      const [summary, tone] = !pullRes.ok || syncRes.failedCount > 0
+        ? [`서버 연결됨 (v${health.version || "?"}, ${ms}ms) · ${pullTxt} · 전송 실패 ${syncRes.failedCount}건`, "warn"]
+        : [`서버 연결 정상 (v${health.version || "?"}, ${ms}ms) · ${pullTxt}${pullOnly ? "" : ` · 전송: 대본 ${syncRes.pushedScripts} · 표현 ${syncRes.pushedCards} · 녹음 ${outboxCount}`}`, "good"];
       if (statusEl) statusEl.textContent = summary;
       showToast(summary, tone);
     } catch (err) {
@@ -382,7 +384,9 @@ export async function mountSettingsDrawer(mountEl, ctx) {
       if (statusEl) statusEl.textContent = msg;
       showToast(msg, "warn");
     }
-  });
+  };
+  mountEl.querySelector("#v4TestSyncBtn")?.addEventListener("click", () => runFullSync(false));
+  mountEl.querySelector("#v5PullFromServerBtn")?.addEventListener("click", () => runFullSync(true));
   mountEl.querySelector("#v4ExportJsonBtn")?.addEventListener("click", async () => {
     try {
       const data = await apiJson(`/api/v1/profile/${profileId}/export`, {}, profileId);

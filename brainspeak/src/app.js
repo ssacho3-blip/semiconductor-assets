@@ -10,6 +10,7 @@ import {
   isNativeAndroidShell,
   isOfflineFallbackActive,
   negotiateCapabilities,
+  resetOfflineCircuit,
   setSilentCommuteMode,
   showToast,
   syncSilentModeInMemory,
@@ -23,7 +24,7 @@ import { normalizeV4Route } from "./v4-app-viewmodel.js";
 import { mountAnalyticsDrawer } from "./v4-analytics-drawer.js";
 import { runLosslessV3ToV4Migration } from "./v4-migration.js";
 import { mountSettingsDrawer } from "./v4-settings-drawer.js";
-import { syncPendingOfflineChangesToServer } from "./v4-sync-backup.js";
+import { pullFullProfileFromServer, syncPendingOfflineChangesToServer } from "./v4-sync-backup.js";
 import { mountStep1View } from "./v4-step1-view.js";
 import { mountStep2View } from "./v4-step2-view.js";
 import { mountStep3View } from "./v4-step3-view.js";
@@ -59,7 +60,7 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "5.2.1";
+    const ver = capRes?.version || "5.2.2";
     if (IS_CUSTOMER_EDITION) {
       el.textContent = isByokActive() ? `v${ver} · BYOK AI` : `v${ver} · 온디바이스`;
       return;
@@ -67,7 +68,7 @@ async function refreshCapabilitiesFooter() {
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = IS_CUSTOMER_EDITION ? "v5.2.1 · 온디바이스" : "v5.2.1 · 오프라인";
+    el.textContent = IS_CUSTOMER_EDITION ? "v5.2.2 · 온디바이스" : "v5.2.2 · 오프라인";
   }
 }
 
@@ -110,7 +111,14 @@ async function mountRoute(route, opts = {}) {
   return true;
 }
 
+function confirmLeaveActiveExam(message) {
+  if (!window.__bsActiveExamRunning) return true;
+  if (typeof window.confirm !== "function") return true;
+  return window.confirm(message);
+}
+
 async function openSettings() {
+  if (!confirmLeaveActiveExam("진행 중인 모의고사가 있습니다. 설정을 열면 현재 화면에서 나갑니다(이력에서 이어하기 가능). 이동할까요?")) return;
   const mountEl = $("v4StageMount");
   if (!mountEl) return;
   const myGen = (routeGen += 1);
@@ -138,6 +146,7 @@ async function openSettings() {
 }
 
 async function openAnalytics() {
+  if (!confirmLeaveActiveExam("진행 중인 모의고사가 있습니다. 통계를 열면 현재 화면에서 나갑니다(이력에서 이어하기 가능). 이동할까요?")) return;
   const mountEl = $("v4StageMount");
   if (!mountEl) return;
   const myGen = (routeGen += 1);
@@ -171,10 +180,12 @@ async function bootstrap() {
 
   document.querySelectorAll("[data-nav]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (window.__bsActiveExamRunning && btn.dataset.nav !== "step4") {
+      const target = btn.dataset.nav;
+      if (window.__bsActiveExamRunning) {
+        if (target === "step4") return;
         if (typeof window.confirm === "function" && !window.confirm("진행 중인 모의고사가 있습니다. 종료하고 이동할까요?")) return;
       }
-      mountRoute(btn.dataset.nav);
+      mountRoute(target);
     });
   });
 
@@ -196,6 +207,12 @@ async function bootstrap() {
   window.addEventListener("brainspeak:audio-becoming-noisy", () => {
     stopActiveSpeech();
     showToast("오디오 출력(이어폰) 연결이 변경되어 재생을 일시정지했습니다.", "warn");
+  });
+  window.addEventListener("beforeunload", (ev) => {
+    if (window.__bsActiveExamRunning) {
+      ev.preventDefault();
+      ev.returnValue = "";
+    }
   });
   window.addEventListener("pagehide", () => {
     try { window?.BrainSpeakNative?.setKeepScreenOn?.(false); } catch { /* ignore */ }
@@ -243,7 +260,9 @@ async function bootstrap() {
   });
 
   window.addEventListener("online", () => {
+    resetOfflineCircuit();
     refreshCapabilitiesFooter()
+      .then(() => pullFullProfileFromServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
       .then(() => syncPendingOfflineChangesToServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
       .catch(() => {});
     flushPendingOutbox(PROFILE_ID).catch(() => {});
@@ -286,6 +305,7 @@ async function bootstrap() {
   // Non-blocking background startup tasks (isolated so stalled network/IDB never blocks boot or SW)
   loadVoiceSpriteIndex().catch(() => {});
   refreshCapabilitiesFooter()
+    .then(() => pullFullProfileFromServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
     .then(() => syncPendingOfflineChangesToServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
     .catch(() => {});
   flushPendingOutbox(PROFILE_ID).catch(() => {});

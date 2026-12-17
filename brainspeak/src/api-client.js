@@ -21,10 +21,16 @@ const API_TOKEN_STORAGE_KEY = "brainspeak_api_token";
 const LEGACY_API_BASE_KEY = "voxprep_api_base";
 const SILENT_MODE_KEY = "brainspeak_silent_commute";
 let offlineFallbackActive = false;
+let offlineCircuitUntilMs = 0;
 let cachedCapabilities = null;
 let inMemorySilentMode = null;
 let profileMirrorGen = 0;
+const OFFLINE_CIRCUIT_TTL_MS = 45000;
 export function bumpProfileMirrorGen() { profileMirrorGen += 1; return profileMirrorGen; }
+export function resetOfflineCircuit() { offlineCircuitUntilMs = 0; offlineFallbackActive = false; }
+const isOfflineExamPath = (p) => /^\/api\/v1\/exams\/off-sess-/.test(String(p || ""));
+const isOnlineExamPath = (p) => /^\/api\/v1\/exams\/vp-/.test(String(p || ""));
+const isCircuitOpenFor = (p) => offlineFallbackActive && Date.now() < offlineCircuitUntilMs && !isOnlineExamPath(p);
 
 export function syncSilentModeInMemory(enabled) {
   const flag = Boolean(enabled);
@@ -117,6 +123,7 @@ export function validateApiBaseUrl(rawUrl) {
 
 export function setApiBaseUrl(url) {
   const validated = validateApiBaseUrl(url);
+  resetOfflineCircuit();
   try {
     if (!validated) {
       window.localStorage.removeItem(API_BASE_STORAGE_KEY); window.localStorage.removeItem(LEGACY_API_BASE_KEY);
@@ -129,28 +136,37 @@ export function setApiBaseUrl(url) {
   return getApiBaseUrl();
 }
 
-export function getApiToken() {
+function isExplicitOfflineMode() {
+  try { return typeof window !== "undefined" && window.localStorage.getItem("brainspeak_api_base_explicit_empty") === "1" && !getApiBaseUrl(); } catch { return false; }
+}
+
+function getScopedTokenKey(base = getApiBaseUrl()) {
+  const origin = base || (typeof window !== "undefined" ? window.location?.origin || "default" : "default");
+  return `${API_TOKEN_STORAGE_KEY}::${origin}`;
+}
+
+export function getApiToken(base = getApiBaseUrl()) {
   if (typeof window === "undefined") return "";
   try {
-    return String(window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || "").trim();
-  } catch {
-    return "";
-  }
+    const scoped = String(window.localStorage.getItem(getScopedTokenKey(base)) || "").trim();
+    if (scoped) return scoped;
+    return !base ? String(window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || "").trim() : "";
+  } catch { return ""; }
 }
 
 export function setApiToken(token) {
   const clean = String(token || "").trim();
-  try { if (!clean) window.localStorage.removeItem(API_TOKEN_STORAGE_KEY); else window.localStorage.setItem(API_TOKEN_STORAGE_KEY, clean); } catch { /* ignore */ }
+  const key = getScopedTokenKey();
+  try {
+    if (!clean) { window.localStorage.removeItem(key); window.localStorage.removeItem(API_TOKEN_STORAGE_KEY); }
+    else { window.localStorage.setItem(key, clean); }
+  } catch { /* ignore */ }
   return getApiToken();
 }
 
-export function buildAuthHeaders(profileId = "owner_dogfooding", extraHeaders = {}) {
-  const tok = getApiToken();
-  return {
-    "X-BrainSpeak-Profile": profileId,
-    ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
-    ...(extraHeaders || {}),
-  };
+export function buildAuthHeaders(profileId = "owner_dogfooding", extraHeaders = {}, base = getApiBaseUrl()) {
+  const tok = getApiToken(base);
+  return { "X-BrainSpeak-Profile": profileId, ...(tok ? { Authorization: `Bearer ${tok}` } : {}), ...(extraHeaders || {}) };
 }
 
 export function buildApiUrl(path) {
@@ -188,7 +204,7 @@ async function dispatchOfflineJson(path, opts) {
   }
   const v4 = await tryHandleOfflineV4Route(path, opts?.method || "GET", body, opts?.headers || {});
   if (v4 !== null) return v4;
-  if (path === "/api/v1/exams/start") {
+  if (path === "/api/v1/exams/start" || path.endsWith("/q7-gate") || isOfflineExamPath(path)) {
     await loadOfflineCorpusPack().catch(() => null);
   }
   return handleOfflineApiRequest(path, opts);
@@ -197,8 +213,10 @@ async function dispatchOfflineJson(path, opts) {
 function mirrorOnlineReadThrough(path, method, data, capturedProfileGen) {
   const m = String(method || "GET").toUpperCase();
   if (!data) return;
-  if ((m === "GET" || m === "PUT") && /^\/api\/v1\/profile\/[^/]+$/.test(path) && data.profile_id) {
-    if (capturedProfileGen === profileMirrorGen) mirrorProfileReadThrough(data);
+  const isProfileGet = m === "GET" && /^\/api\/v1\/profile\/[^/]+$/.test(path);
+  const isProfilePut = m === "PUT" && (path === "/api/v1/profile" || /^\/api\/v1\/profile\/[^/]+$/.test(path));
+  if ((isProfileGet || isProfilePut) && data.profile_id) {
+    if (capturedProfileGen === profileMirrorGen) mirrorProfileReadThrough(data, isProfilePut);
     return;
   }
   if (m !== "GET") return;
@@ -208,9 +226,9 @@ function mirrorOnlineReadThrough(path, method, data, capturedProfileGen) {
 
 export async function apiJson(path, opts = {}, profileId = "owner_dogfooding") {
   const { headers: extraHeaders, ...restOpts } = opts;
-  const isProfileReq = /^\/api\/v1\/profile\/[^/]+$/.test(path);
+  const isProfileReq = /^\/api\/v1\/profile\/[^/]+$/.test(path) || path === "/api/v1/profile";
   const reqProfileGen = isProfileReq ? ++profileMirrorGen : profileMirrorGen;
-  if (isStaticHostedOrigin() && !getApiBaseUrl()) {
+  if ((isStaticHostedOrigin() && !getApiBaseUrl()) || isExplicitOfflineMode() || isOfflineExamPath(path) || isCircuitOpenFor(path)) {
     offlineFallbackActive = true;
     return dispatchOfflineJson(path, opts);
   }
@@ -219,30 +237,18 @@ export async function apiJson(path, opts = {}, profileId = "owner_dogfooding") {
     const timeoutMs = /preview|grade-variants|exams|instant-coach|prosody|stt/.test(path) || isForm ? 25000 : 8000;
     const res = await fetchWithTimeout(buildApiUrl(path), {
       ...restOpts,
-      headers: {
-        ...(isForm ? {} : { "Content-Type": "application/json" }),
-        ...buildAuthHeaders(profileId, extraHeaders),
-      },
+      headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), ...buildAuthHeaders(profileId, extraHeaders) },
     }, timeoutMs);
     let data;
-    try {
-      data = await res.json();
-    } catch {
-      const err = new Error("INVALID_SERVER_JSON_RESPONSE");
-      err.status = res.status;
-      throw err;
-    }
-    if (!res.ok) {
-      const err = new Error(data?.detail || `HTTP ${res.status}`);
-      err.status = res.status;
-      throw err;
-    }
-    offlineFallbackActive = false;
+    try { data = await res.json(); } catch { const err = new Error("INVALID_SERVER_JSON_RESPONSE"); err.status = res.status; throw err; }
+    if (!res.ok) { const err = new Error(data?.detail || `HTTP ${res.status}`); err.status = res.status; throw err; }
+    offlineFallbackActive = false; offlineCircuitUntilMs = 0;
     mirrorOnlineReadThrough(path, restOpts.method || "GET", data, reqProfileGen);
     return data;
   } catch (err) {
     if (isNetworkError(err)) {
-      offlineFallbackActive = true;
+      if (isOnlineExamPath(path)) throw new Error("서버 응답 시간 초과 또는 연결이 불안정합니다. 잠시 후 다시 시도해 주세요.");
+      offlineFallbackActive = true; offlineCircuitUntilMs = Date.now() + OFFLINE_CIRCUIT_TTL_MS;
       if (isProfileReq && String(restOpts.method || "GET").toUpperCase() === "PUT") profileMirrorGen += 1;
       return dispatchOfflineJson(path, opts);
     }
@@ -250,38 +256,25 @@ export async function apiJson(path, opts = {}, profileId = "owner_dogfooding") {
   }
 }
 
-async function apiFormWithMeta(path, formData, profileId = "owner_dogfooding") {
-  if (isStaticHostedOrigin() && !getApiBaseUrl()) {
+async function apiFormWithMeta(path, formData, profileId = "owner_dogfooding", pinnedBase = null) {
+  const base = pinnedBase !== null ? pinnedBase : getApiBaseUrl();
+  if ((isStaticHostedOrigin() && !base) || isExplicitOfflineMode() || isOfflineExamPath(path) || isCircuitOpenFor(path)) {
     offlineFallbackActive = true;
     return { data: handleOfflineApiRequest(path, { method: "POST", body: formData }), deliveredOnline: false };
   }
+  const targetUrl = /^https?:\/\//i.test(path) ? path : `${base}${path}`;
   try {
-    const res = await fetchWithTimeout(buildApiUrl(path), {
-      method: "POST",
-      headers: buildAuthHeaders(profileId),
-      body: formData,
-    }, 25000);
+    const res = await fetchWithTimeout(targetUrl, { method: "POST", headers: buildAuthHeaders(profileId, {}, base), body: formData }, 25000);
     let data;
-    try {
-      data = await res.json();
-    } catch {
-      const err = new Error("INVALID_SERVER_JSON_RESPONSE");
-      err.status = res.status;
-      throw err;
-    }
-    if (!res.ok) {
-      const err = new Error(data?.detail || `HTTP ${res.status}`);
-      err.status = res.status;
-      throw err;
-    }
-    if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).length === 0) {
-      throw new Error("EMPTY_SERVER_ACK");
-    }
-    offlineFallbackActive = false;
+    try { data = await res.json(); } catch { const err = new Error("INVALID_SERVER_JSON_RESPONSE"); err.status = res.status; throw err; }
+    if (!res.ok) { const err = new Error(data?.detail || `HTTP ${res.status}`); err.status = res.status; throw err; }
+    if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).length === 0) throw new Error("EMPTY_SERVER_ACK");
+    offlineFallbackActive = false; offlineCircuitUntilMs = 0;
     return { data, deliveredOnline: true };
   } catch (err) {
     if (isNetworkError(err)) {
-      offlineFallbackActive = true;
+      if (isOnlineExamPath(path)) throw new Error("온라인 모의고사 채점 응답이 지연되었습니다. '녹음 완료 · 다음 문항'을 다시 눌러 동기화하세요.");
+      offlineFallbackActive = true; offlineCircuitUntilMs = Date.now() + OFFLINE_CIRCUIT_TTL_MS;
       return { data: handleOfflineApiRequest(path, { method: "POST", body: formData }), deliveredOnline: false };
     }
     throw err;
@@ -325,14 +318,23 @@ function isVerifiedPositiveAck(data) {
   );
 }
 
-export async function submitIdempotentFormWithOutbox({
-  path,
-  attemptId,
-  fields = {},
-  wavBlob = null,
-  profileId = "owner_dogfooding",
-}) {
-  await enqueueOutboxEntry({ attemptId, path, profileId, fields, wavBlob });
+function getEffectiveApiOrigin(base = getApiBaseUrl()) {
+  return base || (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "same-origin");
+}
+
+function resolveUrlOrigin(url, fallbackOrigin) {
+  const raw = String(url || "");
+  if (/^\/\//.test(raw) && !/^https?:\/\//i.test(fallbackOrigin)) return "invalid-origin";
+  try { return new URL(raw, /^https?:\/\//i.test(fallbackOrigin) ? fallbackOrigin : undefined).origin; } catch { return fallbackOrigin; }
+}
+
+export async function submitIdempotentFormWithOutbox({ path, attemptId, fields = {}, wavBlob = null, profileId = "owner_dogfooding" }) {
+  const offlineOnly = isOfflineExamPath(path);
+  const pinnedBase = getApiBaseUrl();
+  const pinnedOrigin = getEffectiveApiOrigin(pinnedBase);
+  const pinnedUrl = /^https?:\/\//i.test(path) ? path : `${pinnedBase}${path}`;
+  if (!offlineOnly && resolveUrlOrigin(pinnedUrl, pinnedOrigin) !== pinnedOrigin) throw new Error("OUTBOX_ORIGIN_MISMATCH");
+  if (!offlineOnly) await enqueueOutboxEntry({ attemptId, path, profileId, fields, wavBlob, targetOrigin: pinnedOrigin });
   const fd = new FormData();
   fd.append("attempt_id", attemptId);
   fd.append("request_id", attemptId);
@@ -340,10 +342,8 @@ export async function submitIdempotentFormWithOutbox({
     if (v !== undefined && v !== null) fd.append(k, String(v));
   }
   if (wavBlob) fd.append("audio", wavBlob, `${attemptId}.wav`);
-
-  const { data, deliveredOnline } = await apiFormWithMeta(path, fd, profileId);
-  // P0-06: Acknowledge outbox strictly on explicit positive server acceptance (rejects {"error":"rejected"} etc.)
-  if (deliveredOnline && isVerifiedPositiveAck(data)) {
+  const { data, deliveredOnline } = await apiFormWithMeta(path, fd, profileId, pinnedBase);
+  if (!offlineOnly && deliveredOnline && isVerifiedPositiveAck(data)) {
     await markOutboxSynced(attemptId);
     broadcastSyncEvent("OUTBOX_FLUSHED", { attemptId });
   }
@@ -351,20 +351,26 @@ export async function submitIdempotentFormWithOutbox({
 }
 
 export async function flushPendingOutbox(profileId = "owner_dogfooding") {
-  if (isStaticHostedOrigin() && !getApiBaseUrl()) return 0;
+  if ((isStaticHostedOrigin() && !getApiBaseUrl()) || isExplicitOfflineMode()) return 0;
   return runWithOutboxWebLock(async () => {
     const pending = await listPendingOutboxEntries();
     let synced = 0;
     for (const item of pending) {
+      if (isOfflineExamPath(item.path)) { await markOutboxSynced(item.attempt_id).catch(() => {}); continue; }
+      const activeBase = getApiBaseUrl();
+      const activeOrigin = getEffectiveApiOrigin(activeBase);
+      if (item.target_origin !== activeOrigin && !(!item.target_origin && !activeBase)) continue;
+      const targetUrl = /^https?:\/\//i.test(item.path) ? item.path : `${activeBase}${item.path}`;
+      if (resolveUrlOrigin(targetUrl, activeOrigin) !== activeOrigin) continue;
       try {
         const fd = new FormData();
         fd.append("attempt_id", item.attempt_id);
         fd.append("request_id", item.attempt_id);
         for (const [k, v] of Object.entries(item.fields || {})) fd.append(k, String(v));
         if (item.wav_blob) fd.append("audio", item.wav_blob, `${item.attempt_id}.wav`);
-        const res = await fetchWithTimeout(buildApiUrl(item.path), {
+        const res = await fetchWithTimeout(targetUrl, {
           method: "POST",
-          headers: buildAuthHeaders(item.profile_id || profileId),
+          headers: buildAuthHeaders(item.profile_id || profileId, {}, activeBase),
           body: fd,
         }, 15000);
         if (res.ok) {

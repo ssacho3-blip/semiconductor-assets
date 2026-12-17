@@ -308,14 +308,15 @@ export function renderStep2Drawer(mountEl, ctx) {
     return;
   }
   if (drawerMode === "grades") {
+    const order = gradeVariants?.IM1 ? ["IM1", "IM2", "IH", "AL"] : ["IM2", "IH", "AL"];
     mountEl.innerHTML = `<section class="v4-card">
       <div class="row-wrap">
-        <h2>등급별 비교 (IM2 · IH · AL)</h2>
+        <h2>등급별 비교 (${order.join(" · ")})</h2>
         <button type="button" id="v4CloseDrawerBtn" class="btn">닫기</button>
       </div>
       ${
         gradeVariants
-          ? ["IM2", "IH", "AL"]
+          ? order
               .filter((g) => gradeVariants[g])
               .map((g) => {
                 const txt = String(gradeVariants[g].script_en || "");

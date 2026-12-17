@@ -58,30 +58,40 @@ function toExamQuestion(drill, qNo) {
   };
 }
 
-function pickTopicCombo(drills, topicId, roles, count) {
-  const pool = drills.filter((d) => String(d.tid || "") === topicId && d.ct !== "roleplay" && String(d.en || "").trim());
+function pickTopicCombo(drills, topicId, roles, count, difficulty = 5, seed = 0, usedGlobal = new Set()) {
+  const allPool = drills.filter((d) => String(d.tid || "") === topicId && d.ct !== "roleplay" && String(d.en || "").trim());
+  const dVal = Math.max(1, Math.min(6, Number(difficulty || 5)));
+  const diffPool = allPool.filter((d) => Number(d.dmin || 2) <= dVal && dVal <= Number(d.dmax || 6));
+  // Strict difficulty ceiling for Level <= 3 (IM1/IL): never pull dmin > dVal when pool is sparse.
+  const pool = dVal <= 3 || diffPool.length >= count ? diffPool : [...diffPool, ...allPool.filter((d) => !diffPool.includes(d))];
   const picked = [];
-  const used = new Set();
   for (const role of roles) {
-    const match = pool.find((d) => String(d.role || "") === role && !used.has(d.id));
-    if (match) {
-      used.add(match.id);
+    const matches = pool.filter((d) => String(d.role || "") === role && !usedGlobal.has(d.id));
+    if (matches.length > 0) {
+      const match = matches[Math.abs(seed + picked.length) % matches.length];
+      usedGlobal.add(match.id);
       picked.push(match);
     }
     if (picked.length >= count) break;
   }
   for (const d of pool) {
     if (picked.length >= count) break;
-    if (!used.has(d.id)) {
-      used.add(d.id);
+    if (!usedGlobal.has(d.id)) {
+      usedGlobal.add(d.id);
       picked.push(d);
     }
   }
   return picked;
 }
 
-function pickRoleplayTriple(drills, seed) {
-  const rp = drills.filter((d) => d.ct === "roleplay" && String(d.en || "").trim());
+const SPORTS_SURVEY_TOPICS = new Set(["gym_fitness", "jogging", "racket_golf_swim", "camping_hiking"]);
+
+function pickRoleplayTriple(drills, seed, excludeSports = false, maxDifficulty = 6) {
+  const rp = drills.filter((d) =>
+    d.ct === "roleplay" &&
+    String(d.en || "").trim() &&
+    (!excludeSports || !SPORTS_SURVEY_TOPICS.has(normalizeTopicKey(d.tid)))
+  );
   const groups = new Map();
   for (const d of rp) {
     const base = String(d.id || "").replace(/_q1[123]$/, "");
@@ -91,7 +101,13 @@ function pickRoleplayTriple(drills, seed) {
     else if (d.role === "rp_problem") slot.q12 = d;
     else if (d.role === "rp_past") slot.q13 = d;
   }
-  const complete = Array.from(groups.values()).filter((g) => g.q11 && g.q12 && g.q13);
+  const allComplete = Array.from(groups.values()).filter((g) => g.q11 && g.q12 && g.q13);
+  const diffComplete = allComplete.filter((g) =>
+    Number(g.q11.dmin || 2) <= maxDifficulty &&
+    Number(g.q12.dmin || 2) <= maxDifficulty &&
+    Number(g.q13.dmin || 2) <= maxDifficulty
+  );
+  const complete = diffComplete.length > 0 ? diffComplete : allComplete;
   if (complete.length === 0) return [];
   const chosen = complete[Math.abs(seed) % complete.length];
   return [chosen.q11, chosen.q12, chosen.q13];
@@ -117,8 +133,14 @@ export function buildOfflineExamQuestionsFromCorpus(
 
   const byId = new Map(pack.topics.map((t) => [String(t.id || "").toLowerCase(), t]));
   const surveyAll = pack.topics.filter((t) => t.cat === "survey");
+  const rawList = Array.isArray(selectedSurveys) ? selectedSurveys : [];
+  const hasNoSports = rawList.some((k) => normalizeTopicKey(k) === "no_sports");
   const normalizedSelected = Array.from(
-    new Set((Array.isArray(selectedSurveys) ? selectedSurveys : []).map(normalizeTopicKey).filter((k) => Boolean(k) && k !== "no_sports"))
+    new Set(
+      rawList
+        .map(normalizeTopicKey)
+        .filter((k) => Boolean(k) && k !== "no_sports" && (!hasNoSports || !SPORTS_SURVEY_TOPICS.has(k)))
+    )
   );
 
   // Rotate starting offset among user's selected surveys so repeated mocks vary naturally.
@@ -163,30 +185,63 @@ export function buildOfflineExamQuestionsFromCorpus(
     combo_role: "intro",
     topic: "intro",
     prompt_en: "Let's start the interview now. Tell me a little bit about yourself.",
-    prompt_hint_ko: "Q1 자기소개 (45초 담백한 소개)",
+    prompt_hint_ko: "Q1 자기소개 (채점 미반영 워밍업 · 45초 담백한 소개)",
     expected_tense: "present",
   };
 
   const built = [q1];
-  const s1 = chosenSurveys[0] ? pickTopicCombo(pack.drills, chosenSurveys[0], ["description", "routine", "past"], 3) : [];
-  const s2 = chosenSurveys[1] ? pickTopicCombo(pack.drills, chosenSurveys[1], ["description", "routine", "past"], 3) : [];
-  const unexpCount = total === 12 ? 2 : 3;
-  const u1 = unexpTopic ? pickTopicCombo(pack.drills, unexpTopic, ["description", "routine", "past"], unexpCount) : [];
-  const rp = pickRoleplayTriple(pack.drills, seed);
+  const usedGlobal = new Set();
+  const s1 = chosenSurveys[0] ? pickTopicCombo(pack.drills, chosenSurveys[0], ["description", "routine", "past"], 3, difficulty, seed, usedGlobal) : [];
+  const s2 = chosenSurveys[1]
+    ? pickTopicCombo(pack.drills, chosenSurveys[1], ["description", "routine", "past"], 3, difficulty, seed + 1, usedGlobal)
+    : (chosenSurveys[0] ? pickTopicCombo(pack.drills, chosenSurveys[0], ["compare", "past", "routine"], 3, difficulty, seed + 2, usedGlobal) : []);
+  const unexpCount = total === 12 ? 3 : 3;
+  const u1 = unexpTopic ? pickTopicCombo(pack.drills, unexpTopic, ["description", "routine", "past"], unexpCount, difficulty, seed + 3, usedGlobal) : [];
+  let rp = [];
+  const dVal = Number(difficulty || 5);
+  if (dVal <= 2) {
+    // Level 1~2 (12Q): Q10~Q11 beginner RP ask + simple survey/unexpected drill (zero dmin=3 violations)
+    const rpTriple = pickRoleplayTriple(pack.drills, seed, hasNoSports, dVal);
+    const rpAskOnly = rpTriple.filter((d) => Number(d.dmin || 2) <= dVal);
+    const u2Topic = unexpectedTopics.length > 1 ? unexpectedTopics[(Math.abs(seed) + 1) % unexpectedTopics.length].id : unexpTopic;
+    const extraNeed = Math.max(0, total - 1 - s1.length - s2.length - u1.length - rpAskOnly.length);
+    const u2 = u2Topic && extraNeed > 0 ? pickTopicCombo(pack.drills, u2Topic, ["description", "routine", "past"], extraNeed, difficulty, seed + 4, usedGlobal) : [];
+    rp = [...rpAskOnly, ...u2];
+  } else {
+    rp = pickRoleplayTriple(pack.drills, seed, hasNoSports, dVal);
+  }
   const adv = [];
   if (total === 15) {
-    const issueByTopic = new Map();
-    for (const q of advIssue) {
-      const k = String(q.tid || "");
-      if (!issueByTopic.has(k)) issueByTopic.set(k, q);
-    }
-    const paired = advCompare.filter((c) => issueByTopic.has(String(c.tid || ""))).map((c) => [c, issueByTopic.get(String(c.tid || ""))]);
-    if (paired.length > 0) {
-      const [cPick, iPick] = paired[Math.abs(seed) % paired.length];
-      adv.push(cPick, iPick);
+    if (dVal <= 3) {
+      // Level 3 (IM1/3-3) must never inject dmin>=4 advanced Q14-15 prompts; use level-appropriate 2-combo.
+      const extraSurvey = candidateSurveys.map((t) => t.id).find((id) => !chosenSurveys.includes(id));
+      if (extraSurvey) {
+        adv.push(...pickTopicCombo(pack.drills, extraSurvey, ["description", "past", "routine"], 2, difficulty, seed + 5, usedGlobal));
+      }
+      if (adv.length < 2 && unexpectedTopics.length > 0) {
+        const u2Topic = unexpectedTopics.length > 1 ? unexpectedTopics[(Math.abs(seed) + 1) % unexpectedTopics.length].id : unexpTopic;
+        if (u2Topic) adv.push(...pickTopicCombo(pack.drills, u2Topic, ["description", "past", "routine"], 2 - adv.length, difficulty, seed + 6, usedGlobal));
+      }
+      if (adv.length < 2 && chosenSurveys[0]) {
+        adv.push(...pickTopicCombo(pack.drills, chosenSurveys[0], ["past", "routine", "description"], 2 - adv.length, difficulty, seed + 7, usedGlobal));
+      }
     } else {
-      if (advCompare.length > 0) adv.push(advCompare[Math.abs(seed) % advCompare.length]);
-      if (advIssue.length > 0) adv.push(advIssue[Math.abs(seed) % advIssue.length]);
+      const diffAdv = advDrills.filter((d) => Number(d.dmin || 4) <= dVal && dVal <= Number(d.dmax || 6));
+      const useCompare = (diffAdv.length ? diffAdv : advDrills).filter((d) => d.role === "compare");
+      const useIssue = (diffAdv.length ? diffAdv : advDrills).filter((d) => d.role === "issue");
+      const issueByTopic = new Map();
+      for (const q of useIssue) {
+        const k = String(q.tid || "");
+        if (!issueByTopic.has(k)) issueByTopic.set(k, q);
+      }
+      const paired = useCompare.filter((c) => issueByTopic.has(String(c.tid || ""))).map((c) => [c, issueByTopic.get(String(c.tid || ""))]);
+      if (paired.length > 0) {
+        const [cPick, iPick] = paired[Math.abs(seed) % paired.length];
+        adv.push(cPick, iPick);
+      } else {
+        if (useCompare.length > 0) adv.push(useCompare[Math.abs(seed) % useCompare.length]);
+        if (useIssue.length > 0) adv.push(useIssue[Math.abs(seed) % useIssue.length]);
+      }
     }
   }
 
@@ -194,8 +249,21 @@ export function buildOfflineExamQuestionsFromCorpus(
     if (built.length >= total) break;
     built.push(toExamQuestion(d, built.length + 1));
   }
+  if (built.length < total && dVal <= 3) {
+    // Sparse single-topic fallback for Level <= 3: fill strictly from dmin<=dVal non-advanced corpus drills.
+    const extraTids = [...candidateSurveys.map((t) => t.id), ...unexpectedTopics.map((t) => t.id), "home", "cafe", "parks"];
+    for (const cid of extraTids) {
+      if (built.length >= total) break;
+      if (hasNoSports && SPORTS_SURVEY_TOPICS.has(normalizeTopicKey(cid))) continue;
+      for (const extra of pickTopicCombo(pack.drills, cid, ["description", "routine", "past"], total - built.length, difficulty, seed + 8, usedGlobal)) {
+        if (built.length >= total) break;
+        built.push(toExamQuestion(extra, built.length + 1));
+      }
+    }
+  }
   while (built.length < total) {
     const fb = fallbacks[built.length] || fallbacks[fallbacks.length - 1] || q1;
+    if (dVal <= 3 && String(fb?.combo_type || "") === "advanced") break;
     built.push({ ...fb, question_id: `Q${String(built.length + 1).padStart(2, "0")}` });
   }
   return built.slice(0, total);
@@ -226,10 +294,13 @@ export function buildOfflineExamReportSummary(sess) {
 
     if (qNo === 1 || topicId === "intro") continue;
 
+    const tg = String(sess?.target_grade || "IH").trim().toUpperCase();
+    const minRecWords = { IL: 25, IM1: 40, IM2: 60, IM3: 70, IH: 80, AL: 100 }[tg] || 60;
+    const lowWcCutoff = Math.min(35, Math.max(20, minRecWords - 10));
     let reason = "";
     let severity = 0;
-    if (wc > 0 && wc < 35) {
-      reason = `Q${qNo} 발화 분량 부족 (${wc}단어 — 최소 60단어 이상 권장)`;
+    if (wc > 0 && wc < lowWcCutoff) {
+      reason = `Q${qNo} 발화 분량 부족 (${wc}단어 — ${tg} 목표 최소 ${minRecWords}단어 이상 권장)`;
       severity = 95 - wc;
     } else if (hasAudio && activeMs === 0) {
       reason = `Q${qNo} 녹음 무음 또는 음성 측정 불가 (마이크 입력 확인 후 재연습 권장)`;
@@ -276,4 +347,47 @@ export function buildOfflineExamReportSummary(sess) {
     },
     grade_notice: gradeNotice,
   };
+}
+
+/**
+ * Rebuild Q8..Q12 or Q8..Q15 cleanly after Q7 difficulty gate changes (12 <-> 15 switch),
+ * preserving Q1..Q7 verbatim so roleplay combos are never duplicated or truncated.
+ */
+export function rebuildOfflineQuestionsAfterQ7Gate(
+  pack,
+  selectedSurveys,
+  nextDifficulty,
+  existingQuestions = [],
+  fallbackQuestions = DEFAULT_OFFLINE_QUESTIONS,
+  seed = Date.now()
+) {
+  const clampedDiff = Math.max(1, Math.min(6, Number(nextDifficulty || 5)));
+  const total = clampedDiff <= 2 ? 12 : 15;
+  const fresh = buildOfflineExamQuestionsFromCorpus(pack, selectedSurveys, clampedDiff, fallbackQuestions, seed);
+  const kept = Array.isArray(existingQuestions) && existingQuestions.length >= 7 ? existingQuestions.slice(0, 7) : fresh.slice(0, 7);
+  const tail = fresh.slice(7, total).map((q, idx) => ({
+    ...q,
+    question_id: `Q${String(8 + idx).padStart(2, "0")}`,
+  }));
+  return [...kept, ...tail].slice(0, total);
+}
+
+/**
+ * Format stored offline exam sessions identically to GET /api/v1/sessions/{profile_id}.
+ */
+export function listOfflineExamSessions(sessionsMap) {
+  const items = Object.values(sessionsMap && typeof sessionsMap === "object" ? sessionsMap : {})
+    .filter((s) => s && s.session_id)
+    .map((s) => ({
+      session_id: String(s.session_id),
+      phase: String(s.state?.phase || "RECORDING"),
+      initial_difficulty: Number(s.state?.initial_difficulty || 5),
+      adjusted_difficulty: s.state?.adjusted_difficulty ?? null,
+      total_questions: Number(s.total_questions || (s.questions || []).length || 15),
+      answered_count: Array.isArray(s.answers) ? s.answers.length : 0,
+      created_at_ms: Number(s.created_at_ms || 0),
+      updated_at_ms: Number(s.updated_at_ms || s.created_at_ms || 0),
+    }))
+    .sort((a, b) => (b.updated_at_ms || b.created_at_ms) - (a.updated_at_ms || a.created_at_ms));
+  return { sessions: items };
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "brainspeak-v5.2.1-static";
+const CACHE_NAME = "brainspeak-v5.2.2-static";
 const CACHE_PREFIX = "brainspeak-";
 
 // Mandatory core app shell & V4 modules: installation MUST fail cleanly if any core asset fails to cache (P0-05).

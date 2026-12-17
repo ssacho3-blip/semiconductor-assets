@@ -26,40 +26,58 @@ export const BYOK_PROVIDERS = Object.freeze({
 });
 
 export function getByokConfig() {
-  if (typeof window === "undefined") return { provider: "none", apiKey: "", model: "" };
+  if (typeof window === "undefined") return { provider: "none", apiKey: "", model: "", keysByProvider: {} };
   try {
     const raw = window.localStorage.getItem(BYOK_STORAGE_KEY);
-    if (!raw) return { provider: "none", apiKey: "", model: "" };
+    if (!raw) return { provider: "none", apiKey: "", model: "", keysByProvider: {} };
     const parsed = JSON.parse(raw);
     const provider = parsed?.provider === "openai" || parsed?.provider === "gemini" ? parsed.provider : "none";
-    const apiKey = String(parsed?.apiKey || "").trim();
+    const keysByProvider = parsed?.keysByProvider && typeof parsed.keysByProvider === "object"
+      ? {
+          openai: String(parsed.keysByProvider.openai || "").trim(),
+          gemini: String(parsed.keysByProvider.gemini || "").trim(),
+        }
+      : {
+          openai: provider === "openai" ? String(parsed?.apiKey || "").trim() : "",
+          gemini: provider === "gemini" ? String(parsed?.apiKey || "").trim() : "",
+        };
+    const apiKey = provider === "none" ? "" : String(keysByProvider[provider] || "").trim();
     const spec = BYOK_PROVIDERS[provider];
     const model = spec.models.includes(parsed?.model) ? parsed.model : spec.models[0] || "";
-    return { provider, apiKey, model };
+    return { provider, apiKey, model, keysByProvider };
   } catch {
-    return { provider: "none", apiKey: "", model: "" };
+    return { provider: "none", apiKey: "", model: "", keysByProvider: {} };
   }
 }
 
 export function saveByokConfig({ provider, apiKey, model }) {
+  const prev = getByokConfig();
   const cleanProvider = provider === "openai" || provider === "gemini" ? provider : "none";
   const cleanKey = String(apiKey || "").trim();
   const spec = BYOK_PROVIDERS[cleanProvider];
   const cleanModel = spec.models.includes(model) ? model : spec.models[0] || "";
+  const keysByProvider = { ...(prev.keysByProvider || {}) };
+  if (cleanProvider !== "none") keysByProvider[cleanProvider] = cleanKey;
   const cfg = cleanProvider === "none" || !cleanKey
-    ? { provider: "none", apiKey: "", model: "" }
-    : { provider: cleanProvider, apiKey: cleanKey, model: cleanModel };
+    ? { provider: "none", apiKey: "", model: "", keysByProvider }
+    : { provider: cleanProvider, apiKey: cleanKey, model: cleanModel, keysByProvider };
+  let storageOk = true;
   if (typeof window !== "undefined") {
     try {
-      if (cfg.provider === "none") window.localStorage.removeItem(BYOK_STORAGE_KEY);
+      const hasAnyKey = Boolean(keysByProvider.openai || keysByProvider.gemini);
+      if (cfg.provider === "none" && !hasAnyKey) window.localStorage.removeItem(BYOK_STORAGE_KEY);
       else window.localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(cfg));
-    } catch { /* ignore storage errors */ }
+    } catch { storageOk = false; }
   }
-  return cfg;
+  return { ...cfg, storageOk };
 }
 
 export function clearByokConfig() {
-  return saveByokConfig({ provider: "none", apiKey: "", model: "" });
+  let storageOk = true;
+  if (typeof window !== "undefined") {
+    try { window.localStorage.removeItem(BYOK_STORAGE_KEY); } catch { storageOk = false; }
+  }
+  return { provider: "none", apiKey: "", model: "", keysByProvider: {}, storageOk };
 }
 
 export function isByokActive() {
@@ -89,8 +107,8 @@ function redactApiKey(msg, apiKey) {
   return text.split(apiKey).join("[MASKED]");
 }
 
-async function callByokCompletion(systemPrompt, userPrompt, maxTokens = 450, timeoutMs = 15000) {
-  const cfg = getByokConfig();
+async function callByokCompletion(systemPrompt, userPrompt, maxTokens = 450, timeoutMs = 15000, overrideCfg = null) {
+  const cfg = overrideCfg || getByokConfig();
   if (cfg.provider === "none" || !cfg.apiKey) return null;
   const spec = BYOK_PROVIDERS[cfg.provider];
   if (!spec || !spec.models.includes(cfg.model)) return null;
@@ -154,8 +172,13 @@ async function callByokCompletion(systemPrompt, userPrompt, maxTokens = 450, tim
   }
 }
 
-export async function testByokConnection() {
-  const cfg = getByokConfig();
+export async function testByokConnection(candidate = null) {
+  const base = candidate && typeof candidate === "object" ? candidate : getByokConfig();
+  const provider = base.provider === "openai" || base.provider === "gemini" ? base.provider : "none";
+  const spec = BYOK_PROVIDERS[provider];
+  const model = spec?.models?.includes(base.model) ? base.model : spec?.models?.[0] || "";
+  const apiKey = String(base.apiKey || "").trim();
+  const cfg = { provider, model, apiKey };
   if (cfg.provider === "none" || !cfg.apiKey) {
     return { ok: false, error: "API 키가 입력되지 않았습니다." };
   }
@@ -166,6 +189,7 @@ export async function testByokConnection() {
       "Ping",
       32,
       10000,
+      cfg,
     );
     const parsed = extractJsonObject(out);
     if (parsed && parsed.ok === true) {
@@ -203,15 +227,19 @@ export async function generateByokScript({ topicId, role, targetGrade, anchor, k
   }
 }
 
-export async function generateByokDrillCoach({ promptEn, transcript, topicId, missedKeywords }) {
+export async function generateByokDrillCoach({ promptEn, transcript, topicId, missedKeywords, targetGrade = "IH" }) {
   if (!isByokActive() || !String(transcript || "").trim()) return null;
   try {
+    const tg = String(targetGrade || "IH").trim().toUpperCase();
     const sys =
-      "You are an OPIc speaking coach. Reply ONLY with compact JSON: " +
+      (tg === "IL" || tg === "IM1"
+        ? `You are an OPIc ${tg} speaking coach. Focus on clear 3-4 simple sentences and practical everyday phrases — do NOT demand IH/AL idioms. `
+        : `You are an OPIc ${tg} speaking coach. `) +
+      "Reply ONLY with compact JSON: " +
       '{"tip_ko": "1 concise Korean sentence on grammar/tense/naturalness", ' +
       '"suggested_expression": {"expression": "natural English phrase", "meaning_ko": "Korean meaning", "example_en": "short natural example"}}.';
     const usr =
-      `Topic: ${topicId}\nQuestion: ${String(promptEn || "").slice(0, 240)}\n` +
+      `Target Grade: ${tg}\nTopic: ${topicId}\nQuestion: ${String(promptEn || "").slice(0, 240)}\n` +
       `User transcript: ${String(transcript || "").slice(0, 700)}\n` +
       `Missed keywords: ${(missedKeywords || []).slice(0, 4).join(", ")}`;
     const raw = await callByokCompletion(sys, usr, 240, 12000);

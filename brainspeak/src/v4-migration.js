@@ -96,20 +96,18 @@ export function mirrorScriptsReadThrough(serverScripts) {
   const mergedServer = serverScripts.map((srv) => {
     const loc = existingById.get(srv?.script_id);
     if (loc?._syncPending) return loc;
+    const rev = Number(srv?.revision || 1);
     if (
       loc?._scheduleDirty &&
       Number(loc.schedule?.relearning_sessions_completed || 0) > Number(srv.schedule?.relearning_sessions_completed || 0)
     ) {
-      return { ...srv, schedule: loc.schedule, _scheduleDirty: true };
+      return { ...srv, _serverRevision: rev, schedule: loc.schedule, _scheduleDirty: true };
     }
-    return srv;
+    return { ...srv, _serverRevision: rev, _syncPending: false };
   });
   const serverIds = new Set(serverScripts.map((s) => s?.script_id).filter(Boolean));
   const pendingLocal = existing.filter(
-    (s) =>
-      s &&
-      !serverIds.has(s.script_id) &&
-      (s._syncPending === true || s._scheduleDirty === true || String(s.script_id || "").startsWith("loc_"))
+    (s) => s && !serverIds.has(s.script_id) && (s._syncPending === true || s._scheduleDirty === true)
   );
   return saveMirroredScriptsStrict([...pendingLocal, ...mergedServer]);
 }
@@ -148,11 +146,64 @@ export function mirrorPersonalCardsReadThrough(serverCards) {
     if (loc?._syncPending) return loc;
     return srv;
   });
+  const serverIds = new Set(serverCards.map((c) => c?.card_id).filter(Boolean));
   const serverExprs = new Set(serverCards.map((c) => String(c?.expression || "").toLowerCase()));
-  const pendingLocal = existing.filter(
-    (c) => c && !serverExprs.has(String(c.expression || "").toLowerCase()) && (c._syncPending === true || String(c.card_id || "").startsWith("pc_loc_"))
-  );
+  const pendingLocal = existing.filter((c) => {
+    if (!c || serverIds.has(c.card_id)) return false;
+    if (c._syncPending === true || (Array.isArray(c._pendingReviews) && c._pendingReviews.length > 0)) return true;
+    return String(c.card_id || "").startsWith("pc_loc_") && !serverExprs.has(String(c.expression || "").toLowerCase());
+  });
   return saveMirroredPersonalCardsStrict([...pendingLocal, ...mergedServer]);
+}
+
+export function mirrorProfileReadThrough(profileObj, forceOverwrite = false) {
+  if (typeof window === "undefined" || !profileObj || typeof profileObj !== "object") {
+    return { ok: false, reason: "INVALID_PROFILE" };
+  }
+  try {
+    const raw = window.localStorage.getItem("brainspeak_offline_store_v21");
+    const parsed = raw ? JSON.parse(raw) : null;
+    const store = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed : { profile: {}, cards: [], daily: {}, sessions: {} };
+    if (!forceOverwrite && store.profile?._profileSyncPending === true) {
+      return { ok: true, preservedPendingLocal: true };
+    }
+    const nextProf = { ...(store.profile || {}), ...profileObj, _profileSyncPending: false };
+    delete nextProf._profileLocalUpdatedAtMs;
+    store.profile = nextProf;
+    window.localStorage.setItem("brainspeak_offline_store_v21", JSON.stringify(store));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: String(err?.message || "STORAGE_WRITE_FAILED") };
+  }
+}
+
+export function loadPendingOfflineProfile() {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("brainspeak_offline_store_v21");
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.profile?._profileSyncPending === true ? parsed.profile : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function pullFullProfileFromServer(profileId, apiJsonFn, isOfflineFn) {
+  const isOff = () => typeof isOfflineFn === "function" && Boolean(isOfflineFn());
+  if (typeof apiJsonFn !== "function" || isOff()) return { ok: false, skipped: true, scriptsCount: 0, cardsCount: 0 };
+  const enc = encodeURIComponent(profileId);
+  const prof = await apiJsonFn(`/api/v1/profile/${enc}`, {}, profileId);
+  if (isOff() || !prof?.profile_id) return { ok: false, skipped: isOff(), scriptsCount: 0, cardsCount: 0 };
+  const pRes = mirrorProfileReadThrough(prof, false);
+  const scRes = await apiJsonFn(`/api/v1/profile/${enc}/scripts`, {}, profileId);
+  if (isOff() || !Array.isArray(scRes?.scripts)) return { ok: false, skipped: isOff(), scriptsCount: 0, cardsCount: 0 };
+  const sRes = mirrorScriptsReadThrough(scRes.scripts);
+  const pcRes = await apiJsonFn(`/api/v1/profile/${enc}/personal-cards`, {}, profileId);
+  if (isOff() || !Array.isArray(pcRes?.cards)) return { ok: false, skipped: isOff(), scriptsCount: 0, cardsCount: 0 };
+  const cRes = mirrorPersonalCardsReadThrough(pcRes.cards);
+  const mirrorOk = Boolean(pRes?.ok && sRes?.ok && cRes?.ok);
+  return { ok: mirrorOk, mirrorOk, profile: prof, scriptsCount: scRes.scripts.length, cardsCount: pcRes.cards.length };
 }
 
 export function loadOfflinePracticeLedgerStrict() {
@@ -223,6 +274,7 @@ export function runLosslessV3ToV4Migration() {
         const sid = `legacy_local_${i}_${String(item.title || "story").slice(0, 24).replace(/\W+/g, "_")}`;
         if (existingIds.has(sid)) continue;
         const text = String(item.natural_script_en || item.raw_text || "").trim();
+        if (text.length < 20) continue; // Skip empty built-in placeholder story_bank items (never create unplayable drafts or push junk!)
         const kws = Array.isArray(item.keywords) ? item.keywords.slice(0, 5) : [];
         existingV4.push({
           script_id: sid,

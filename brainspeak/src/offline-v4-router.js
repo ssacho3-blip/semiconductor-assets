@@ -28,14 +28,17 @@ export async function loadOfflineCorpusPack() {
   }
 }
 
-function loadOfflineSelectedSurveys() {
+function loadOfflineProfileMeta() {
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem("brainspeak_offline_store_v21") : null;
-    if (!raw) return [];
+    if (!raw) return { selectedSurveys: [], targetGrade: "" };
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.profile?.selected_surveys) ? parsed.profile.selected_surveys : [];
+    return {
+      selectedSurveys: Array.isArray(parsed?.profile?.selected_surveys) ? parsed.profile.selected_surveys : [],
+      targetGrade: String(parsed?.profile?.target_grade || "").trim().toUpperCase(),
+    };
   } catch {
-    return [];
+    return { selectedSurveys: [], targetGrade: "" };
   }
 }
 
@@ -90,21 +93,40 @@ async function handleDrillsRoute(qs) {
   const tid = qs.get("topic_id");
   const ct = qs.get("combo_type");
   const cr = qs.get("combo_role");
+  const diffRaw = qs.get("difficulty");
+  const diffVal = diffRaw !== null && diffRaw !== "" ? Math.max(1, Math.min(6, Number(diffRaw))) : null;
   const lim = Math.max(1, Math.min(200, Number(qs.get("limit") || 40)));
-  const scripts = loadMirroredScripts();
-  const filtered = (pack.drills || []).filter((d) => (!tid || d.tid === tid) && (!ct || d.ct === ct) && (!cr || d.role === cr));
-  const selectedSurveys = loadOfflineSelectedSurveys();
+  const profMeta = loadOfflineProfileMeta();
+  const targetGrade = String(qs.get("target_grade") || profMeta.targetGrade || "").trim().toUpperCase();
+  const readyScripts = loadMirroredScripts().filter((s) => s && !s.deleted_at_ms && s.state === "ready");
+  const selectedSurveys = profMeta.selectedSurveys;
+  const hasNoSports = selectedSurveys.some((s) => String(s || "").trim().toLowerCase() === "no_sports");
+  const sportsSet = new Set(["gym_fitness", "jogging", "racket_golf_swim", "camping_hiking"]);
+  const filtered = (pack.drills || []).filter((d) => {
+    if (tid && d.tid !== tid) return false;
+    if (ct && d.ct !== ct) return false;
+    if (cr && d.role !== cr) return false;
+    if (hasNoSports && sportsSet.has(String(d.tid || "").trim().toLowerCase())) return false;
+    if (diffVal !== null && (Number(d.dmin || 2) > diffVal || diffVal > Number(d.dmax || 6))) return false;
+    return true;
+  });
   const scoped = tid ? filtered : filterDrillsForUserSurveys(filtered, selectedSurveys, ct);
   const ordered = tid
     ? scoped.slice(0, lim)
     : interleaveDrillsBySurveyAndTopic(scoped, selectedSurveys, lim, ct === "roleplay" ? 3 : 1);
+  const pickHint = (list) => {
+    if (!list.length) return null;
+    if (!targetGrade) return list[0];
+    return list.find((s) => String(s.target_grade || "").trim().toUpperCase() === targetGrade) || list[0];
+  };
   const drills = ordered.map((d) => {
-    const direct = scripts.find((s) => s.topic_id === d.tid);
-    const reuse = !direct ? scripts.find((s) => (s.reusable_topics || []).includes(d.tid)) : null;
+    const direct = pickHint(readyScripts.filter((s) => s.topic_id === d.tid));
+    const reuse = !direct ? pickHint(readyScripts.filter((s) => (s.reusable_topics || []).includes(d.tid))) : null;
     const matched = direct || reuse;
     return {
       question_id: d.id, topic_id: d.tid, combo_type: d.ct, combo_role: d.role,
       combo_slot_badge: d.badge, prompt_en: d.en, prompt_hint_ko: d.ko, keywords: d.kw,
+      difficulty_min: Number(d.dmin || 2), difficulty_max: Number(d.dmax || 6),
       is_phone_ui: d.role === "rp_ask" || d.role === "rp_problem",
       story_hint: matched
         ? {
@@ -113,6 +135,7 @@ async function handleDrillsRoute(qs) {
             title: matched.title,
             personal_anchor_cue: matched.personal_anchor_cue,
             keywords: matched.keywords,
+            target_grade: matched.target_grade || "",
           }
         : null,
     };

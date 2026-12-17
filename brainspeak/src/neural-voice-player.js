@@ -89,9 +89,13 @@ export async function loadVoiceSpriteIndex() {
           spriteIndexData = data;
           return data;
         }
+        spriteIndexPromise = null;
         return null;
       })
-      .catch(() => null);
+      .catch(() => {
+        spriteIndexPromise = null;
+        return null;
+      });
   }
   return spriteIndexPromise;
 }

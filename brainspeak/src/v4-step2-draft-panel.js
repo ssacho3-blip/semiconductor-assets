@@ -21,6 +21,10 @@ export function buildStep2DraftLibraryHtml({
   state,
   profileTargetGrade,
   scripts,
+  scopedScripts = null,
+  surveyScriptsCount = 0,
+  extraScriptsCount = 0,
+  libScope = "survey",
   visibleScripts,
   bedtimeOnly,
   personalCards,
@@ -44,12 +48,73 @@ export function buildStep2DraftLibraryHtml({
     (state.draft.keywords || []).map((k) => String(k).trim().toLowerCase()).filter(Boolean)
   );
   const remainCount = Math.max(0, Number(questionPicker?.totalCount || 0) - visibleQuestions.length);
+  const filterPool = Array.isArray(scopedScripts) ? scopedScripts : scripts;
+  const countLabel = visibleScripts.length === scripts.length ? `${Number(scripts.length)}` : `${Number(visibleScripts.length)} / 전체 ${Number(scripts.length)}`;
 
   return `
     <div class="v4-grid">
       <section class="v4-card">
         <div class="row-wrap">
-          <h2>새 스크립트 (${escapeHtml(profileTargetGrade)})</h2>
+          <h2>내 스크립트 (${countLabel})</h2>
+          <button type="button" id="v4BedtimeFilterBtn" class="btn ${bedtimeOnly ? "btn-warn" : ""}">취침 전 3분</button>
+          <button type="button" id="v4OpenFsrsLibBtn" class="btn">내 표현장 (${Number(personalCards.length)})</button>
+        </div>
+        ${
+          scripts.length > 0
+            ? `<div class="row-wrap mt-6" id="v5LibScopeTabs">
+                <button type="button" class="btn small-btn ${libScope === "survey" ? "btn-primary" : ""}" data-lib-scope="survey">내 서베이 (${Number(surveyScriptsCount)})</button>
+                ${extraScriptsCount > 0 ? `<button type="button" class="btn small-btn ${libScope === "extra" ? "btn-primary" : ""}" data-lib-scope="extra">돌발 · 롤플레이 (${Number(extraScriptsCount)})</button>` : ""}
+                <button type="button" class="btn small-btn ${libScope === "all" ? "btn-primary" : ""}" data-lib-scope="all">전체 (${Number(scripts.length)})</button>
+              </div>
+              <div class="field-row">
+                <select id="v4LibTopicFilter" aria-label="저장된 스크립트 주제 필터">
+                  <option value="" ${libTopicFilter === "" ? "selected" : ""}>${libScope === "survey" ? "내 서베이 전체" : libScope === "extra" ? "돌발 · 롤플레이 전체" : "전체 주제"} (${Number(filterPool.length)})</option>
+                  ${Array.from(new Set(filterPool.map((s) => s.topic_id).filter(Boolean)))
+                    .map(
+                      (tid) =>
+                        `<option value="${escapeHtml(tid)}" ${libTopicFilter === tid ? "selected" : ""}>${escapeHtml(formatTopicLabelKo(tid))}</option>`
+                    )
+                    .join("")}
+                </select>
+              </div>`
+            : ""
+        }
+        <div id="v4ScriptList">
+          ${
+            visibleScripts.length === 0
+              ? `<p class="muted">${
+                  scripts.length === 0
+                    ? "저장된 스크립트가 없습니다. 아래에서 질문을 골라 첫 스크립트를 만들어 보세요."
+                    : bedtimeOnly
+                      ? "취침 전 3분 복습 대상이 모두 완료되었습니다. '취침 전 3분' 버튼을 다시 눌러 전체를 확인하세요."
+                      : "선택한 주제의 스크립트가 아직 없습니다."
+                }</p>`
+              : visibleScripts
+                  .slice(0, libraryLimit)
+                  .map(
+                    (s) => `<div class="v4-card" data-open-script="${escapeHtml(s.script_id)}">
+                      <div class="row-wrap">
+                        <strong>${escapeHtml(s.title)}</strong>
+                        <span class="badge badge-accent">${escapeHtml(s.target_grade || profileTargetGrade)}</span>
+                        <span class="badge">${escapeHtml(formatTopicLabelKo(s.topic_id))}</span>
+                        <span class="badge badge-good">${Number(s.schedule?.relearning_sessions_completed || 0)}/3</span>
+                      </div>
+                      <div class="muted">${escapeHtml(s.personal_anchor_cue || "")}</div>
+                    </div>`
+                  )
+                  .join("")
+          }
+        </div>
+        ${
+          visibleScripts.length > libraryLimit
+            ? `<div class="row-wrap"><button type="button" id="v4MoreScriptsBtn" class="btn">더 보기 (+${visibleScripts.length - libraryLimit})</button></div>`
+            : ""
+        }
+      </section>
+
+      <section class="v4-card">
+        <div class="row-wrap">
+          <h2>새 스크립트 만들기 (${escapeHtml(profileTargetGrade)})</h2>
           <button type="button" id="v4GoStep1Btn" class="btn">서베이 변경</button>
         </div>
 
@@ -140,62 +205,8 @@ export function buildStep2DraftLibraryHtml({
         <div class="row-wrap">
           <button type="button" id="v4VoiceDraftBtn" class="btn ${draftRecording ? "btn-crit" : "btn-warn"}">${draftRecording ? "답변 녹음 종료" : "말로 대답 넣기"}</button>
           <button type="button" id="v4GenerateScriptBtn" class="btn btn-primary">스크립트 만들기</button>
-          <button type="button" id="v4QuickQ1Btn" class="btn">Q1 자기소개</button>
+          <button type="button" id="v4QuickQ1Btn" class="btn">Q1 자기소개 (워밍업)</button>
         </div>
-      </section>
-
-      <section class="v4-card">
-        <div class="row-wrap">
-          <h2>내 스크립트 (${Number(scripts.length)})</h2>
-          <button type="button" id="v4BedtimeFilterBtn" class="btn ${bedtimeOnly ? "btn-warn" : ""}">취침 전 3분</button>
-          <button type="button" id="v4OpenFsrsLibBtn" class="btn">내 표현장 (${Number(personalCards.length)})</button>
-        </div>
-        ${
-          scripts.length > 0
-            ? `<div class="field-row">
-                <select id="v4LibTopicFilter" aria-label="저장된 스크립트 주제 필터">
-                  <option value="" ${libTopicFilter === "" ? "selected" : ""}>전체 주제 (${Number(scripts.length)})</option>
-                  ${Array.from(new Set(scripts.map((s) => s.topic_id).filter(Boolean)))
-                    .map(
-                      (tid) =>
-                        `<option value="${escapeHtml(tid)}" ${libTopicFilter === tid ? "selected" : ""}>${escapeHtml(formatTopicLabelKo(tid))}</option>`
-                    )
-                    .join("")}
-                </select>
-              </div>`
-            : ""
-        }
-        <div id="v4ScriptList">
-          ${
-            visibleScripts.length === 0
-              ? `<p class="muted">${
-                  scripts.length === 0
-                    ? "저장된 스크립트가 없습니다. 왼쪽에서 질문을 골라 첫 스크립트를 만들어 보세요."
-                    : bedtimeOnly
-                      ? "취침 전 3분 복습 대상이 모두 완료되었습니다. '취침 전 3분' 버튼을 다시 눌러 전체를 확인하세요."
-                      : "선택한 주제의 스크립트가 아직 없습니다."
-                }</p>`
-              : visibleScripts
-                  .slice(0, libraryLimit)
-                  .map(
-                    (s) => `<div class="v4-card" data-open-script="${escapeHtml(s.script_id)}">
-                      <div class="row-wrap">
-                        <strong>${escapeHtml(s.title)}</strong>
-                        <span class="badge badge-accent">${escapeHtml(s.target_grade || profileTargetGrade)}</span>
-                        <span class="badge">${escapeHtml(formatTopicLabelKo(s.topic_id))}</span>
-                        <span class="badge badge-good">${Number(s.schedule?.relearning_sessions_completed || 0)}/3</span>
-                      </div>
-                      <div class="muted">${escapeHtml(s.personal_anchor_cue || "")}</div>
-                    </div>`
-                  )
-                  .join("")
-          }
-        </div>
-        ${
-          visibleScripts.length > libraryLimit
-            ? `<div class="row-wrap"><button type="button" id="v4MoreScriptsBtn" class="btn">더 보기 (+${visibleScripts.length - libraryLimit})</button></div>`
-            : ""
-        }
       </section>
     </div>
   `;
@@ -205,7 +216,7 @@ export function bindStep2DraftEvents(mountEl, hooks) {
   const {
     questionPicker, selectedQuestionId, getMode, onGoStep1, onTopicChange, onRoleChange,
     onMoreQuestions, onSelectQuestion, onKeywordsChange, onToggleVoiceDraft,
-    onToggleBedtime, onLibTopicFilterChange, onMoreScripts, onOpenFsrs, onOpenScriptById, onQuickQ1, onGenerateScript,
+    onToggleBedtime, onLibScopeChange, onLibTopicFilterChange, onMoreScripts, onOpenFsrs, onOpenScriptById, onQuickQ1, onGenerateScript,
   } = hooks;
 
   mountEl.querySelector("#v4GoStep1Btn")?.addEventListener("click", onGoStep1);
@@ -238,6 +249,7 @@ export function bindStep2DraftEvents(mountEl, hooks) {
   });
   mountEl.querySelector("#v4VoiceDraftBtn")?.addEventListener("click", onToggleVoiceDraft);
   mountEl.querySelector("#v4BedtimeFilterBtn")?.addEventListener("click", onToggleBedtime);
+  mountEl.querySelectorAll("#v5LibScopeTabs [data-lib-scope]").forEach((b) => b.addEventListener("click", () => onLibScopeChange?.(b.dataset.libScope)));
   mountEl.querySelector("#v4LibTopicFilter")?.addEventListener("change", (ev) => onLibTopicFilterChange?.(ev.target.value));
   mountEl.querySelector("#v4MoreScriptsBtn")?.addEventListener("click", () => onMoreScripts?.());
   mountEl.querySelector("#v4OpenFsrsLibBtn")?.addEventListener("click", onOpenFsrs);

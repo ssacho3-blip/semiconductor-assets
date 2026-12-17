@@ -105,4 +105,52 @@ export function sortScriptsByRetrievability
   });
 }
 
+export function computeDailyRoutineModel(args
+
+ )                        {
+  const now = Number(args?.nowMs || 0);
+  const scripts = Array.isArray(args?.scripts) ? args.scripts : [];
+  const personalCards = Array.isArray(args?.personalCards) ? args.personalCards : [];
+  const dueCards = personalCards.filter((c) => c && !c.deleted_at_ms && Number(c.due_at_ms || 0) <= now).length;
+  const activeSurveys = (Array.isArray(args?.selectedSurveys) ? args.selectedSurveys : [])
+    .map((tid) => String(tid || "").trim().toLowerCase())
+    .filter((tid) => tid && tid !== "no_sports");
+  const surveySet = new Set(activeSurveys);
+  const readyScripts = scripts.filter(
+    (s) => s && !s.deleted_at_ms && s.state !== "archived" && !(s.state === "draft" && !String(s.natural_script_en || "").trim())
+  );
+  const gradeNorm = String(args?.targetGrade || "").trim().toUpperCase();
+  const dueScripts = readyScripts
+    .filter((s) => {
+      const comp = Number(s?.schedule?.relearning_sessions_completed || 0);
+      const nextAt = Number(s?.schedule?.next_review_at_ms || 0);
+      return comp < 3 || (nextAt > 0 && nextAt <= now);
+    })
+    .sort((a, b) => {
+      const aMatch = (surveySet.has(String(a.topic_id || "").toLowerCase()) ? 2 : 0) + (gradeNorm && String(a.target_grade || "").toUpperCase() === gradeNorm ? 1 : 0);
+      const bMatch = (surveySet.has(String(b.topic_id || "").toLowerCase()) ? 2 : 0) + (gradeNorm && String(b.target_grade || "").toUpperCase() === gradeNorm ? 1 : 0);
+      return bMatch - aMatch;
+    });
+  const directByTopic = new Map                ();
+  const coveredByTopic = new Map                ();
+  for (const s of readyScripts) {
+    const tid = String(s?.topic_id || "").toLowerCase();
+    if (tid) {
+      directByTopic.set(tid, (directByTopic.get(tid) || 0) + 1);
+      coveredByTopic.set(tid, (coveredByTopic.get(tid) || 0) + 1);
+    }
+    for (const rt of Array.isArray(s?.reusable_topics) ? s.reusable_topics : []) {
+      const rk = String(rt || "").trim().toLowerCase();
+      if (rk && rk !== tid) coveredByTopic.set(rk, (coveredByTopic.get(rk) || 0) + 1);
+    }
+  }
+  const coverageItems = activeSurveys.map((topicId) => ({
+    topicId,
+    directCount: directByTopic.get(topicId) || 0,
+    totalCount: coveredByTopic.get(topicId) || 0,
+  }));
+  const uncoveredCount = coverageItems.filter((it) => it.totalCount === 0).length;
+  return { dueCards, dueScripts, activeSurveys, uncoveredCount, coverageItems };
+}
+
 //# sourceURL=web/src/script-schedule-viewmodel.ts

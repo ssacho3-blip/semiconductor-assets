@@ -27,12 +27,28 @@ export function splitBeatsMax12(text) {
   return out;
 }
 
-function findMatchingStory(pack, topicId) {
+const GRADE_RANK = { IL: 1, IM1: 2, IM2: 3, IM3: 4, IH: 5, AL: 6 };
+
+function findMatchingStory(pack, topicId, anchor = "", targetGrade = "IH") {
   const stories = Array.isArray(pack?.stories) ? pack.stories : [];
   if (stories.length === 0) return null;
   const tid = String(topicId || "").trim().toLowerCase();
-  const exact = stories.find((s) => Array.isArray(s.topics) && s.topics.includes(tid));
-  return exact || null;
+  const maxRank = GRADE_RANK[String(targetGrade || "IH").trim().toUpperCase()] || 5;
+  const matches = stories.filter((s) => {
+    if (!Array.isArray(s.topics) || !s.topics.includes(tid)) return false;
+    const minRank = GRADE_RANK[String(s.min || "IL").trim().toUpperCase()] || 1;
+    return minRank <= maxRank;
+  });
+  if (matches.length === 0) return null;
+  // Prefer story whose primary (first) topic matches tid, or whose keywords overlap anchor
+  const primary = matches.find((s) => String(s.topics[0] || "").toLowerCase() === tid);
+  if (primary) return primary;
+  const ancLow = String(anchor || "").toLowerCase();
+  if (ancLow) {
+    const byAnchor = matches.find((s) => (s.kw || []).some((k) => ancLow.includes(String(k).toLowerCase())));
+    if (byAnchor) return byAnchor;
+  }
+  return matches[0];
 }
 
 function formatEnglishNote(customNote) {
@@ -51,14 +67,23 @@ function weaveKeywordClause(kws) {
 }
 
 function buildRoleplayScript(comboRole, grade, kw, enNote) {
-  const isProblem = String(comboRole || "").toLowerCase() === "rp_problem";
+  const cr = String(comboRole || "").toLowerCase();
+  if (cr === "ask_eva") {
+    return (
+      `You know, since we've been discussing ${kw.k0}, I'd love to ask your perspective too. ` +
+      `First, how has ${kw.k1} changed your own daily routine compared to a few years ago? ` +
+      `Second, when you weigh the benefits against concerns around ${kw.k2}, where do you personally draw the line? ` +
+      `${kw.extra} ${enNote} I'm really curious to hear your take on that!`
+    ).replace(/\s+/g, " ").trim();
+  }
+  const isProblem = cr === "rp_problem";
   if (isProblem) {
     const core =
       `Hi, I'm calling because an unexpected issue just came up regarding ${kw.k0}, and I'm really sorry for the short notice. ` +
       `Unfortunately, ${kw.k1} ran into a snag earlier today, so I won't be able to stick with our original plan. ` +
       `I really hate to put you in a tough spot, so I thought of two practical options to make this right. ` +
-      `First, we could reschedule for later this week and focus on ${kw.k2} instead. ` +
-      `Or as a second backup option, we could handle the essentials online today and follow up in person once things settle down. ` +
+      `First, we could reschedule for later this week and switch to ${kw.k2} instead. ` +
+      `Or as a second backup option, we could arrange an exchange, replacement, or refund once things settle down. ` +
       `${kw.extra} ${enNote}`.trim();
     if (grade === "IM2" || grade === "IM1" || grade === "IL") {
       return `${core} Which option works better for your schedule?`.replace(/\s+/g, " ").trim();
@@ -178,13 +203,13 @@ export function buildOfflineRichScript({
   const role = String(questionRole || "description").trim().toLowerCase();
   const kws = Array.from(new Set((Array.isArray(keywords) ? keywords : []).map((k) => String(k || "").trim()).filter(Boolean)));
   const kw = weaveKeywordClause(kws);
-  const enNote = formatEnglishNote(customNote);
+  const enNote = formatEnglishNote(customNote) || formatEnglishNote(anchor);
   const hasPendingKoNote = hasKorean(customNote) && String(customNote || "").trim().length > 0;
-  const story = findMatchingStory(pack, topicId);
+  const story = findMatchingStory(pack, topicId, anchor, grade);
 
   const scriptEn =
-    role === "roleplay"
-      ? buildRoleplayScript(comboRole, grade, kw, enNote)
+    role === "roleplay" || String(comboRole || "").toLowerCase() === "ask_eva"
+      ? buildRoleplayScript(comboRole || role, grade, kw, enNote)
       : buildNarrativeByRole(role, grade, kw, enNote, story);
 
   const beats = splitBeatsMax12(scriptEn);
@@ -223,12 +248,14 @@ export function buildOfflineGradeVariants({
   const curGrade = String(targetGrade || "IH").trim().toUpperCase();
   const kws = Array.isArray(keywords) && keywords.length >= 3 ? keywords : ["experience", "routine", "memory"];
   const labels = {
+    IM1: "IM1 핵심 3~4문장 (45~70단어)",
     IM2: "IM2 핵심 5문장 (80~100단어)",
     IH: "IH 자연 문단 (120~150단어)",
     AL: "AL 심화 논증·성찰 (145~180단어)",
   };
+  const bands = (curGrade === "IM1" || curGrade === "IL") ? ["IM1", "IM2", "IH", "AL"] : ["IM2", "IH", "AL"];
   const out = {};
-  for (const g of ["IM2", "IH", "AL"]) {
+  for (const g of bands) {
     if (g === curGrade && String(naturalScriptEn || "").trim()) {
       out[g] = { grade: g, script_en: String(naturalScriptEn).trim(), note_ko: "현재 내 대본 (목표 등급)" };
     } else {

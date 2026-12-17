@@ -15,6 +15,7 @@ import {
   evaluateOfficialSurveySelection,
   groupSurveyTopicsByOfficialSection,
   OFFICE_GUKRUL_12_TOPICS,
+  stripNonQuestionSurveyIds,
   toggleOfficialSurveyTopic,
 } from "./v4-survey-viewmodel.js";
 
@@ -73,22 +74,17 @@ export async function mountStep1View(mountEl, ctx) {
     mistake_patterns: profile.mistake_patterns || [],
   });
 
+  let anchorReqGen = 0;
   const persistProfileSilent = () => {
-    if (!profileLoaded || !dirty || selectedSet.size === 0) return;
-    if (saveInFlight) {
-      saveQueued = true;
-      return;
-    }
+    if (!profileLoaded || !dirty || stripNonQuestionSurveyIds(Array.from(selectedSet)).length === 0) return;
+    if (saveInFlight) { saveQueued = true; return; }
     saveInFlight = true;
     dirty = false;
     apiJson("/api/v1/profile", { method: "PUT", body: JSON.stringify(buildProfilePayload()) }, profileId)
-      .catch(() => {})
+      .catch(() => { dirty = true; })
       .finally(() => {
         saveInFlight = false;
-        if (saveQueued) {
-          saveQueued = false;
-          persistProfileSilent();
-        }
+        if (saveQueued) { saveQueued = false; persistProfileSilent(); }
       });
   };
 
@@ -119,6 +115,19 @@ export async function mountStep1View(mountEl, ctx) {
     return `<span class="badge ${q47Cls}">Q4~Q7 합계 ${ev.q4to7Count}/12</span>${secBadges}`;
   };
 
+  const syncBgPresetChips = () => {
+    const map = {
+      no_work: !selectedSet.has("work_office"),
+      office_worker: selectedSet.has("work_office"),
+      no_student: !selectedSet.has("work_training"),
+      live_alone: selectedSet.has("home") && !selectedSet.has("family"),
+      live_family: selectedSet.has("home") && selectedSet.has("family"),
+    };
+    mountEl.querySelectorAll("#v5OfficialBgPresets [data-bg-action]").forEach((el) => {
+      el.classList.toggle("selected", Boolean(map[el.dataset.bgAction]));
+    });
+  };
+
   const syncSurveyLiveIndicators = () => {
     const ev = evaluateOfficialSurveySelection(Array.from(selectedSet));
     const statusEl = mountEl.querySelector("#v4SurveyStatus");
@@ -132,6 +141,7 @@ export async function mountStep1View(mountEl, ctx) {
         badge.textContent = sec.countsTowardMin12 ? `${sec.count} / 최소 ${sec.minRequired}개` : `${sec.count}개 선택`;
       }
     }
+    syncBgPresetChips();
   };
 
   const render = () => {
@@ -163,21 +173,28 @@ export async function mountStep1View(mountEl, ctx) {
             </select>
           </div>
           ${
-            profile.goal_preset_id === "CUSTOM"
+            profile.goal_preset_id === "CUSTOM" || profile.goal_preset_id === "SAMSUNG_3"
               ? `<div class="field-row">
-                  <label for="v4CustomGradeSelect">목표 등급 직접 선택</label>
+                  <label for="v4CustomGradeSelect">${profile.goal_preset_id === "SAMSUNG_3" ? "삼성 3등급 세부 목표 (IM1 · IM2)" : "목표 등급 직접 선택"}</label>
                   <select id="v4CustomGradeSelect">
-                    ${[
-                      ["IL", 2, "IL (Level 2 · 12문항)"],
-                      ["IM1", 3, "IM1 (Level 3 · 15문항)"],
-                      ["IM2", 4, "IM2 (Level 4 · 15문항)"],
-                      ["IM3", 5, "IM3 (Level 5 · 15문항)"],
-                      ["IH", 5, "IH (Level 5 · 15문항)"],
-                      ["AL", 6, "AL (Level 6 · 15문항)"],
-                    ]
+                    ${(profile.goal_preset_id === "SAMSUNG_3"
+                      ? [
+                          ["IM1", 3, "IM1 (난이도 3-3 · 15문항 · 추천)"],
+                          ["IM2", 4, "IM2 (난이도 4-4 · 15문항)"],
+                        ]
+                      : [
+                          ["IL", 1, "Level 1 · 입문 (12문항 · NL~NH)"],
+                          ["IL", 2, "IL (Level 2 · 12문항)"],
+                          ["IM1", 3, "IM1 (Level 3 · 15문항)"],
+                          ["IM2", 4, "IM2 (Level 4 · 15문항)"],
+                          ["IM3", 5, "IM3 (Level 5 · 15문항)"],
+                          ["IH", 5, "IH (Level 5 · 15문항)"],
+                          ["AL", 6, "AL (Level 6 · 15문항)"],
+                        ]
+                    )
                       .map(
                         ([g, diff, label]) =>
-                          `<option value="${g}" data-diff="${diff}" ${profile.target_grade === g ? "selected" : ""}>${escapeHtml(label)}</option>`
+                          `<option value="${g}:${diff}" data-grade="${g}" data-diff="${diff}" ${profile.target_grade === g && Number(profile.default_difficulty || 5) === diff ? "selected" : ""}>${escapeHtml(label)}</option>`
                       )
                       .join("")}
                   </select>
@@ -232,14 +249,14 @@ export async function mountStep1View(mountEl, ctx) {
         <p class="muted" id="v4SurveyStatus">${escapeHtml(surveyEval.messageKo)}</p>
         <div class="survey-summary-bar" id="v4SurveySummaryBar">${renderSurveySummaryHtml(surveyEval)}</div>
         <details class="v4-fold">
-          <summary>서베이 선택 팁 보기 (최소·묶음·독점의 법칙)</summary>
+          <summary>서베이 선택 팁 보기 (최소·묶음·과다 선택 주의)</summary>
           ${SURVEY_SAFETY_RULES_KO.map((r) => `<div class="muted">${escapeHtml(r)}</div>`).join("")}
         </details>
         <div class="v5-bg-presets mt-8" id="v5OfficialBgPresets">
           <span class="muted small"><strong>공식 Q1~Q3 빠른 설정:</strong></span>
           <span tabindex="0" class="chip-token ${!selectedSet.has("work_office") ? "selected" : ""}" data-bg-action="no_work">Q1 일 경험 없음 (직장 회피)</span>
           <span tabindex="0" class="chip-token ${selectedSet.has("work_office") ? "selected" : ""}" data-bg-action="office_worker">Q1 회사원 · 직장인</span>
-          <span tabindex="0" class="chip-token" data-bg-action="no_student">Q2 학생 아님 (수강 5년+)</span>
+          <span tabindex="0" class="chip-token ${!selectedSet.has("work_training") ? "selected" : ""}" data-bg-action="no_student">Q2 학생 아님 (수강 5년+)</span>
           <span tabindex="0" class="chip-token ${selectedSet.has("home") && !selectedSet.has("family") ? "selected" : ""}" data-bg-action="live_alone">Q3 혼자 거주</span>
           <span tabindex="0" class="chip-token ${selectedSet.has("home") && selectedSet.has("family") ? "selected" : ""}" data-bg-action="live_family">Q3 가족과 거주</span>
         </div>
@@ -292,10 +309,12 @@ export async function mountStep1View(mountEl, ctx) {
 
     mountEl.querySelector("#v4CustomGradeSelect")?.addEventListener("change", (ev) => {
       const sel = ev.target;
-      const grade = sel.value || "IH";
+      const opt = sel.selectedOptions?.[0];
+      const [rawG, rawD] = String(sel.value || "IH:5").split(":");
+      const grade = opt?.dataset?.grade || rawG || "IH";
       const diffMap = { IL: 2, IM1: 3, IM2: 4, IM3: 5, IH: 5, AL: 6 };
       profile.target_grade = grade;
-      profile.default_difficulty = diffMap[grade] || 5;
+      profile.default_difficulty = Number(opt?.dataset?.diff || rawD || diffMap[grade] || 5);
       scheduleAutoSave();
     });
 
@@ -367,9 +386,10 @@ export async function mountStep1View(mountEl, ctx) {
 
     mountEl.querySelector("#v4AnchorTopicSelect")?.addEventListener("change", async (ev) => {
       selectedAnchorTopic = ev.target.value;
+      const myAnchorGen = (anchorReqGen += 1);
       stopActiveSpeech();
       const res = await apiJson(`/api/v1/corpus/anchors?topic_id=${encodeURIComponent(selectedAnchorTopic)}`, {}, profileId).catch(() => ({ anchors: [] }));
-      if (!isCurrent()) return;
+      if (!isCurrent() || myAnchorGen !== anchorReqGen) return;
       anchors = Array.isArray(res?.anchors) ? res.anchors : [];
       render();
     });
@@ -392,8 +412,9 @@ export async function mountStep1View(mountEl, ctx) {
     const handleSaveAndGoStep2 = async () => {
       if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
       const selected = Array.from(selectedSet);
-      if (selected.length === 0) {
-        showToast("관심 주제를 1개 이상 선택해 주세요.", "warn");
+      const questionTopics = stripNonQuestionSurveyIds(selected);
+      if (questionTopics.length === 0) {
+        showToast("실제 출제 가능한 관심 주제를 1개 이상 선택해 주세요('운동 안 함' 단독 저장 불가).", "warn");
         return;
       }
       if (!profileLoaded) {

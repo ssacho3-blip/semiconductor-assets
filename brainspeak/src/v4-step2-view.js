@@ -19,16 +19,16 @@ import { cacheStep2AudioInMemory, clearStep2MemoryAudio } from "./v4-migration.j
 import { bindStep2DraftEvents, buildStep2DraftLibraryHtml, createQuickQ1Script, previewAndSaveScript, stopDraftSpeechRecognition, toggleDraftVoiceRecording } from "./v4-step2-draft-panel.js";
 import { renderStep2Drawer } from "./v4-step2-drawers.js";
 import { measureWavActiveSpeechMs, renderStep2PracticePanel } from "./v4-step2-practice-panel.js";
-import { buildDailyRoutineBannerHtml, runStep2VoiceAiCheck } from "./v4-step2-voice-coach.js";
+import { buildDailyRoutineBannerHtml, partitionScriptsBySurveyScope, runStep2VoiceAiCheck } from "./v4-step2-voice-coach.js";
 
 const EMPTY_EVIDENCE = () => ({ recording: false, durationMs: 0, activeSpeechMs: 0, playbackDone: false, keywordsChecked: false, hasBlob: false, aiCheck: null });
 
 export async function mountStep2View(mountEl, ctx, opts = {}) {
   const profileId = ctx.getProfileId();
   const isCurrent = () => (typeof ctx.isCurrentRoute === "function" ? ctx.isCurrentRoute() : true);
-  let profileTargetGrade = "IH", scripts = [], personalCards = [], drawerMode = "none", bedtimeOnly = false;
+  let profileTargetGrade = "IH", profileDifficulty = 5, scripts = [], personalCards = [], drawerMode = "none", bedtimeOnly = false;
   let selectedSurveys = [], corpusTopics = [], topicDrills = [], visibleQuestionCount = 2, selectedQuestionId = "";
-  let libraryLimit = 10, libTopicFilter = "", drillFetchGen = 0, draftRecording = false, drillsLoadState = "loading", loadedDrillsTopicId = "";
+  let libraryLimit = 10, libScope = "survey", libTopicFilter = "", drillFetchGen = 0, draftRecording = false, drillsLoadState = "loading", loadedDrillsTopicId = "";
   let gradeVariants = null, restTimer = null, restGen = 0, shadowGapTimer = null, recTickTimer = null, recStartMs = 0, q1InFlight = false;
   let lastRecordedUrl = null, activeSelfAudio = null, recordingGen = 0, compareTimer = null, compareGen = 0, recordInitInFlight = false;
   const fsrsState = { mode: "", reviewIdx: 0, revealed: false, editingCardId: null };
@@ -55,7 +55,8 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     const myFetchGen = (drillFetchGen += 1);
     loadedDrillsTopicId = tid; topicDrills = []; drillsLoadState = "loading";
     try {
-      const res = await apiJson(`/api/v1/profile/${profileId}/drills?topic_id=${encodeURIComponent(tid)}&limit=40`, {}, profileId);
+      const q = new URLSearchParams({ topic_id: tid, limit: "40", difficulty: String(profileDifficulty), target_grade: profileTargetGrade });
+      const res = await apiJson(`/api/v1/profile/${profileId}/drills?${q.toString()}`, {}, profileId);
       if (!isCurrent() || myFetchGen !== drillFetchGen) return;
       topicDrills = Array.isArray(res?.drills) ? res.drills : [];
       drillsLoadState = "ready";
@@ -94,6 +95,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     ]);
     if (!isCurrent()) return;
     if (pRes?.target_grade) profileTargetGrade = String(pRes.target_grade);
+    if (Number(pRes?.default_difficulty) >= 1) profileDifficulty = Number(pRes.default_difficulty);
     selectedSurveys = Array.isArray(pRes?.selected_surveys) ? pRes.selected_surveys : [];
     corpusTopics = Array.isArray(tRes?.topics) ? tRes.topics : [];
     const topicOpts = buildStep2TopicOptions(selectedSurveys, corpusTopics, prefillContext?.topicId);
@@ -245,13 +247,9 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
             state = { ...state, phase: "DRAFT_INPUT", script: null, handsfreeActive: false };
             render();
           },
-        onOpenEdit: () => { clearShadowGapTimer(); stopActiveSpeech(); stopSelfPlayback(); editState.confirmDelete = false; drawerMode = "edit"; render(); },
-        onOpenFsrs: () => { clearShadowGapTimer(); stopActiveSpeech(); stopSelfPlayback(); fsrsState.revealed = false; drawerMode = "fsrs"; render(); },
-        onOpenGrades: async (s) => {
-          clearShadowGapTimer(); stopSelfPlayback(); drawerMode = "grades"; render();
-          const res = await apiJson(`/api/v1/profile/${profileId}/scripts/${s.id}/grade-variants`, { method: "POST" }, profileId).catch(() => null);
-          if (isCurrent() && res?.grade_variants) { gradeVariants = res.grade_variants; render(); }
-        },
+        onOpenEdit: () => { clearShadowGapTimer(); clearRecTickTimer(); stopActiveSpeech(); stopSelfPlayback(); if (recorder.isRecording) recorder.stop().catch(() => {}); voiceEvidence = { ...voiceEvidence, recording: false }; editState.confirmDelete = false; drawerMode = "edit"; render(); },
+        onOpenFsrs: () => { clearShadowGapTimer(); clearRecTickTimer(); stopActiveSpeech(); stopSelfPlayback(); if (recorder.isRecording) recorder.stop().catch(() => {}); voiceEvidence = { ...voiceEvidence, recording: false }; fsrsState.revealed = false; drawerMode = "fsrs"; render(); },
+        onOpenGrades: async (s) => { const reqSid = s.id; clearShadowGapTimer(); stopSelfPlayback(); drawerMode = "grades"; render(); const res = await apiJson(`/api/v1/profile/${profileId}/scripts/${s.id}/grade-variants`, { method: "POST" }, profileId).catch(() => null); if (isCurrent() && state.script?.id === reqSid && res?.grade_variants) { gradeVariants = res.grade_variants; render(); } },
         onToggleRecord: async () => {
           if (state.mode === "SILENT") { showToast("무음 모드에서는 마이크 녹음을 시작하지 않습니다.", "warn"); return; }
           if (!voiceEvidence.recording) {
@@ -264,7 +262,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
                 if (recorder.isRecording) recorder.stop().catch(() => {});
                 return;
               }
-              voiceEvidence = { ...voiceEvidence, recording: true };
+              voiceEvidence = { ...voiceEvidence, recording: true, recordedFadeLevel: state.fadeLevel };
               recStartMs = Date.now();
               render();
               clearRecTickTimer();
@@ -290,7 +288,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
               const blobUrl = out?.wavBlob && typeof URL !== "undefined" ? URL.createObjectURL(out.wavBlob) : null;
               if (blobUrl && state.script) cacheStep2AudioInMemory(state.script.id, blobUrl);
               lastRecordedUrl = blobUrl;
-              voiceEvidence = { recording: false, durationMs: durMs, activeSpeechMs: Math.min(durMs, measuredActiveMs), playbackDone: false, keywordsChecked: false, hasBlob: Boolean(out?.wavBlob), aiCheck: null };
+              voiceEvidence = { recording: false, recordedFadeLevel: voiceEvidence.recordedFadeLevel ?? state.fadeLevel, durationMs: durMs, activeSpeechMs: Math.min(durMs, measuredActiveMs), playbackDone: false, keywordsChecked: false, hasBlob: Boolean(out?.wavBlob), aiCheck: null };
               render();
               if (out?.wavBlob && state.script) {
                 runStep2VoiceAiCheck({ wavBlob: out.wavBlob, script: state.script, profileId }).then((aiRes) => {
@@ -327,14 +325,14 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
       return;
     }
 
-    const baseScripts = libTopicFilter ? scripts.filter((s) => s.topic_id === libTopicFilter) : scripts;
+    const part = partitionScriptsBySurveyScope(scripts, selectedSurveys, libScope, libTopicFilter);
     const todayYmd = new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10);
     const visibleScripts = bedtimeOnly
-      ? baseScripts
+      ? part.filteredList
           .filter((s) => Number(s.schedule?.relearning_sessions_completed || 0) < 3 && String(s.schedule?.last_criterion_ymd || "") !== todayYmd)
           .sort((a, b) => Number(a.schedule?.next_review_at_ms || 0) - Number(b.schedule?.next_review_at_ms || 0))
           .slice(0, 3)
-      : baseScripts;
+      : part.filteredList;
 
     const topicOptions = buildStep2TopicOptions(selectedSurveys, corpusTopics, prefillContext?.topicId);
     if (!topicOptions.some((t) => t.id === state.draft.topicId) && topicOptions.length > 0) {
@@ -349,20 +347,16 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     const topicMeta = corpusTopics.find((t) => t.topic_id === state.draft.topicId);
     const recommendedKeywords = mergeRecommendedKeywords(activeQuestion?.keywords, topicMeta?.keywords, 6);
 
-    const routineHtml = buildDailyRoutineBannerHtml({ scripts, personalCards, selectedSurveys });
+    const routineHtml = buildDailyRoutineBannerHtml({ scripts, personalCards, selectedSurveys, targetGrade: profileTargetGrade });
     mountEl.innerHTML = routineHtml + buildStep2DraftLibraryHtml({
-      state, profileTargetGrade, scripts, visibleScripts, bedtimeOnly, personalCards,
-      topicOptions, prefillContext, questionPicker, drillsLoadState, selectedQuestionId, recommendedKeywords, draftRecording, libraryLimit, libTopicFilter,
+      state, profileTargetGrade, scripts, scopedScripts: part.scopedList, surveyScriptsCount: part.surveyScripts.length, extraScriptsCount: part.extraScripts.length, libScope: part.effectiveScope,
+      visibleScripts, bedtimeOnly, personalCards, topicOptions, prefillContext, questionPicker, drillsLoadState, selectedQuestionId, recommendedKeywords, draftRecording, libraryLimit, libTopicFilter,
     });
     mountEl.querySelector("#v5RoutineFsrsBtn")?.addEventListener("click", () => { syncDraftInputs(); fsrsState.mode = "review"; fsrsState.revealed = false; drawerMode = "fsrs"; render(); });
     mountEl.querySelector("#v5RoutineScriptBtn")?.addEventListener("click", (ev) => { const found = scripts.find((s) => s.script_id === ev.currentTarget.dataset.routineSid); if (found) openSavedScript(found); });
     mountEl.querySelector("#v5RoutineDrillBtn")?.addEventListener("click", () => ctx.navigate("step3"));
     mountEl.querySelectorAll("#v5SurveyCoverageStrip [data-pick-survey-topic]").forEach((el) => {
-      const pickTopic = () => {
-        const nextId = el.dataset.pickSurveyTopic; if (!nextId) return;
-        syncDraftInputs(); state = { ...state, draft: { ...state.draft, topicId: nextId } };
-        visibleQuestionCount = 2; selectedQuestionId = ""; loadTopicDrills(nextId, true).catch(() => {});
-      };
+      const pickTopic = () => { const nextId = el.dataset.pickSurveyTopic; if (!nextId) return; syncDraftInputs(); const selEl = mountEl.querySelector("#v4TopicSelect"); if (selEl) selEl.value = nextId; state = { ...state, draft: { ...state.draft, topicId: nextId } }; libScope = "survey"; libTopicFilter = part.surveyScripts.some((s) => s.topic_id === nextId) ? nextId : ""; prefillContext = null; visibleQuestionCount = 2; selectedQuestionId = ""; loadTopicDrills(nextId, true).catch(() => {}); };
       el.addEventListener("click", pickTopic);
       el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pickTopic(); } });
     });
@@ -404,13 +398,14 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
         });
       },
       onToggleBedtime: () => { syncDraftInputs(); bedtimeOnly = !bedtimeOnly; render(); },
+      onLibScopeChange: (sc) => { syncDraftInputs(); libScope = sc || "survey"; libTopicFilter = ""; libraryLimit = 10; render(); },
       onLibTopicFilterChange: (tid) => { syncDraftInputs(); libTopicFilter = tid; libraryLimit = 10; render(); },
       onMoreScripts: () => { syncDraftInputs(); libraryLimit += 10; render(); },
       onOpenFsrs: () => { syncDraftInputs(); fsrsState.revealed = false; drawerMode = "fsrs"; render(); },
       onOpenScriptById: (sid) => { const found = scripts.find((s) => s.script_id === sid); if (found) openSavedScript(found); },
       onQuickQ1: async () => {
         if (q1InFlight) return;
-        const existingQ1 = scripts.find((s) => s.title === Q1_SELF_INTRO_TEMPLATE.title || String(s.title || "").includes("Q1 45초 자기소개"));
+        const existingQ1 = scripts.find((s) => s.title === Q1_SELF_INTRO_TEMPLATE.title || /자기소개|\bQ1\b/i.test(String(s.title || "")));
         if (existingQ1) { showToast("기존 Q1 자기소개 스크립트를 열었습니다.", "good"); openSavedScript(existingQ1); return; }
         q1InFlight = true;
         try { const saved = await createQuickQ1Script(profileId, profileTargetGrade); await refreshLists(); if (isCurrent()) openSavedScript(saved); }

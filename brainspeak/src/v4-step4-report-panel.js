@@ -67,7 +67,9 @@ function buildQuestionAccordionHtml(answers, recordedAudioByQNo) {
       ? `<span class="badge ${rp.passed ? "badge-good" : "badge-crit"}">롤플레이 ${rp.passed ? "슬롯 충족" : `누락: ${escapeHtml((rp.reason_codes || []).join(", "))}`}</span>`
       : "";
     const wpmBadge = rep.wpm != null ? `<span class="badge">${escapeHtml(rep.wpm)} WPM</span>` : "";
-    const tenseBadge = rep.tense_consistency_score != null ? `<span class="badge">시제 ${Math.round(Number(rep.tense_consistency_score))}%</span>` : "";
+    const rawTense = Number(rep.tense_consistency_score);
+    const tensePct = rawTense <= 1 ? Math.round(rawTense * 100) : Math.round(rawTense);
+    const tenseBadge = rep.tense_consistency_score != null ? `<span class="badge">시제 ${tensePct}%</span>` : "";
     const gopBadge = ac.gop_status === "MEASURED" && ac.gop_score != null ? `<span class="badge badge-good">GOP ${escapeHtml(ac.gop_score)}</span>` : "";
     const exprs = Array.isArray(rep.extracted_expressions) ? rep.extracted_expressions.slice(0, 3) : [];
     const localUrl = recordedAudioByQNo?.get(qNo)?.url || "";
@@ -76,11 +78,17 @@ function buildQuestionAccordionHtml(answers, recordedAudioByQNo) {
     const step2Fix = String(rep.step2_target_rewrite || "").trim();
     const improvements = Array.isArray(rep.improvements) ? rep.improvements.slice(0, 3) : [];
 
+    const isWarmupQ1 = qNo === 1 || role === "intro" || topicId === "intro";
+    const summaryScore = isWarmupQ1
+      ? ` <span class="badge">워밍업 · 등급 미반영</span>`
+      : rep.composite_score != null
+        ? ` (${Math.round(Number(rep.composite_score))}점)`
+        : "";
+
     return `
       <details class="v4-fold mt-8">
         <summary>
-          <strong>Q${qNo} · ${escapeHtml(formatTopicLabelKo(topicId))}</strong>
-          ${rep.composite_score != null ? ` (${Math.round(Number(rep.composite_score))}점)` : ""}
+          <strong>Q${qNo} · ${escapeHtml(formatTopicLabelKo(topicId))}</strong>${summaryScore}
           ${transcript ? ` — ${escapeHtml(transcript.slice(0, 48))}${transcript.length > 48 ? "…" : ""}` : " — (전사 없음)"}
         </summary>
         <div class="v5-q-detail">

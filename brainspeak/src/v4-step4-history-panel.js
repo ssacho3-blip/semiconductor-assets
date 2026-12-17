@@ -32,6 +32,7 @@ export function renderStep4LaunchPanel(
     onDifficultyChange,
     onStartMock,
     onOpenHistoryReport,
+    onResumeHistorySession,
   }
 ) {
   const safeHist = Array.isArray(historySessions) ? historySessions.slice(0, 8) : [];
@@ -58,7 +59,7 @@ export function renderStep4LaunchPanel(
           <option value="1" ${difficulty === 1 ? "selected" : ""}>Level 1 (12문항 · NL~NH 입문)</option>
           <option value="2" ${difficulty === 2 ? "selected" : ""}>Level 2 (12문항 · IL~IM1)</option>
           <option value="3" ${difficulty === 3 ? "selected" : ""}>Level 3 (15문항 · IM1~IM2)</option>
-          <option value="4" ${difficulty === 4 ? "selected" : ""}>Level 4 (15문항 · IM2)</option>
+          <option value="4" ${difficulty === 4 ? "selected" : ""}>Level 4 (15문항 · IM2~IM3)</option>
           <option value="5" ${difficulty === 5 ? "selected" : ""}>Level 5 (15문항 · IM3~IH)</option>
           <option value="6" ${difficulty === 6 ? "selected" : ""}>Level 6 (15문항 · AL)</option>
         </select>
@@ -91,7 +92,10 @@ export function renderStep4LaunchPanel(
                       <span class="badge">Lv.${diff}</span>
                       <span class="badge ${isDone ? "badge-good" : "badge-warn"}">${isDone ? "완료" : escapeHtml(s.phase || "진행중")}</span>
                     </div>
-                    <button type="button" class="btn small-btn" data-open-history="${escapeHtml(sid)}">성적표 보기</button>
+                    <div class="row-wrap">
+                      ${!isDone && typeof onResumeHistorySession === "function" ? `<button type="button" class="btn btn-primary small-btn" data-resume-history="${escapeHtml(sid)}">이어하기</button>` : ""}
+                      <button type="button" class="btn small-btn" data-open-history="${escapeHtml(sid)}">성적표 보기</button>
+                    </div>
                   </div>`;
                 })
                 .join("")}
@@ -143,8 +147,9 @@ export function renderStep4LaunchPanel(
   mountEl.querySelector("#v4MockEditSurveyBtn")?.addEventListener("click", () => { cleanup(); onEditSurvey(); });
   mountEl.querySelector("#v4DisableSilentBtn")?.addEventListener("click", () => { cleanup(); onDisableSilent(); });
   mountEl.querySelector("#v4DiffSelect")?.addEventListener("change", (ev) => onDifficultyChange(Number(ev.target.value || 5)));
-  mountEl.querySelector("#v4StartMockBtn")?.addEventListener("click", () => { cleanup(); onStartMock(); });
+  mountEl.querySelector("#v4StartMockBtn")?.addEventListener("click", () => { stopActiveMicTest(); onStartMock(); });
   mountEl.querySelector("#v4MicSelfTestBtn")?.addEventListener("click", async () => {
+    if (silentOn) { showToast("무음 모드에서는 마이크 테스트를 실행하지 않습니다.", "warn"); return; }
     const btn = mountEl.querySelector("#v4MicSelfTestBtn");
     const box = mountEl.querySelector("#v4MicTestBox");
     if (!btn || !box || btn.disabled || disposed) return;
@@ -215,24 +220,79 @@ export function renderStep4LaunchPanel(
     }
   });
   mountEl.querySelectorAll("[data-open-history]").forEach((btn) => {
-    btn.addEventListener("click", () => { cleanup(); onOpenHistoryReport(btn.dataset.openHistory); });
+    btn.addEventListener("click", () => { stopActiveMicTest(); onOpenHistoryReport(btn.dataset.openHistory); });
+  });
+  mountEl.querySelectorAll("[data-resume-history]").forEach((btn) => {
+    btn.addEventListener("click", () => { stopActiveMicTest(); if (typeof onResumeHistorySession === "function") onResumeHistorySession(btn.dataset.resumeHistory); });
   });
   return cleanup;
 }
 
-export function renderStep4Q7GatePanel(mountEl, { curDiff, totalQ, onSelectDiff }) {
+export function renderStep4Q7GatePanel(mountEl, { curDiff, totalQ, remainClock = null, onSelectDiff, onAbort }) {
+  const easierDiff = Math.max(1, curDiff - 1);
+  const harderDiff = Math.min(6, curDiff + 1);
+  const easierQ = easierDiff <= 2 ? 12 : 15;
+  const harderQ = harderDiff <= 2 ? 12 : 15;
   mountEl.innerHTML = `
     <section class="v4-card" id="v4Q7GateCard">
-      <h2>중간 난이도 재조정 (Q7 완료)</h2>
-      <p class="muted">현재 난이도 Level ${curDiff}. 남은 문항(Q8~Q${totalQ})의 난이도를 선택하세요.</p>
       <div class="row-wrap">
-        <button type="button" class="btn" data-q7-diff="${Math.max(1, curDiff - 1)}">한 단계 쉽게</button>
-        <button type="button" class="btn btn-primary" data-q7-diff="${curDiff}">현재 난이도 유지</button>
-        <button type="button" class="btn btn-warn" data-q7-diff="${Math.min(6, curDiff + 1)}">한 단계 어렵게</button>
+        <span class="badge">Q7 완료</span>
+        ${remainClock ? `<span class="badge" id="v4CbtExamRemain">남은 시간 ${escapeHtml(remainClock)}</span>` : ""}
+      </div>
+      <h2>중간 난이도 재조정 (Q7 완료)</h2>
+      <p class="muted">현재 난이도 Level ${curDiff} (총 ${totalQ}문항). Level 1~2는 12문항, Level 3~6은 15문항으로 진행됩니다.</p>
+      <div class="row-wrap">
+        <button type="button" class="btn" data-q7-diff="${easierDiff}" ${curDiff <= 1 ? "disabled" : ""}>한 단계 쉽게 (Lv.${easierDiff} · ${easierQ}문항)</button>
+        <button type="button" class="btn btn-primary" data-q7-diff="${curDiff}">현재 난이도 유지 (Lv.${curDiff} · ${totalQ}문항)</button>
+        <button type="button" class="btn btn-warn" data-q7-diff="${harderDiff}" ${curDiff >= 6 ? "disabled" : ""}>한 단계 어렵게 (Lv.${harderDiff} · ${harderQ}문항)</button>
+        ${typeof onAbort === "function" ? `<button type="button" id="v4Q7AbortBtn" class="btn btn-crit">시험 종료</button>` : ""}
       </div>
     </section>
   `;
   mountEl.querySelectorAll("[data-q7-diff]").forEach((btn) => {
     btn.addEventListener("click", () => onSelectDiff(Number(btn.dataset.q7Diff)));
   });
+  mountEl.querySelector("#v4Q7AbortBtn")?.addEventListener("click", () => onAbort?.());
+}
+
+export function buildStep4CbtBoothHtml({
+  cur, curNo, totalQ, curTopicLabel, isPhoneRp, statusBadge,
+  answerClock, remainClock, examRemainingSec, blindPromptMode, promptText,
+  needsMicRestart, replayAllowed, promptReady, isSubmitting, isReplaying,
+}) {
+  const isIntro = curNo === 1 || cur?.combo_role === "intro";
+  const banner = isPhoneRp
+    ? `<div class="phone-banner">전화 롤플레이 · Q${curNo} ${escapeHtml(cur.combo_role === "rp_ask" ? "질문하기" : "문제 해결")}</div>`
+    : cur?.combo_role === "rp_past"
+      ? `<div class="badge badge-warn">Q${curNo} · 롤플레이 과거 경험 답변</div>`
+      : isIntro
+        ? `<div class="badge">Q1 자기소개 · 워밍업 (등급 채점 미반영)</div>`
+        : "";
+  const stage = cur
+    ? `<div class="beat-stage"><div>${blindPromptMode ? "실전 청취 모드 — 질문 음성에 집중하세요" : escapeHtml(promptText)}</div>${!blindPromptMode && cur.prompt_hint_ko ? `<div class="muted">${escapeHtml(cur.prompt_hint_ko)}</div>` : ""}</div>`
+    : "";
+  return `
+    <section class="v4-card">
+      ${banner}
+      <div class="row-wrap">
+        <span class="badge" id="v4CbtQBadge">Q${curNo} / ${totalQ}</span>
+        <span class="badge">${escapeHtml(curTopicLabel)}</span>
+        ${statusBadge}
+        <span class="badge badge-warn" id="v4CbtTimer">답변 ${answerClock}</span>
+        <span class="badge ${examRemainingSec !== null && examRemainingSec <= 300 ? "badge-crit" : ""}" id="v4CbtExamRemain">${remainClock ? `남은 시간 ${remainClock}` : "남은 시간 미확인"}</span>
+      </div>
+      <div class="v5-mic-row mt-6">
+        <span class="muted small">마이크 입력</span>
+        <meter id="v4MicLevelMeter" class="v5-mic-meter" min="0" max="1" low="0.06" high="0.4" optimum="0.5" value="0"></meter>
+      </div>
+      ${stage}
+      <div class="row-wrap">
+        ${needsMicRestart ? `<button type="button" id="v4CbtMicRestartBtn" class="btn btn-warn">마이크 재연결 · 다시 녹음</button>` : ""}
+        <button type="button" id="v4CbtReplayBtn" class="btn" ${replayAllowed ? "" : "disabled"}>질문 재청취 (5초 내 1회)</button>
+        <button type="button" id="v4CbtBlindToggle" class="btn">${blindPromptMode ? "질문 보기" : "질문 가리기"}</button>
+        <button type="button" id="v4CbtNextBtn" class="btn btn-primary" ${!promptReady || isSubmitting || isReplaying ? "disabled" : ""}>${isSubmitting ? "제출 중..." : curNo >= totalQ ? "시험 완료 · 리포트 보기" : "녹음 완료 · 다음 문항"}</button>
+        <button type="button" id="v4CbtAbortBtn" class="btn btn-crit">시험 종료</button>
+      </div>
+    </section>
+  `;
 }

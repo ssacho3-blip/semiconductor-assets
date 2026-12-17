@@ -8,10 +8,14 @@ import {
   loadMirroredPersonalCards,
   loadMirroredScripts,
   loadOfflinePracticeLedger,
+  loadPendingOfflineProfile,
+  mirrorProfileReadThrough,
+  pullFullProfileFromServer,
   saveMirroredPersonalCardsStrict,
   saveMirroredScriptsStrict,
   saveOfflinePracticeLedgerStrict,
 } from "./v4-migration.js";
+export { mirrorProfileReadThrough, pullFullProfileFromServer };
 
 export function buildOfflineV4Export(profile, legacyCards = [], appVersion = "5.2.0") {
   return {
@@ -128,33 +132,38 @@ function normalizeScriptOrigin(raw) {
   return v.includes("ai") ? "ai" : "manual";
 }
 
-export function mirrorProfileReadThrough(profileObj) {
-  if (typeof window === "undefined" || !profileObj || typeof profileObj !== "object") return;
-  try {
-    const raw = window.localStorage.getItem("brainspeak_offline_store_v21");
-    if (!raw) return;
-    const store = JSON.parse(raw);
-    if (!store || typeof store !== "object") return;
-    store.profile = { ...(store.profile || {}), ...profileObj };
-    window.localStorage.setItem("brainspeak_offline_store_v21", JSON.stringify(store));
-  } catch { /* ignore */ }
-}
-
 let syncInFlight = false;
 
 export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, isOfflineFn) {
   if (syncInFlight || typeof apiJsonFn !== "function") {
-    return { pushedScripts: 0, pushedCards: 0, failedCount: 0, skipped: true };
+    return { pushedProfile: 0, pushedScripts: 0, pushedCards: 0, failedCount: 0, skipped: true };
   }
   if (typeof isOfflineFn === "function" && isOfflineFn()) {
-    return { pushedScripts: 0, pushedCards: 0, failedCount: 0, skipped: true };
+    return { pushedProfile: 0, pushedScripts: 0, pushedCards: 0, failedCount: 0, skipped: true };
   }
   syncInFlight = true;
+  let pushedProfile = 0;
   let pushedScripts = 0;
   let pushedCards = 0;
   let failedCount = 0;
   const conflicts = [];
   try {
+    // 0. Push pending offline profile edits first so server never overwrites local IM1/survey changes on reconnect
+    const pendingProf = loadPendingOfflineProfile();
+    if (pendingProf) {
+      try {
+        const cleanProf = { ...pendingProf };
+        delete cleanProf._profileSyncPending;
+        delete cleanProf._profileLocalUpdatedAtMs;
+        const pAck = await apiJsonFn("/api/v1/profile", { method: "PUT", body: JSON.stringify(cleanProf) }, profileId);
+        if (!(typeof isOfflineFn === "function" && isOfflineFn()) && pAck?.profile_id) {
+          mirrorProfileReadThrough(pAck, true);
+          pushedProfile = 1;
+        } else {
+          failedCount += 1;
+        }
+      } catch { failedCount += 1; }
+    }
     // 1. Push pending V4 scripts with explicit server ACK & compare-and-clear
     const scriptSnapshot = loadMirroredScripts().filter((s) => s && s._syncPending);
     for (const s of scriptSnapshot) {
@@ -166,7 +175,9 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
           if (!isLocalOnly) {
             let deletedOk = false;
             try {
-              const delAck = await apiJsonFn(`/api/v1/profile/${profileId}/scripts/${encodeURIComponent(s.script_id)}`, { method: "DELETE" }, profileId);
+              const delBaseRev = Number(s._serverRevision || s.revision || 0);
+              const delHeaders = delBaseRev > 0 ? { "If-Match": `"${delBaseRev}"` } : {};
+              const delAck = await apiJsonFn(`/api/v1/profile/${profileId}/scripts/${encodeURIComponent(s.script_id)}`, { method: "DELETE", headers: delHeaders }, profileId);
               deletedOk = Boolean(delAck?.deleted === true);
             } catch (e) {
               if (e?.status === 404) deletedOk = true;
@@ -200,20 +211,13 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
               profileId
             );
           } catch (postErr) {
+            // P0 Server Protection: NEVER auto-PATCH over an existing server script on 409/422!
             if (postErr?.status === 409 || postErr?.status === 422) {
-              const existing = await apiJsonFn(`/api/v1/profile/${profileId}/scripts/${encodeURIComponent(s.script_id)}`, {}, profileId);
-              if (existing && Number(existing.revision) > 0) {
-                ack = await apiJsonFn(
-                  `/api/v1/profile/${profileId}/scripts/${encodeURIComponent(s.script_id)}`,
-                  { method: "PATCH", headers: { "If-Match": `"${Number(existing.revision)}"` }, body: JSON.stringify(payload) },
-                  profileId
-                );
-              } else {
-                throw postErr;
-              }
-            } else {
-              throw postErr;
+              const confErr = new Error("SCRIPT_SYNC_CONFLICT");
+              confErr.status = 409;
+              throw confErr;
             }
+            throw postErr;
           }
         } else {
           const baseRev = Number(s._serverRevision || s.revision || 1);
@@ -332,7 +336,7 @@ export async function syncPendingOfflineChangesToServer(profileId, apiJsonFn, is
         failedCount += 1;
       }
     }
-    return { pushedScripts, pushedCards, failedCount, conflicts, skipped: false };
+    return { pushedProfile, pushedScripts, pushedCards, failedCount, conflicts, skipped: false };
   } finally {
     syncInFlight = false;
   }
@@ -416,7 +420,13 @@ export async function resolveScriptConflict(profileId, scriptId, strategy, apiJs
 }
 
 export async function precacheSurveyDrillsTts(profileId, apiJsonFn, resolveAudioFn, onProgress) {
-  const drillsRes = await apiJsonFn(`/api/v1/profile/${profileId}/drills?combo_type=survey&limit=36`, {}, profileId);
+  const prof = await apiJsonFn(`/api/v1/profile/${encodeURIComponent(profileId)}`, {}, profileId).catch(() => null);
+  const diff = Number(prof?.default_difficulty || 0);
+  const grade = String(prof?.target_grade || "").trim();
+  const qs = new URLSearchParams({ combo_type: "survey", limit: "36" });
+  if (diff >= 1 && diff <= 6) qs.set("difficulty", String(diff));
+  if (grade) qs.set("target_grade", grade);
+  const drillsRes = await apiJsonFn(`/api/v1/profile/${encodeURIComponent(profileId)}/drills?${qs.toString()}`, {}, profileId);
   const prompts = Array.from(new Set((drillsRes?.drills || []).map((d) => String(d?.prompt_en || "").trim()).filter(Boolean)));
   let ready = 0;
   for (let i = 0; i < prompts.length; i += 1) {

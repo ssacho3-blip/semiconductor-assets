@@ -9,6 +9,8 @@ import {
   buildOfflineExamReportSummary,
   DEFAULT_OFFLINE_QUESTIONS as OFFLINE_QUESTIONS,
   getCachedOfflineCorpusPack,
+  listOfflineExamSessions,
+  rebuildOfflineQuestionsAfterQ7Gate,
 } from "./offline-exam-helper.js";
 import { getOrCreateProfileId } from "./edition-config.js";
 import { handleOfflineScriptRequest } from "./offline-script-fallback.js";
@@ -80,8 +82,16 @@ function loadStore() {
 }
 
 function saveStore(store) {
-  memoryStore = store;
-  try { window.localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch { /* ignore */ }
+  if (typeof window === "undefined" || !window.localStorage) {
+    memoryStore = store;
+    return;
+  }
+  try {
+    window.localStorage.setItem(STORE_KEY, JSON.stringify(store));
+    memoryStore = store;
+  } catch (err) {
+    throw new Error(`STORAGE_WRITE_FAILED:${err?.name || "QuotaExceeded"}`);
+  }
 }
 
 function stepFsrs5Offline(card, rating, nowMs) {
@@ -163,7 +173,7 @@ const OFFLINE_PATTERNS = [
   { pattern_id: "pat_al_01", grade_band: "AL", category: "고급 마무리", chunk_en: "All things considered, it turned out to be a blessing in disguise", meaning_ko: "결국 전화위복이 되었다", learn_tip_ko: "AL 고득점 교훈 마무리", practice_sentence_en: "We missed our ferry, but all things considered, it turned out to be a blessing in disguise.", apply_prompt_en: "Wrap up a mishap story positively.", apply_cue_ko: "배편을 놓쳤지만 결과적으로 전화위복이 되었다고 마무리해보세요" },
 ];
 
-function offlineRuleRubric(txt, expectedTense, comboType, targetGrade, kLiteralCount, now) {
+function offlineRuleRubric(txt, expectedTense, comboType, targetGrade, kLiteralCount, now, comboRole = "") {
   const clean = String(txt || "").trim();
   const wc = clean ? clean.split(/\s+/).length : 0;
   if (wc === 0) {
@@ -188,8 +198,9 @@ function offlineRuleRubric(txt, expectedTense, comboType, targetGrade, kLiteralC
   const accScore = Math.max(0, Math.min(100, (tenseHits ? 85 : 50) - kLiteralCount * 15));
 
   let funcVal = null;
-  if (comboType === "roleplay") {
-    const rp = offlineRoleplayCheck(clean.includes("?") && !/sorry/i.test(clean) ? "Q11_ASK" : "Q12_PROBLEM", clean);
+  if (comboType === "roleplay" && comboRole !== "rp_past") {
+    const rpKind = comboRole === "rp_ask" ? "Q11_ASK" : comboRole === "rp_problem" ? "Q12_PROBLEM" : (clean.includes("?") && !/sorry/i.test(clean) ? "Q11_ASK" : "Q12_PROBLEM");
+    const rp = offlineRoleplayCheck(rpKind, clean);
     const vals = Object.values(rp.detected_slots || {});
     if (vals.length) funcVal = Math.round((vals.filter(Boolean).length / vals.length) * 1000) / 10;
   }
@@ -209,21 +220,12 @@ function offlineRuleRubric(txt, expectedTense, comboType, targetGrade, kLiteralC
     },
   };
 }
-function offlineRewrite(text, targetGrade) {
-  const raw = String(text || "");
-  const simple = raw
-    .replace(/go to company/gi, "commute to work")
-    .replace(/do stress release/gi, "unwind")
-    .replace(/body condition is not good/gi, "feeling under the weather")
-    .replace(/cancel our appointment/gi, "reschedule our plans");
-  const kHits = (raw.match(/go to company|stress release|body condition|appointment/gi) || []).length;
-  const tags = kHits > 0 ? ["K-LITERAL"] : [];
-  return {
-    tags,
-    kHits,
-    step1: simple || "I enjoy spending quiet time at home on weekends.",
-    step2: `Honestly, ${simple || "my room feels like my personal sanctuary"}, which fits ${targetGrade || "IH"} storytelling.`,
-  };
+function offlineRewrite(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return { tags: [], kHits: 0, step1: "", step2: "" };
+  const simple = raw.replace(/go to company/gi, "commute to work").replace(/do stress release/gi, "unwind").replace(/body condition is not good/gi, "feeling under the weather").replace(/cancel our appointment/gi, "reschedule our plans");
+  const kHits = (raw.match(/go to company|stress release|body condition|cancel our appointment/gi) || []).length;
+  return { tags: kHits > 0 ? ["K-LITERAL"] : [], kHits, step1: simple, step2: `Honestly, ${simple.charAt(0).toLowerCase() + simple.slice(1).replace(/\.$/, "")}, which really works well for me.` };
 }
 
 function offlineRoleplayCheck(kind, transcript) {
@@ -259,31 +261,25 @@ export function handleOfflineApiRequest(path, opts = {}) {
   const now = Date.now();
 
   if (path === "/api/v1/health") {
-    return {
-      status: "ok", version: "5.2.1", build: 521, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true,
-      pipeline_diagnostics: {
-        stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" },
-        llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" },
-        dsp: { engine: "client_waveform", status: "READY" },
-        gop: { engine: "none", status: "UNAVAILABLE" },
-        tts: { engine: "os_native_tts", status: "READY" },
-      },
-    };
+    return { status: "ok", version: "5.2.2", build: 522, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true, pipeline_diagnostics: { stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" }, llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" }, dsp: { engine: "client_waveform", status: "READY" }, gop: { engine: "none", status: "UNAVAILABLE" }, tts: { engine: "os_native_tts", status: "READY" } } };
   }
   if (path === "/api/v1/capabilities") {
-    return {
-      version: "5.2.1", build: 521, offline_standalone: true,
-      capabilities: {
-        stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false },
-        llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" },
-        tts: { available: true, neural_available: false, status: "UNAVAILABLE", probed: false, engine: "browser_speech_fallback" },
-        gop: { available: false, status: "UNAVAILABLE", probed: true, engine: "none", reason: "WAV2VEC2_GOP_EXCLUDED_V3" },
-        sync: { available: false, status: "UNAVAILABLE", probed: true, mode: "local_idb_outbox_queued" },
-      },
-    };
+    return { version: "5.2.2", build: 522, offline_standalone: true, capabilities: { stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false }, llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" }, tts: { available: true, neural_available: false, status: "UNAVAILABLE", probed: false, engine: "browser_speech_fallback" }, gop: { available: false, status: "UNAVAILABLE", probed: true, engine: "none", reason: "WAV2VEC2_GOP_EXCLUDED_V3" }, sync: { available: false, status: "UNAVAILABLE", probed: true, mode: "local_idb_outbox_queued" } } };
   }
-  if (path.startsWith("/api/v1/profile/") && method === "GET") return store.profile;
-  if (path === "/api/v1/profile" && method === "PUT") { store.profile = { ...store.profile, ...body }; saveStore(store); return store.profile; }
+  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/") && method === "GET") return buildOfflineV4Export(store.profile, store.cards, "5.2.2");
+  if (path.endsWith("/import") && path.startsWith("/api/v1/profile/") && method === "POST") {
+    if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
+    let imported = 0;
+    for (const c of (body.cards || []).slice(0, 500)) {
+      if (!c?.expression || !c?.meaning_ko || store.cards.some((x) => x.expression.toLowerCase() === String(c.expression).toLowerCase())) continue;
+      store.cards.push({ card_id: `imp-${Date.now()}-${imported++}`, expression: String(c.expression), meaning_ko: String(c.meaning_ko), example_en: String(c.example_en || ""), source_tag: String(c.source_tag || "IMPORTED"), difficulty: 5, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: Date.now(), last_review_ms: Date.now() });
+    }
+    const v4Imp = applyOfflineV4Import(body);
+    saveStore(store);
+    return { ok: true, schema_version: Number(body.schema_version || 2), profile_id: store.profile.profile_id || getOrCreateProfileId(), imported_cards: imported, imported_scripts: v4Imp.imported_scripts, imported_personal_cards: v4Imp.imported_personal_cards, story_count: (store.profile.story_bank || []).length };
+  }
+  if (/^\/api\/v1\/profile\/[^/]+$/.test(path) && method === "GET") return store.profile;
+  if (path === "/api/v1/profile" && method === "PUT") { store.profile = { ...store.profile, ...body, _profileSyncPending: true, _profileLocalUpdatedAtMs: now }; saveStore(store); return store.profile; }
   if (path.startsWith("/api/v1/progress/") && method === "GET") return buildProgressSummary(store);
   if (path === "/api/v1/progress/record" && method === "POST") {
     recordDaily(store, { sentences: Number(body.sentences_delta || 0), patterns: Number(body.patterns_delta || 0), reviews: Number(body.reviews_delta || 0), mocks: Number(body.mocks_delta || 0) });
@@ -317,31 +313,40 @@ export function handleOfflineApiRequest(path, opts = {}) {
     const cards = store.cards.map((c) => ({ ...c, interval_preview: previewFsrsIntervals(c, now) }));
     return { profile_id: store.profile.profile_id, added_from_recent_sessions: 0, deck_count: cards.length, cards };
   }
+  if (path.startsWith("/api/v1/sessions/") && method === "GET") return listOfflineExamSessions(store.sessions);
   if (path === "/api/v1/exams/start" && method === "POST") {
-    const diff = Number(body.initial_difficulty || 5);
-    const qsList = buildOfflineExamQuestionsFromCorpus(getCachedOfflineCorpusPack(), body.selected_surveys || store.profile.selected_surveys, diff, OFFLINE_QUESTIONS, now);
+    const diff = Math.max(1, Math.min(6, Number(body.initial_difficulty || 5)));
+    const surveys = body.selected_surveys || store.profile.selected_surveys;
+    const seed = Number(body.seed_index || now);
+    const qsList = buildOfflineExamQuestionsFromCorpus(getCachedOfflineCorpusPack(), surveys, diff, OFFLINE_QUESTIONS, seed);
     const sid = `off-sess-${now}`;
-    const sess = { session_id: sid, total_questions: qsList.length, questions: qsList, state: { phase: "PLAYING_PROMPT", current_question_no: 1, initial_difficulty: diff, adjusted_difficulty: null, prompt_finished_at_ms: null, replay_used_for_current: false }, current_question: qsList[0], answers: [] };
+    const sess = { session_id: sid, created_at_ms: now, updated_at_ms: now, target_grade: store.profile.target_grade || "IH", selected_surveys: surveys, seed_index: seed, total_questions: qsList.length, questions: qsList, state: { phase: "PLAYING_PROMPT", current_question_no: 1, initial_difficulty: diff, adjusted_difficulty: null, prompt_finished_at_ms: null, replay_used_for_current: false }, current_question: qsList[0], answers: [] };
     store.sessions[sid] = sess; saveStore(store); return sess;
+  }
+  if (/^\/api\/v1\/exams\/[^/]+$/.test(path) && method === "GET") {
+    const sid = path.split("/")[4]; const sess = store.sessions[sid];
+    if (!sess) throw Object.assign(new Error("Offline exam session not found"), { status: 404 });
+    return sess;
   }
   if (path.startsWith("/api/v1/exams/") && path.endsWith("/prompt-finished")) {
     const sid = path.split("/")[4]; const sess = store.sessions[sid];
-    if (sess) { sess.state.phase = "RECORDING"; sess.state.prompt_finished_at_ms = now; saveStore(store); return sess; }
+    if (sess) { sess.state.phase = "RECORDING"; sess.state.prompt_finished_at_ms = now; sess.updated_at_ms = now; saveStore(store); return sess; }
   }
   if (path.startsWith("/api/v1/exams/") && path.endsWith("/replay")) {
     const sid = path.split("/")[4]; const sess = store.sessions[sid];
-    if (sess) { sess.state.replay_used_for_current = true; sess.state.phase = "PLAYING_PROMPT"; saveStore(store); return sess; }
+    if (sess) {
+      const elapsed = sess.state.prompt_finished_at_ms ? now - sess.state.prompt_finished_at_ms : 5001;
+      if (sess.state.replay_used_for_current || elapsed < 0 || elapsed > 5000) return { ...sess, cues: ["BEEP_REPLAY_DENIED"] };
+      sess.state.replay_used_for_current = true; sess.state.phase = "PLAYING_PROMPT"; sess.updated_at_ms = now; saveStore(store); return { ...sess, cues: [] };
+    }
   }
   if (path.startsWith("/api/v1/exams/") && path.endsWith("/q7-gate")) {
     const sid = path.split("/")[4]; const sess = store.sessions[sid];
     if (sess) {
-      const nextDiff = Number(body.new_difficulty || sess.state.initial_difficulty);
-      sess.state.adjusted_difficulty = nextDiff;
-      sess.total_questions = nextDiff <= 2 ? 12 : 15;
-      sess.state.current_question_no = 8;
-      sess.state.phase = "PLAYING_PROMPT";
-      const qsList = sess.questions || OFFLINE_QUESTIONS;
-      sess.current_question = qsList[7] || OFFLINE_QUESTIONS[7];
+      const nextDiff = Math.max(1, Math.min(6, Number(body.new_difficulty || sess.state.initial_difficulty)));
+      const rebuilt = rebuildOfflineQuestionsAfterQ7Gate(getCachedOfflineCorpusPack(), sess.selected_surveys || store.profile.selected_surveys, nextDiff, sess.questions, OFFLINE_QUESTIONS, sess.seed_index || now);
+      sess.state.adjusted_difficulty = nextDiff; sess.questions = rebuilt; sess.total_questions = rebuilt.length;
+      sess.state.current_question_no = 8; sess.state.phase = "PLAYING_PROMPT"; sess.current_question = rebuilt[7] || OFFLINE_QUESTIONS[7]; sess.updated_at_ms = now;
       saveStore(store); return sess;
     }
   }
@@ -351,34 +356,36 @@ export function handleOfflineApiRequest(path, opts = {}) {
     const wc = txt ? txt.split(/\s+/).length : 0;
     const dur = Number(body.duration_s || 0);
     const wpm = dur > 0 && wc > 0 ? Math.round((wc / dur) * 60) : null;
-    const rw = offlineRewrite(txt, body.target_grade);
+    const rw = offlineRewrite(txt);
     const qNo = sess ? sess.state.current_question_no : 1;
     const qsList = sess?.questions || OFFLINE_QUESTIONS;
     const curQ = qsList[qNo - 1] || OFFLINE_QUESTIONS[0];
     const activeMs = Math.max(0, Number(body.active_speech_ms || 0));
     const hasAudio = Boolean(body._has_audio);
-    const rubric = offlineRuleRubric(txt, curQ.expected_tense, curQ.combo_type, body.target_grade || "IH", rw.kHits, now);
+    const rubric = offlineRuleRubric(txt, curQ.expected_tense, curQ.combo_type, body.target_grade || "IH", rw.kHits, now, curQ.combo_role || "");
     const report = {
       question_no: qNo, topic: curQ.topic || "home", engine: "RULE_BASED", model_version: "offline-js-v4", degraded: ["QUALITATIVE_LLM_DISCOURSE"],
       overall_grade_band: null, word_count: wc, wpm, composite_score: rubric.composite,
       question_prompt_en: curQ.prompt_en, question_hint_ko: curQ.prompt_hint_ko,
-      inline_diff: computeInlineWordDiff(txt, rw.step1), target_inline_diff: computeInlineWordDiff(txt, rw.step2),
+      inline_diff: txt ? computeInlineWordDiff(txt, rw.step1) : [], target_inline_diff: txt ? computeInlineWordDiff(txt, rw.step2) : [],
       fluency_metrics: { wpm: wrapMeasuredMetric(wpm, "offline_timer", wpm !== null ? now : null), pauses_over_1s: wrapMeasuredMetric(null, "offline_rule"), filler_count: wrapMeasuredMetric(rubric.fillerCount, "offline_rule", rubric.fillerCount !== null ? now : null), word_match_ratio: wrapMeasuredMetric(null, "offline_rule"), gop: wrapMeasuredMetric(null, "wav2vec2_excluded_v3") },
       fact_rubric: rubric.fact,
-      extracted_expressions: [{ expression: "take a rain check", meaning_ko: "약속을 다음으로 미루다", example_en: "Could we take a rain check on dinner?" }],
+      extracted_expressions: [],
       step1_simple_rewrite: rw.step1, step2_target_rewrite: rw.step2,
     };
     if (sess) {
+      if (sess.state.phase === "COMPLETED") return { ...sess, idempotent_replay: true, audio_retry_required: false };
+      if (body.expected_question_number && Number(body.expected_question_number) !== qNo) throw Object.assign(new Error("Question mismatch"), { status: 409 });
       sess.answers.push({ session_id: sid, question_no: qNo, topic_id: curQ.topic || "home", has_audio: hasAudio, duration_s: dur, active_speech_ms: activeMs, transcript: txt, report });
       if (qNo === 7 && sess.state.adjusted_difficulty === null) {
         sess.state.phase = "Q7_GATE";
-      } else if (qNo >= sess.total_questions) {
+      } else if (qNo >= sess.total_questions || (now - Number(sess.created_at_ms || now)) >= 40 * 60 * 1000) {
         sess.state.phase = "COMPLETED";
       } else {
         sess.state.current_question_no = qNo + 1; sess.state.phase = "PLAYING_PROMPT"; sess.state.replay_used_for_current = false; sess.current_question = qsList[qNo] || OFFLINE_QUESTIONS[qNo];
       }
-      recordDaily(store, { sentences: Math.max(1, wc > 0 || hasAudio ? 2 : 0), mocks: sess.state.phase === "COMPLETED" ? 1 : 0 });
-      saveStore(store);
+      recordDaily(store, { sentences: wc > 0 ? Math.max(1, Math.min(6, Math.round(wc / 12))) : 0, mocks: sess.state.phase === "COMPLETED" ? 1 : 0 });
+      sess.updated_at_ms = now; saveStore(store);
       return { ...sess, audio_retry_required: false, last_answer_report: report };
     }
   }
@@ -432,18 +439,6 @@ export function handleOfflineApiRequest(path, opts = {}) {
   }
   if (path === "/api/v1/presets/surveys") return { gukrul: { topics: store.profile.selected_surveys }, fast10_prompts: OFFLINE_QUESTIONS.slice(1, 4), total_bank_questions: 220 };
   if (path.startsWith("/api/v1/scripts/")) return handleOfflineScriptRequest(path, body, store, saveStore);
-  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/")) return buildOfflineV4Export(store.profile, store.cards, "5.2.1");
-  if (path.endsWith("/import") && path.startsWith("/api/v1/profile/")) {
-    if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
-    let imported = 0;
-    for (const c of (body.cards || []).slice(0, 500)) {
-      if (!c?.expression || !c?.meaning_ko || store.cards.some((x) => x.expression.toLowerCase() === String(c.expression).toLowerCase())) continue;
-      store.cards.push({ card_id: `imp-${Date.now()}-${imported++}`, expression: String(c.expression), meaning_ko: String(c.meaning_ko), example_en: String(c.example_en || ""), source_tag: String(c.source_tag || "IMPORTED"), difficulty: 5, stability: 0, reps: 0, lapses: 0, phase: "new", due_at_ms: Date.now(), last_review_ms: Date.now() });
-    }
-    const v4Imp = applyOfflineV4Import(body);
-    saveStore(store);
-    return { ok: true, schema_version: Number(body.schema_version || 2), profile_id: store.profile.profile_id || getOrCreateProfileId(), imported_cards: imported, imported_scripts: v4Imp.imported_scripts, imported_personal_cards: v4Imp.imported_personal_cards, story_count: (store.profile.story_bank || []).length };
-  }
   if (path === "/api/v1/notices") return { filename: "THIRD_PARTY_NOTICES.md", content: "BrainSpeak v3.2.0 Standalone Mode — ACTFL/LTI 비제휴 독자 Clean-Room SW · BrainDeck FSRS-5 19-param parity." };
   throw new Error("오프라인 자립 모드에서 지원되지 않는 원격 요청입니다.");
 }

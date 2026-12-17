@@ -157,6 +157,8 @@ export async function saveFinalizedRecording({ attemptId, sessionId = "", questi
     const tx = db.transaction("recordings", "readwrite");
     tx.objectStore("recordings").put(rec);
     await txDone(tx);
+    // A-05: Evict in-memory blob once durably persisted to IndexedDB to prevent unbounded RAM growth
+    memoryFallback.recordings.delete(attemptId);
     return { persisted: true };
   } catch (err) {
     return { persisted: false, reason: String(err?.message || "IDB_WRITE_FAILED") };
@@ -195,6 +197,7 @@ export async function enqueueOutboxEntry(entry) {
     profile_id: entry.profileId || "owner_dogfooding",
     fields: entry.fields || {},
     wav_blob: entry.wavBlob || null,
+    target_origin: String(entry.targetOrigin || ""),
     status: "PENDING",
     retries: 0,
     created_at_ms: Date.now(),
