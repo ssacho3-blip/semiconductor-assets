@@ -4,6 +4,8 @@
  * ZERO DOM, ZERO I/O — keeps offline-v4-router.js well under the 450-LOC static gate.
  */
 
+import { splitSentenceBeats } from "./script-schedule-viewmodel.js";
+
 const DAY_MS = 86_400_000;
 const FSRS_W = [
   0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575,
@@ -14,18 +16,10 @@ function hasKorean(text) {
   return /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/.test(String(text || ""));
 }
 
-export function splitBeatsMax12(text) {
-  const sents = String(text || "").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
-  const out = [];
-  for (const s of sents) {
-    const words = s.split(/\s+/);
-    if (words.length <= 12) out.push(s);
-    else {
-      for (let i = 0; i < words.length; i += 12) out.push(words.slice(i, i + 12).join(" "));
-    }
-  }
-  return out;
+export function splitDeliveryBeats(text) {
+  return splitSentenceBeats(text, 30);
 }
+export const splitBeatsMax12 = splitDeliveryBeats;
 
 const GRADE_RANK = { IL: 1, IM1: 2, IM2: 3, IM3: 4, IH: 5, AL: 6 };
 
@@ -212,7 +206,7 @@ export function buildOfflineRichScript({
       ? buildRoleplayScript(comboRole || role, grade, kw, enNote)
       : buildNarrativeByRole(role, grade, kw, enNote, story);
 
-  const beats = splitBeatsMax12(scriptEn);
+  const beats = splitDeliveryBeats(scriptEn);
   return {
     topic_id: String(topicId || "home").trim().toLowerCase(),
     question_role: role,
@@ -225,7 +219,7 @@ export function buildOfflineRichScript({
     pending_ko_note: hasPendingKoNote ? String(customNote).trim().slice(0, 400) : "",
     needs_ai_polish: hasPendingKoNote,
     delivery: {
-      format_version: 2,
+      format_version: 3,
       source_prompt_en: String(promptEn || "").trim(),
       spoken_beats: beats,
       key_expressions: [],

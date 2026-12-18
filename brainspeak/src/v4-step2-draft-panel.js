@@ -323,7 +323,6 @@ export async function previewAndSaveScript(profileId, targetGrade, { topicId, ro
     ? {
         ...preview.delivery,
         source_prompt_en: promptEn || preview.delivery.source_prompt_en || "",
-        ...(byokDraft ? { spoken_beats: naturalScriptEn.split(/(?<=[.!?])\s+/).filter(Boolean) } : {}),
       }
     : null;
   return apiJson(`/api/v1/profile/${profileId}/scripts`, {

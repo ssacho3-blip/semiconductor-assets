@@ -10,7 +10,7 @@ import {
   saveOfflinePracticeLedgerStrict,
 } from "./v4-migration.js";
 import { hasUntranslatedKorean, suggestEnglishChipsForTopic } from "./v4-app-viewmodel.js";
-import { buildOfflineGradeVariants, buildOfflineRichScript, splitBeatsMax12 } from "./offline-script-builder.js";
+import { buildOfflineGradeVariants, buildOfflineRichScript, splitDeliveryBeats } from "./offline-script-builder.js";
 import { canPromoteCriterionToday } from "./script-practice-viewmodel.js";
 
 function makeOfflinePayloadFingerprint(body) {
@@ -159,7 +159,13 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
       natural_script_en: text,
       origin: String(body?.origin || "manual"),
       _syncPending: true,
-      delivery: body?.delivery || { spoken_beats: splitBeatsMax12(text), key_expressions: [], grade_variants: {} },
+      delivery: {
+        key_expressions: [],
+        grade_variants: {},
+        ...(body?.delivery && typeof body.delivery === "object" ? body.delivery : {}),
+        format_version: 3,
+        spoken_beats: splitDeliveryBeats(text),
+      },
       schedule: { fade_level_max: 0, relearning_sessions_completed: 0, last_criterion_ymd: "", last_criterion_at_ms: 0, fsrs_stability: 0, fsrs_difficulty: 5.0, next_review_at_ms: 0 },
       created_at_ms: now,
       updated_at_ms: now,
@@ -193,7 +199,7 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
       if (rawText.length > 4000) throw new Error("SCRIPT_TOO_LONG");
       if (rawText.length < 20) throw new Error("SCRIPT_TOO_SHORT");
       target.natural_script_en = rawText;
-      target.delivery = { ...(target.delivery || {}), spoken_beats: splitBeatsMax12(rawText), grade_variants: {} };
+      target.delivery = { ...(target.delivery || {}), format_version: 3, spoken_beats: splitDeliveryBeats(rawText), grade_variants: {} };
     }
     // Only stamp _serverRevision for server-originated IDs (never fake server confirmation for local-only loc_* IDs!)
     if (target._serverRevision === undefined && !/^(loc_|legacy_local_|imp_)/.test(String(target.script_id || ""))) {

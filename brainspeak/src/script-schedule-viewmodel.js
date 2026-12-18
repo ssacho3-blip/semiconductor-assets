@@ -153,4 +153,181 @@ export function computeDailyRoutineModel(args
   return { dueCards, dueScripts, activeSurveys, uncoveredCount, coverageItems };
 }
 
+const TRAILING_DANGLING_WORDS = new Set([
+  "a", "an", "the", "to", "of", "in", "on", "at", "by", "for", "with", "from",
+  "into", "onto", "after", "before", "about", "over", "under", "through", "during",
+  "my", "our", "your", "his", "her", "their", "its", "this", "that", "these", "those",
+  "me", "us", "him", "them", "you", "it",
+  "is", "are", "was", "were", "be", "been", "being", "am", "have", "has", "had",
+  "do", "does", "did", "can", "could", "will", "would", "should", "may", "might",
+  "make", "makes", "made", "get", "gets", "got", "keep", "keeps", "stay", "feel", "feels", "become",
+  "very", "really", "quite", "too", "so", "and", "or", "but", "as", "not", "cold", "hot",
+]);
+const CLAUSE_CONJUNCTIONS = new Set([
+  "and", "but", "so", "because", "when", "while", "which", "where", "although", "since", "if",
+]);
+const NONTERMINAL_ABBREV_RE = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e)\.$/i;
+const CONTEXT_ABBREV_RE = /\b(?:etc|U\.S|U\.K|a\.m|p\.m)\.$/i;
+const LEADING_OPENER_RE = /^(?:hi|hey|hello|well|sure|okay|ok|oh|yes|no|actually|honestly|excuse\s+me|good\s+(?:morning|afternoon|evening))\b/i;
+
+export function normalizeSpeechText(text        )         {
+  return String(text || "")
+    .replace(/([,;])\s+\/\s+/g, "$1 ")
+    .replace(/\s+\/\s+/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function shouldKeepAbbrevAttached(prevPart        , nextPart        )          {
+  if (NONTERMINAL_ABBREV_RE.test(prevPart)) return true;
+  if (CONTEXT_ABBREV_RE.test(prevPart)) {
+    const nxt = nextPart.replace(/^["'“‘(\[]+/, "");
+    return nxt.length > 0 && /^[a-z0-9]/.test(nxt);
+  }
+  return false;
+}
+
+export function splitRawSentences(scriptEn        )           {
+  const normalized = String(scriptEn || "").replace(/\s+\/\s+/g, " ").replace(/\s+/g, " ").trim();
+  if (!normalized) return [];
+  const rawParts = normalized.split(/(?<=[.!?]["”’)\]])\s+|(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const merged           = [];
+  for (const part of rawParts) {
+    if (merged.length > 0 && shouldKeepAbbrevAttached(merged[merged.length - 1], part)) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]} ${part}`;
+    } else {
+      merged.push(part);
+    }
+  }
+  return merged;
+}
+
+function mergeShortOpeners(sentences                   , maxMergedWords = 24)           {
+  if (sentences.length <= 1) return [...sentences];
+  const first = sentences[0];
+  const firstWords = first.split(/\s+/);
+  if (firstWords.length <= 2 && LEADING_OPENER_RE.test(first)) {
+    const nxt = sentences[1];
+    if (firstWords.length + nxt.split(/\s+/).length <= maxMergedWords) {
+      return [`${first} ${nxt}`, ...sentences.slice(2)];
+    }
+  }
+  return [...sentences];
+}
+
+function isSafeCutBoundary(words                   , absCut        )          {
+  if (absCut <= 0 || absCut >= words.length) return true;
+  const prev = words[absCut - 1];
+  if (/[,;—]$/.test(prev)) return true;
+  const strippedPunct = prev.replace(/[,;:"'“”‘’()]+$/, "");
+  if (/['’]$/.test(prev) || /['’]s$/i.test(strippedPunct)) return false;
+  const tok = prev.toLowerCase().replace(/^[,;:"'“”‘’()]+|[,;:"'“”‘’()]+$/g, "");
+  return !TRAILING_DANGLING_WORDS.has(tok);
+}
+
+function chooseClauseCut(words                   , idx        , limit        )         {
+  const remaining = words.length - idx;
+  if (remaining <= limit) return remaining;
+  let minCut = Math.max(4, Math.floor(limit / 2));
+  const maxCut = remaining >= minCut + 4 ? Math.min(limit, remaining - 4) : Math.min(limit, remaining - 1);
+  if (maxCut < minCut) minCut = Math.max(1, Math.min(minCut, maxCut));
+  const rawTarget = remaining <= limit * 2 ? Math.floor((remaining + 1) / 2) : maxCut;
+  const target = Math.max(minCut, Math.min(maxCut, rawTarget));
+  const pickNearest = (cands          ) =>
+    cands.reduce((a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a), cands[0]);
+
+  const punct           = [];
+  const conj           = [];
+  const safe           = [];
+  for (let c = minCut; c <= maxCut; c += 1) {
+    if (!isSafeCutBoundary(words, idx + c)) continue;
+    safe.push(c);
+    if (/[,;—-]$/.test(words[idx + c - 1])) punct.push(c);
+    if (CLAUSE_CONJUNCTIONS.has(words[idx + c].toLowerCase().replace(/^[,;:]+|[,;:]+$/g, ""))) conj.push(c);
+  }
+  if (punct.length > 0) return pickNearest(punct);
+  if (conj.length > 0) return pickNearest(conj);
+  if (safe.length > 0) return pickNearest(safe);
+  const wideSafe           = [];
+  const wideMax = Math.min(limit, remaining - 1);
+  for (let c = 1; c <= wideMax; c += 1) {
+    if (isSafeCutBoundary(words, idx + c)) wideSafe.push(c);
+  }
+  if (wideSafe.length > 0) return pickNearest(wideSafe);
+  return target;
+}
+
+function insertBreathSlash(sentence        )         {
+  const clean = sentence.trim();
+  if (clean.includes(" / ")) return clean;
+  const words = clean.split(/\s+/);
+  if (words.length < 10) return clean;
+  const mid = Math.floor(words.length / 2);
+  const commas           = [];
+  for (let i = 2; i <= words.length - 4; i += 1) {
+    if (words[i].endsWith(",")) commas.push(i);
+  }
+  if (commas.length > 0) {
+    const best = commas.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a), commas[0]);
+    return `${words.slice(0, best + 1).join(" ")} / ${words.slice(best + 1).join(" ")}`;
+  }
+  const conjs           = [];
+  for (let i = 3; i <= words.length - 4; i += 1) {
+    if (CLAUSE_CONJUNCTIONS.has(words[i].toLowerCase()) && isSafeCutBoundary(words, i)) conjs.push(i);
+  }
+  if (conjs.length > 0) {
+    const best = conjs.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a), conjs[0]);
+    return `${words.slice(0, best).join(" ")} / ${words.slice(best).join(" ")}`;
+  }
+  return clean;
+}
+
+export function splitSentenceBeats(scriptEn        , maxWords = 30)           {
+  const limit = Math.max(8, Math.floor(Number(maxWords) || 30));
+  const sentences = mergeShortOpeners(splitRawSentences(scriptEn));
+  const chunks           = [];
+  for (const sent of sentences) {
+    const words = sent.split(/\s+/).filter(Boolean);
+    if (words.length <= limit) {
+      chunks.push(sent);
+      continue;
+    }
+    let idx = 0;
+    while (idx < words.length) {
+      if (words.length - idx <= limit) {
+        chunks.push(words.slice(idx).join(" "));
+        break;
+      }
+      const cut = chooseClauseCut(words, idx, limit);
+      chunks.push(words.slice(idx, idx + cut).join(" "));
+      idx += cut;
+    }
+  }
+  return chunks.map(insertBreathSlash);
+}
+
+function parseDeliveryFormatVersion(raw         )         {
+  if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 && raw <= 1_000_000_000) return raw;
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    if (/^[0-9]{1,9}$/.test(s)) return Number(s);
+  }
+  return 0;
+}
+
+export function resolvePracticeBeats(script
+
+ )           {
+  const delivery = script?.delivery && typeof script.delivery === "object" ? script.delivery : null;
+  const rawBeats = Array.isArray(delivery?.spoken_beats) ? delivery.spoken_beats : [];
+  const allValidStrings = rawBeats.length > 0 && rawBeats.every((b) => typeof b === "string" && b.trim().length > 0);
+  const ver = parseDeliveryFormatVersion(delivery?.format_version);
+  if (ver >= 3 && allValidStrings) {
+    return (rawBeats            ).map((b) => b.trim());
+  }
+  const rawEn = String(script?.natural_script_en || "").trim();
+  if (rawEn) return splitSentenceBeats(rawEn, 30);
+  return rawBeats.filter((b)              => typeof b === "string" && b.trim().length > 0).map((b) => b.trim());
+}
+
 //# sourceURL=web/src/script-schedule-viewmodel.ts

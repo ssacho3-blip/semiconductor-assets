@@ -11,6 +11,7 @@
  */
 
 import { buildApiUrl, getApiBaseUrl, isNativeAndroidShell, isStaticHostedOrigin } from "./api-client.js";
+import { normalizeSpeechText, splitRawSentences } from "./script-schedule-viewmodel.js";
 import {
   canResolveNeuralAsync,
   getLastVoiceEngine,
@@ -95,13 +96,13 @@ export function stopActiveSpeech(options = {}) {
 
 /**
  * Natural sentence/clause chunking: splits at sentence punctuation (. ! ? ;) first, then commas,
- * and falls back to word count cap (12 words on legacy APK 310; 26 words on APK 400+ with UtteranceProgressListener).
+ * and falls back to word count cap (12 words on legacy APK 310; 40 words on APK 400+ with UtteranceProgressListener).
  */
 export function splitForAndroidChunks(text, maxWords = 12) {
-  const clean = String(text || "").replace(/\s*\/\s*/g, ", ").trim();
+  const clean = normalizeSpeechText(text);
   if (!clean) return [];
-  const clauses = clean
-    .split(/(?<=[.!?;])\s+/)
+  const clauses = splitRawSentences(clean)
+    .flatMap((s) => s.split(/(?<=;)\s+/))
     .flatMap((s) => (s.split(/\s+/).length > maxWords ? s.split(/(?<=,)\s+/) : [s]))
     .map((s) => s.trim())
     .filter(Boolean);
@@ -121,7 +122,7 @@ export function splitForAndroidChunks(text, maxWords = 12) {
 
 function speakOsWithEpoch(text, rate, onDone, epoch) {
   const safeRate = Number.isFinite(rate) ? Math.max(0.6, Math.min(1.4, rate)) : 1.0;
-  const cleanText = String(text || "").trim();
+  const cleanText = normalizeSpeechText(text);
   if (epoch !== playbackEpoch) return;
 
   if (isNativeAndroidShell() && typeof window.BrainSpeakNative.speak === "function") {
@@ -135,7 +136,7 @@ function speakOsWithEpoch(text, rate, onDone, epoch) {
         hasSpeakWithId &&
         typeof window.BrainSpeakNative.stopSpeak === "function" &&
         typeof window.addEventListener === "function";
-      const chunks = splitForAndroidChunks(cleanText, hasSpeakWithId ? 26 : 12);
+      const chunks = splitForAndroidChunks(cleanText, hasSpeakWithId ? 40 : 12);
       setLastVoiceEngine(hasSpeakWithId ? "android_neural_tts" : "android_tts");
 
       const clearNativeListeners = () => {
@@ -157,7 +158,7 @@ function speakOsWithEpoch(text, rate, onDone, epoch) {
           return;
         }
         const chunk = chunks[idx];
-        const estMs = Math.min(12000, Math.max(1200, Math.round((chunk.length * 64) / safeRate)));
+        const estMs = Math.min(36000, Math.max(2000, Math.round((chunk.length * 85) / safeRate)));
         const expectedUtteranceId = `bs_e${epoch}_c${idx}`;
         if (hasNativeEvents) {
           clearNativeListeners();
@@ -188,7 +189,7 @@ function speakOsWithEpoch(text, rate, onDone, epoch) {
           } else {
             speakChunkAt(idx + 1);
           }
-        }, hasNativeEvents ? estMs + 3500 : estMs);
+        }, hasNativeEvents ? Math.min(45000, estMs + 6000) : estMs);
       };
       speakChunkAt(0);
       return;
@@ -217,12 +218,18 @@ function speakOsWithEpoch(text, rate, onDone, epoch) {
     utter.rate = safeRate;
     const voice = pickCleanEnglishVoice();
     if (voice) utter.voice = voice;
+    const durationMs = Math.min(35000, Math.max(4000, Math.round((cleanText.length * 95) / safeRate)));
+    utter.onstart = () => {
+      if (finished || epoch !== playbackEpoch) return;
+      if (activeWatchdogTimer) clearTimeout(activeWatchdogTimer);
+      activeWatchdogTimer = setTimeout(() => finishOnce("TIMEOUT"), durationMs);
+    };
     utter.onend = () => finishOnce("ENDED");
     utter.onerror = () => finishOnce("FAILED");
     window.speechSynthesis.speak(utter);
     const hasVoices = (window.speechSynthesis.getVoices() || []).length > 0;
-    const watchdogMs = hasVoices ? Math.min(18000, Math.max(3200, cleanText.length * 80)) : 350;
-    activeWatchdogTimer = setTimeout(() => finishOnce("TIMEOUT"), watchdogMs);
+    const startupMs = hasVoices ? Math.max(3500, durationMs) : 600;
+    activeWatchdogTimer = setTimeout(() => finishOnce("TIMEOUT"), startupMs);
   } catch {
     finishOnce("FAILED");
   }

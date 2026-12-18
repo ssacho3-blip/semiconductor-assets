@@ -13,7 +13,9 @@ import {
   cycleSpeed,
   isCurrentPlayback,
   isDraftValid,
+  resolvePracticeBeats,
   sortScriptsByRetrievability,
+  splitSentenceBeats,
 } from "./script-schedule-viewmodel.js";
 
 export {
@@ -25,7 +27,9 @@ export {
   cycleSpeed,
   isCurrentPlayback,
   isDraftValid,
+  resolvePracticeBeats,
   sortScriptsByRetrievability,
+  splitSentenceBeats,
 };
 
 function nextBeatInScope(state                     )         {

@@ -7,6 +7,7 @@
  */
 
 import { buildApiUrl, buildAuthHeaders, getApiBaseUrl, isStaticHostedOrigin } from "./api-client.js";
+import { normalizeSpeechText } from "./script-schedule-viewmodel.js";
 import { getCachedTtsBlob, putCachedTtsBlob } from "./tts-cache.js";
 
 const SPRITE_INDEX_URL = "./audio/v4_voice_sprites.json";
@@ -149,7 +150,7 @@ async function fetchBackendNeuralBlob(text, key) {
 }
 
 export async function resolveNeuralAudio(text) {
-  const clean = String(text || "").replace(/\s*\/\s*/g, ", ").trim();
+  const clean = normalizeSpeechText(text);
   if (!clean) return null;
 
   // Tier 1: Pre-baked Kokoro-82M Audio Sprite (0ms, 100% offline)
@@ -175,7 +176,7 @@ export async function prewarmNeuralTexts(texts, shouldContinue = null) {
   let warmed = 0;
   for (const raw of texts.slice(0, 8)) {
     if (typeof shouldContinue === "function" && !shouldContinue()) break;
-    const clean = String(raw || "").replace(/\s*\/\s*/g, ", ").trim();
+    const clean = normalizeSpeechText(raw);
     if (!clean || clean.length < 4) continue;
     const sprite = await lookupVoiceSprite(clean);
     if (typeof shouldContinue === "function" && !shouldContinue()) break;

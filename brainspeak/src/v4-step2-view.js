@@ -6,7 +6,7 @@
 import { apiJson, getSilentCommuteMode, showToast } from "./api-client.js";
 import { MicrophoneRecorder } from "./audio-bridge.js";
 import { prewarmNeuralTexts, speakEnglishText, stopActiveSpeech } from "./speech-playback.js";
-import { createInitialPracticeState, reducePracticeState, sortScriptsByRetrievability } from "./script-practice-viewmodel.js";
+import { createInitialPracticeState, reducePracticeState, resolvePracticeBeats, sortScriptsByRetrievability } from "./script-practice-viewmodel.js";
 import {
   buildStep2TopicOptions,
   mapDrillRoleToStudioRole,
@@ -177,9 +177,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
 
   const openSavedScript = (s) => {
     recordingGen += 1; stopDraftSpeechRecognition(); draftRecording = false; resetVoiceEvidence();
-    const beats = Array.isArray(s.delivery?.spoken_beats) && s.delivery.spoken_beats.length
-      ? s.delivery.spoken_beats
-      : String(s.natural_script_en || "").split(/(?<=[.!?])\s+/).filter(Boolean);
+    const beats = resolvePracticeBeats(s);
     if (state.mode !== "SILENT") prewarmNeuralTexts(beats, () => state.mode !== "SILENT" && isCurrent()).catch(() => {});
     gradeVariants = s.delivery?.grade_variants || null;
     drawerMode = "none";
