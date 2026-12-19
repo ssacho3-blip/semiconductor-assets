@@ -14,6 +14,7 @@ import {
   createStreamingRoleplaySession,
   evaluateStep3Recording,
 } from "./v4-step3-coach.js";
+import { bindStep3MemorizeEvents, buildStep3MemorizeCardHtml, matchScriptForDrill } from "./v4-step3-memorize.js";
 
 export async function mountStep3View(mountEl, ctx) {
   const profileId = ctx.getProfileId();
@@ -22,11 +23,9 @@ export async function mountStep3View(mountEl, ctx) {
   let topicFilter = "";
   let selectedSurveys = [];
   let profileDifficulty = 5, profileTargetGrade = "IH";
-  let corpusTopics = [];
-  let drills = [];
-  let drillsLoaded = false;
-  let idx = 0;
-  let hintOpen = false;
+  let corpusTopics = [], userScripts = [], scriptsLoadError = "";
+  let drills = [], drillsLoaded = false, idx = 0;
+  let memorizeStage = "study", overrideScriptId = "", recordingActiveScript = null;
   let activePhoneQid = null;
   let callSeconds = 0;
   let callTimer = null;
@@ -47,14 +46,12 @@ export async function mountStep3View(mountEl, ctx) {
   let speechListener = null;
   const recorder = new MicrophoneRecorder();
 
+  const cancelActiveTts = () => { ttsPlaying = false; stopActiveSpeech(); };
   const drainTtsQueue = (myCallGen) => {
     if (ttsPlaying || ttsQueue.length === 0 || getSilentCommuteMode() || !isCurrent() || myCallGen !== wsCallGen) return;
     ttsPlaying = true;
     const nextText = ttsQueue.shift();
-    speakEnglishText(nextText, 1.0, () => {
-      ttsPlaying = false;
-      drainTtsQueue(myCallGen);
-    });
+    speakEnglishText(nextText, 1.0, () => { ttsPlaying = false; drainTtsQueue(myCallGen); });
   };
 
   const clearDrillAudio = (keepWs = false) => {
@@ -96,7 +93,7 @@ export async function mountStep3View(mountEl, ctx) {
     drills = Array.isArray(res?.drills) ? res.drills : [];
     drillsLoaded = true;
     idx = 0;
-    hintOpen = false;
+    overrideScriptId = ""; memorizeStage = "study";
     activePhoneQid = null;
     stopCallTimer();
     clearDrillAudio();
@@ -124,6 +121,7 @@ export async function mountStep3View(mountEl, ctx) {
     }
 
     const topicFilterSpec = buildStep3TopicFilterOptions(corpusTopics, selectedSurveys, comboFilter, drills);
+    const scriptMatch = d ? matchScriptForDrill(d, userScripts, overrideScriptId) : { script: null, matchType: "none" };
     mountEl.innerHTML = `
       <section class="v4-card">
         <div class="row-wrap">
@@ -166,31 +164,19 @@ export async function mountStep3View(mountEl, ctx) {
             <button type="button" id="v4DrillRecordBtn" class="btn ${drillRecording ? "btn-crit" : "btn-warn"}">${drillRecording ? "녹음 종료 · 코칭" : "즉석 녹음"}</button>
             <button type="button" id="v4DrillDictateBtn" class="btn">음성 키워드 점검</button>
             <button type="button" id="v4DrillPlayMineBtn" class="btn" ${drillAudioUrl ? "" : "disabled"}>내 답변 듣기</button>
+            <button type="button" id="v4DrillHintBtn" class="btn" ${scriptMatch.script && !drillRecording ? "" : "disabled"}>${memorizeStage === "blind" ? "암기 카드 보기" : "암기 가리기"}</button>
             ${isPhone && !IS_CUSTOMER_EDITION ? `<button type="button" id="v4DrillLiveCallBtn" class="btn btn-primary">${wsSession ? "통화 종료" : "실시간 통화 응답"}</button>` : ""}
-            <button type="button" id="v4DrillHintBtn" class="btn">${hintOpen ? "힌트 닫기" : "힌트 보기"}</button>
-            <button type="button" id="v4DrillToStep2Btn" class="btn">스크립트 만들기</button>
+            ${!scriptMatch.script ? `<button type="button" id="v4DrillToStep2Btn" class="btn">스크립트 만들기</button>` : ""}
             <button type="button" id="v4DrillPrevBtn" class="btn" ${drills.length <= 1 ? "disabled" : ""}>이전 문제</button>
             <button type="button" id="v4DrillNextBtn" class="btn btn-good">다음 문제</button>
           </div>
 
+          ${buildStep3MemorizeCardHtml({ drill: d, match: scriptMatch, userScripts, memorizeStage, scriptsLoadError, recordingBusy: drillRecording })}
           ${coachBusy ? `<div class="muted mt-8">발화 분석 및 AI 코칭 생성 중...</div>` : ""}
-          ${buildStep3CoachResultHtml(coachResult)}
-          ${liveCallLog.length > 0 ? `<div class="v4-card mt-8"><strong>실시간 롤플레이 응답</strong>${liveCallLog.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("")}</div>` : ""}
-
-          ${
-            hintOpen
-              ? `<div class="v4-card">
-                  ${
-                    d.story_hint
-                      ? `<h3>내 스토리 힌트</h3>
-                         <p><strong>${escapeHtml(d.story_hint.title)}</strong> — ${escapeHtml(d.story_hint.personal_anchor_cue)}</p>
-                         <div class="chip-list">${(d.story_hint.keywords || []).map((k) => `<span class="chip-token selected">${escapeHtml(k)}</span>`).join("")}</div>`
-                      : `<h3>추천 키워드</h3>
-                         <div class="chip-list">${(d.keywords || []).map((k) => `<span class="chip-token">${escapeHtml(k)}</span>`).join("")}</div>`
-                  }
-                </div>`
-              : ""
-          }
+          ${memorizeStage === "blind"
+            ? (coachResult ? `<div class="v4-card mt-8"><p class="muted small">블라인드 녹음 코칭이 완료되었습니다. 위 <strong>'1. 원문+뜻'</strong>으로 전환하면 키워드 분석 결과를 확인할 수 있습니다.</p></div>` : "")
+            : buildStep3CoachResultHtml(coachResult)}
+          ${memorizeStage !== "blind" && liveCallLog.length > 0 ? `<div class="v4-card mt-8"><strong>실시간 롤플레이 응답</strong>${liveCallLog.map((t) => `<p class="muted">${escapeHtml(t)}</p>`).join("")}</div>` : ""}
         `
             : drillsLoaded
               ? `<div class="v4-card"><p class="muted">선택하신 서베이 조건에 맞는 연습문제가 없습니다. Step 1에서 서베이 주제를 먼저 선택해 주세요.</p><button type="button" id="v4DrillGoStep1Btn" class="btn btn-primary">Step 1 서베이 선택으로 이동</button></div>`
@@ -221,12 +207,15 @@ export async function mountStep3View(mountEl, ctx) {
       }
       if (d?.prompt_en) speakEnglishText(d.prompt_en, 1.0);
     });
+    mountEl.querySelector("#v4DrillHintBtn")?.addEventListener("click", () => {
+      if (!scriptMatch.script || drillRecording) return;
+      cancelActiveTts(); memorizeStage = memorizeStage === "blind" ? "study" : "blind"; render();
+    });
     mountEl.querySelector("#v4DrillRecordBtn")?.addEventListener("click", async () => {
       if (getSilentCommuteMode()) { showToast("무음 모드에서는 녹음하지 않습니다.", "warn"); return; }
       const myGen = (drillRecGen += 1);
       if (!drillRecording) {
-        stopActiveSpeech();
-        clearDrillAudio(Boolean(wsSession));
+        cancelActiveTts(); clearDrillAudio(Boolean(wsSession)); recordingActiveScript = scriptMatch.script;
         const startGen = (drillRecGen += 1);
         try {
           await recorder.start({ sessionId: `drill_${d?.question_id || idx}`, questionNo: 1, persist: false });
@@ -250,7 +239,8 @@ export async function mountStep3View(mountEl, ctx) {
           coachBusy = Boolean(out?.wavBlob);
           render();
           if (out?.wavBlob) {
-            const res = await evaluateStep3Recording({ wavBlob: out.wavBlob, drill: d, profileId, targetGrade: profileTargetGrade, difficulty: profileDifficulty });
+            const evalScript = recordingActiveScript || scriptMatch.script;
+            const res = await evaluateStep3Recording({ wavBlob: out.wavBlob, drill: d, profileId, targetGrade: profileTargetGrade, difficulty: profileDifficulty, activeScript: evalScript });
             if (!isCurrent() || myGen !== drillRecGen) return;
             coachBusy = false;
             coachResult = res;
@@ -277,14 +267,12 @@ export async function mountStep3View(mountEl, ctx) {
     mountEl.querySelector("#v4DrillDictateBtn")?.addEventListener("click", () => {
       if (getSilentCommuteMode()) { showToast("무음 모드에서는 음성 입력을 실행하지 않습니다.", "warn"); return; }
       const myGen = (drillRecGen += 1);
+      const evalScript = scriptMatch.script;
       const runDictatedCoach = async (tr) => {
-        coachBusy = true;
-        render();
-        const res = await evaluateStep3Recording({ wavBlob: null, transcript: tr, drill: d, profileId, targetGrade: profileTargetGrade, difficulty: profileDifficulty });
+        coachBusy = true; render();
+        const res = await evaluateStep3Recording({ wavBlob: null, transcript: tr, drill: d, profileId, targetGrade: profileTargetGrade, difficulty: profileDifficulty, activeScript: evalScript });
         if (!isCurrent() || myGen !== drillRecGen) return;
-        coachBusy = false;
-        coachResult = res || buildLocalKeywordCoachResult(tr, d);
-        render();
+        coachBusy = false; coachResult = res || buildLocalKeywordCoachResult(tr, d, profileTargetGrade, evalScript); render();
       };
       if (isNativeAndroidShell() && typeof window.BrainSpeakNative?.startNativeSpeechInput === "function") {
         if (speechListener) window.removeEventListener("brainspeak:native-speech-result", speechListener);
@@ -388,61 +376,65 @@ export async function mountStep3View(mountEl, ctx) {
       drillAudioEl = new Audio(drillAudioUrl);
       drillAudioEl.play().catch(() => showToast("녹음 재생에 실패했습니다.", "warn"));
     });
-    mountEl.querySelector("#v4DrillHintBtn")?.addEventListener("click", () => {
-      hintOpen = !hintOpen;
-      render();
-    });
-    mountEl.querySelector("#v4DrillToStep2Btn")?.addEventListener("click", () => {
-      stopCallTimer();
-      clearDrillAudio();
-      stopActiveSpeech();
-      ctx.navigate("step2", {
-        prefillTopic: d?.topic_id || "home",
-        prefillRole: mapDrillRoleToStudioRole(d?.combo_role),
-        prefillPromptEn: d?.prompt_en || "",
-        prefillPromptHintKo: d?.prompt_hint_ko || "",
+    const openScriptInStep2 = (sc) => {
+      stopCallTimer(); clearDrillAudio(); stopActiveSpeech();
+      ctx.navigate("step2", sc ? { openScriptId: sc.script_id } : {
+        prefillTopic: d?.topic_id || "home", prefillRole: mapDrillRoleToStudioRole(d?.combo_role),
+        prefillPromptEn: d?.prompt_en || "", prefillPromptHintKo: d?.prompt_hint_ko || "",
         prefillKeywords: Array.isArray(d?.keywords) ? d.keywords.slice(0, 4) : [],
       });
+    };
+    bindStep3MemorizeEvents(mountEl, {
+      matchedScript: scriptMatch.script,
+      onStageChange: (st) => { if (drillRecording) return; cancelActiveTts(); memorizeStage = st; render(); },
+      onPickScript: (sid) => {
+        if (drillRecording) return;
+        cancelActiveTts(); drillRecGen += 1; coachResult = null; coachBusy = false;
+        overrideScriptId = sid; if (memorizeStage === "blind") memorizeStage = "study"; render();
+      },
+      onPlayScript: (sc) => {
+        if (getSilentCommuteMode()) { showToast("무음 모드 활성화 상태입니다 (오디오 호출 0건).", "warn"); return; }
+        cancelActiveTts(); if (sc?.natural_script_en) speakEnglishText(sc.natural_script_en, 0.95);
+      },
+      onPlayBeat: (beatText) => {
+        if (getSilentCommuteMode()) { showToast("무음 모드 활성화 상태입니다 (오디오 호출 0건).", "warn"); return; }
+        cancelActiveTts(); if (beatText) speakEnglishText(beatText, 0.95);
+      },
+      onOpenInStep2: openScriptInStep2,
+      onStartBlindRecord: () => mountEl.querySelector("#v4DrillRecordBtn")?.click(),
     });
+    mountEl.querySelector("#v4DrillToStep2Btn")?.addEventListener("click", () => openScriptInStep2(scriptMatch.script));
     mountEl.querySelector("#v4DrillPrevBtn")?.addEventListener("click", () => {
-      stopActiveSpeech(); clearDrillAudio();
+      cancelActiveTts(); clearDrillAudio();
       if (drills.length > 0) idx = (idx - 1 + drills.length) % drills.length;
-      hintOpen = false; render();
+      overrideScriptId = ""; memorizeStage = "study"; render();
     });
     mountEl.querySelector("#v4DrillNextBtn")?.addEventListener("click", () => {
-      stopActiveSpeech(); clearDrillAudio();
+      cancelActiveTts(); clearDrillAudio();
       if (drills.length > 0) idx = (idx + 1) % drills.length;
-      hintOpen = false; render();
+      overrideScriptId = ""; memorizeStage = "study"; render();
     });
   };
 
-  const onSilentChanged = (ev) => {
-    if (ev?.detail?.enabled) {
-      stopActiveSpeech();
-      clearDrillAudio();
-      if (isCurrent()) render();
-    }
-  };
+  const onSilentChanged = (ev) => { if (ev?.detail?.enabled) { cancelActiveTts(); clearDrillAudio(); if (isCurrent()) render(); } };
   window.addEventListener("brainspeak:silent-mode-changed", onSilentChanged);
 
-  const [topicsRes, profRes] = await Promise.all([
+  const [topicsRes, profRes, scriptsRes] = await Promise.all([
     apiJson("/api/v1/corpus/topics", {}, profileId).catch(() => ({ topics: [] })),
     apiJson(`/api/v1/profile/${profileId}`, {}, profileId).catch(() => null),
+    apiJson(`/api/v1/profile/${profileId}/scripts`, {}, profileId).catch((err) => { scriptsLoadError = String(err?.message || "LOAD_FAILED"); return null; }),
   ]);
   if (!isCurrent()) {
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
-    return () => { stopCallTimer(); clearDrillAudio(); stopActiveSpeech(); };
+    return () => { stopCallTimer(); clearDrillAudio(); cancelActiveTts(); };
   }
   corpusTopics = Array.isArray(topicsRes?.topics) ? topicsRes.topics : [];
+  if (scriptsRes && Array.isArray(scriptsRes.scripts)) { userScripts = scriptsRes.scripts; }
+  else { scriptsLoadError = scriptsLoadError || "INVALID_SCRIPTS_PAYLOAD"; userScripts = []; }
   selectedSurveys = Array.isArray(profRes?.selected_surveys) ? profRes.selected_surveys : [];
   profileDifficulty = Math.max(1, Math.min(6, Number(profRes?.default_difficulty || 5)));
   profileTargetGrade = String(profRes?.target_grade || "IH").trim().toUpperCase();
   if (profileDifficulty <= 3 && comboFilter === "advanced") comboFilter = "survey";
   await loadDrills();
-  return () => {
-    window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);
-    stopCallTimer();
-    clearDrillAudio();
-    stopActiveSpeech();
-  };
+  return () => { window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged); stopCallTimer(); clearDrillAudio(); cancelActiveTts(); };
 }

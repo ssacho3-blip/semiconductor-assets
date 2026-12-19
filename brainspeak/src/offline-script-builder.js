@@ -21,6 +21,33 @@ export function splitDeliveryBeats(text) {
 }
 export const splitBeatsMax12 = splitDeliveryBeats;
 
+/** Pure parity normalizer matching Python recompute_delivery_json() Zero-Fabricated-Alignment rules. */
+export function normalizeBeatMeaningsKo(rawKo, beats, prevBeats = null, explicitOverride = false, incomingSpokenBeats = null) {
+  if (!Array.isArray(beats) || beats.length === 0) return [];
+  // P1-1 Fail-Closed: only reject an explicit beat_meanings_ko override when paired with conflicting spoken_beats
+  if (explicitOverride && Array.isArray(incomingSpokenBeats) && incomingSpokenBeats.length > 0) {
+    if (incomingSpokenBeats.length !== beats.length) return [];
+    for (let i = 0; i < beats.length; i += 1) {
+      if (String(incomingSpokenBeats[i] || "").trim() !== String(beats[i] || "").trim()) return [];
+    }
+  }
+  if (!explicitOverride && Array.isArray(prevBeats) && prevBeats.length > 0) {
+    if (prevBeats.length !== beats.length) return [];
+    for (let i = 0; i < beats.length; i += 1) {
+      if (String(prevBeats[i] || "").trim() !== String(beats[i] || "").trim()) return [];
+    }
+  }
+  if (!Array.isArray(rawKo) || rawKo.length !== beats.length) return [];
+  const cleaned = [];
+  for (const item of rawKo) {
+    if (typeof item !== "string") return [];
+    const trimmed = item.trim().slice(0, 240);
+    if (!trimmed) return [];
+    cleaned.push(trimmed);
+  }
+  return cleaned;
+}
+
 const GRADE_RANK = { IL: 1, IM1: 2, IM2: 3, IM3: 4, IH: 5, AL: 6 };
 
 function findMatchingStory(pack, topicId, anchor = "", targetGrade = "IH") {

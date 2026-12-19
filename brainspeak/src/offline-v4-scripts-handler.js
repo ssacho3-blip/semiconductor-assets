@@ -10,7 +10,7 @@ import {
   saveOfflinePracticeLedgerStrict,
 } from "./v4-migration.js";
 import { hasUntranslatedKorean, suggestEnglishChipsForTopic } from "./v4-app-viewmodel.js";
-import { buildOfflineGradeVariants, buildOfflineRichScript, splitDeliveryBeats } from "./offline-script-builder.js";
+import { buildOfflineGradeVariants, buildOfflineRichScript, normalizeBeatMeaningsKo, splitDeliveryBeats } from "./offline-script-builder.js";
 import { canPromoteCriterionToday } from "./script-practice-viewmodel.js";
 
 function makeOfflinePayloadFingerprint(body) {
@@ -145,6 +145,11 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
     const text = String(body?.natural_script_en || "").trim();
     const kws = Array.from(new Set((Array.isArray(body?.keywords) ? body.keywords : []).map((k) => String(k).trim()).filter(Boolean))).slice(0, 5);
     const now = Date.now();
+    const nextBeats = splitDeliveryBeats(text);
+    const rawDeliv = body?.delivery && typeof body.delivery === "object" ? body.delivery : {};
+    const safeExprs = Array.isArray(rawDeliv.key_expressions)
+      ? rawDeliv.key_expressions.filter((e) => e && typeof e === "object" && !Array.isArray(e)).slice(0, 3)
+      : [];
     const created = {
       script_id: sid,
       revision: 1,
@@ -160,11 +165,14 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
       origin: String(body?.origin || "manual"),
       _syncPending: true,
       delivery: {
-        key_expressions: [],
-        grade_variants: {},
-        ...(body?.delivery && typeof body.delivery === "object" ? body.delivery : {}),
         format_version: 3,
-        spoken_beats: splitDeliveryBeats(text),
+        source_prompt_en: typeof rawDeliv.source_prompt_en === "string" ? rawDeliv.source_prompt_en.trim().slice(0, 400) : "",
+        delivery_tip_ko: typeof rawDeliv.delivery_tip_ko === "string" ? rawDeliv.delivery_tip_ko.trim().slice(0, 200) : "",
+        key_expressions: safeExprs,
+        grade_variants: {},
+        spoken_beats: nextBeats,
+        closing_line_en: nextBeats[nextBeats.length - 1] || "",
+        beat_meanings_ko: normalizeBeatMeaningsKo(rawDeliv.beat_meanings_ko, nextBeats, null, true, rawDeliv.spoken_beats),
       },
       schedule: { fade_level_max: 0, relearning_sessions_completed: 0, last_criterion_ymd: "", last_criterion_at_ms: 0, fsrs_stability: 0, fsrs_difficulty: 5.0, next_review_at_ms: 0 },
       created_at_ms: now,
@@ -194,12 +202,29 @@ export async function handleOfflineScriptRoutes({ sub, method, body, headers, qs
     if (body?.title !== undefined) target.title = String(body.title).trim().slice(0, 120) || target.title;
     if (body?.personal_anchor_cue !== undefined) target.personal_anchor_cue = String(body.personal_anchor_cue).trim().slice(0, 120) || target.personal_anchor_cue;
     if (Array.isArray(body?.keywords) && body.keywords.length >= 3) target.keywords = body.keywords.map((k) => String(k).trim()).filter(Boolean).slice(0, 5);
+    const prevBeats = Array.isArray(target.delivery?.spoken_beats) ? target.delivery.spoken_beats : null;
     if (body?.natural_script_en !== undefined) {
       const rawText = String(body.natural_script_en).trim();
       if (rawText.length > 4000) throw new Error("SCRIPT_TOO_LONG");
       if (rawText.length < 20) throw new Error("SCRIPT_TOO_SHORT");
       target.natural_script_en = rawText;
-      target.delivery = { ...(target.delivery || {}), format_version: 3, spoken_beats: splitDeliveryBeats(rawText), grade_variants: {} };
+    }
+    const patchDeliv = body?.delivery && typeof body.delivery === "object" && !Array.isArray(body.delivery) ? body.delivery : null;
+    if (body?.natural_script_en !== undefined || patchDeliv) {
+      const nextBeats = splitDeliveryBeats(target.natural_script_en);
+      const merged = { ...(target.delivery || {}), format_version: 3, spoken_beats: nextBeats, grade_variants: {} };
+      if (patchDeliv) {
+        if (typeof patchDeliv.source_prompt_en === "string") merged.source_prompt_en = patchDeliv.source_prompt_en.trim().slice(0, 400);
+        if (typeof patchDeliv.delivery_tip_ko === "string") merged.delivery_tip_ko = patchDeliv.delivery_tip_ko.trim().slice(0, 200);
+        if (Array.isArray(patchDeliv.key_expressions) && patchDeliv.key_expressions.every((e) => e && typeof e === "object" && !Array.isArray(e))) {
+          merged.key_expressions = patchDeliv.key_expressions.slice(0, 3);
+        }
+      }
+      const hasOverrideKo = Boolean(patchDeliv && Object.prototype.hasOwnProperty.call(patchDeliv, "beat_meanings_ko"));
+      const rawKo = hasOverrideKo ? patchDeliv.beat_meanings_ko : merged.beat_meanings_ko;
+      merged.closing_line_en = nextBeats[nextBeats.length - 1] || "";
+      merged.beat_meanings_ko = normalizeBeatMeaningsKo(rawKo, nextBeats, prevBeats, hasOverrideKo, patchDeliv?.spoken_beats);
+      target.delivery = merged;
     }
     // Only stamp _serverRevision for server-originated IDs (never fake server confirmation for local-only loc_* IDs!)
     if (target._serverRevision === undefined && !/^(loc_|legacy_local_|imp_)/.test(String(target.script_id || ""))) {

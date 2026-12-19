@@ -16,13 +16,22 @@ import { generateByokDrillCoach, isByokActive } from "./byok-ai-client.js";
 import { getOrCreateProfileId } from "./edition-config.js";
 import { buildProsodyOverlayHtml } from "./v4-prosody-chart.js";
 
-export function buildLocalKeywordCoachResult(transcript, drill, targetGrade = "IH") {
+export function resolveEffectiveStep3Keywords(drill, activeScript = null) {
+  if (activeScript && Array.isArray(activeScript.keywords)) {
+    const sKws = activeScript.keywords.map((k) => String(k || "").trim()).filter(Boolean);
+    if (sKws.length > 0) return sKws;
+  }
+  if (Array.isArray(drill?.story_hint?.keywords) && drill.story_hint.keywords.length > 0) {
+    return drill.story_hint.keywords;
+  }
+  return Array.isArray(drill?.keywords) ? drill.keywords : [];
+}
+
+export function buildLocalKeywordCoachResult(transcript, drill, targetGrade = "IH", activeScript = null) {
   const clean = String(transcript || "").trim();
   const tg = String(targetGrade || "IH").trim().toUpperCase();
   const isBasic = tg === "IL" || tg === "IM1";
-  const kws = Array.isArray(drill?.story_hint?.keywords) && drill.story_hint.keywords.length > 0
-    ? drill.story_hint.keywords
-    : (Array.isArray(drill?.keywords) ? drill.keywords : []);
+  const kws = resolveEffectiveStep3Keywords(drill, activeScript);
   const low = clean.toLowerCase();
   const matched = kws.filter((k) => String(k).trim() && low.includes(String(k).toLowerCase()));
   const missed = kws.filter((k) => String(k).trim() && !low.includes(String(k).toLowerCase()));
@@ -55,7 +64,8 @@ export function buildLocalKeywordCoachResult(transcript, drill, targetGrade = "I
   };
 }
 
-export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, profileId, targetGrade = "", difficulty = 0 }) {
+export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, profileId, targetGrade = "", difficulty = 0, activeScript = null }) {
+  const kws = resolveEffectiveStep3Keywords(drill, activeScript);
   const canCallServer = !(isStaticHostedOrigin() && !getApiBaseUrl()) && !isOfflineFallbackActive();
   if (!canCallServer) {
     if (!String(transcript || "").trim() && wavBlob) {
@@ -64,12 +74,12 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
         transcript: "",
         word_count: 0,
         keyword_hits: [],
-        keyword_missed: Array.isArray(drill?.keywords) ? drill.keywords.slice(0, 4) : [],
+        keyword_missed: kws.slice(0, 5),
         tip_ko: "오프라인 모드에서는 녹음 파일 자동 전사(STT)가 불가합니다. 녹음 재생으로 자가 점검하거나 '음성 키워드 점검'을 이용해 주세요.",
         suggested_expression: null,
       };
     }
-    const localRes = buildLocalKeywordCoachResult(transcript, drill, targetGrade);
+    const localRes = buildLocalKeywordCoachResult(transcript, drill, targetGrade, activeScript);
     if (isByokActive() && localRes.transcript) {
       const byok = await generateByokDrillCoach({
         promptEn: drill?.prompt_en || "",
@@ -89,9 +99,6 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
     }
     return localRes;
   }
-  const kws = Array.isArray(drill?.story_hint?.keywords) && drill.story_hint.keywords.length > 0
-    ? drill.story_hint.keywords
-    : (Array.isArray(drill?.keywords) ? drill.keywords : []);
   const fd = new FormData();
   if (wavBlob) fd.append("audio", wavBlob, `step3_${Date.now()}.wav`);
   if (transcript) fd.append("transcript", transcript);
@@ -100,6 +107,8 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
   fd.append("prompt_en", String(drill?.prompt_en || ""));
   fd.append("combo_role", String(drill?.combo_role || ""));
   fd.append("target_keywords", JSON.stringify(kws));
+  if (activeScript?.script_id) fd.append("script_id", String(activeScript.script_id));
+  if (activeScript?.revision) fd.append("script_revision", String(activeScript.revision));
   fd.append("profile_id", String(profileId || getOrCreateProfileId()));
   if (difficulty) fd.append("difficulty", String(difficulty));
   if (targetGrade) fd.append("target_grade", String(targetGrade));
@@ -109,7 +118,7 @@ export async function evaluateStep3Recording({ wavBlob, transcript = "", drill, 
   } catch {
     // Graceful honest RULE_BASED fallback
   }
-  return buildLocalKeywordCoachResult(transcript, drill, targetGrade);
+  return buildLocalKeywordCoachResult(transcript, drill, targetGrade, activeScript);
 }
 
 export function buildStep3CoachResultHtml(res) {

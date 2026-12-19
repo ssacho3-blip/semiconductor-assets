@@ -20,6 +20,7 @@ import { bindStep2DraftEvents, buildStep2DraftLibraryHtml, createQuickQ1Script, 
 import { renderStep2Drawer } from "./v4-step2-drawers.js";
 import { measureWavActiveSpeechMs, renderStep2PracticePanel } from "./v4-step2-practice-panel.js";
 import { buildDailyRoutineBannerHtml, partitionScriptsBySurveyScope, runStep2VoiceAiCheck } from "./v4-step2-voice-coach.js";
+import { resolveBeatMeaningsKo } from "./v4-step3-memorize.js";
 
 const EMPTY_EVIDENCE = () => ({ recording: false, durationMs: 0, activeSpeechMs: 0, playbackDone: false, keywordsChecked: false, hasBlob: false, aiCheck: null });
 
@@ -28,7 +29,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   const isCurrent = () => (typeof ctx.isCurrentRoute === "function" ? ctx.isCurrentRoute() : true);
   let profileTargetGrade = "IH", profileDifficulty = 5, scripts = [], personalCards = [], drawerMode = "none", bedtimeOnly = false;
   let selectedSurveys = [], corpusTopics = [], topicDrills = [], visibleQuestionCount = 2, selectedQuestionId = "";
-  let libraryLimit = 10, libScope = "survey", libTopicFilter = "", drillFetchGen = 0, draftRecording = false, drillsLoadState = "loading", loadedDrillsTopicId = "";
+  let libraryLimit = 10, libScope = "survey", libTopicFilter = "", scriptsLoadError = "", drillFetchGen = 0, draftRecording = false, drillsLoadState = "loading", loadedDrillsTopicId = "";
   let gradeVariants = null, restTimer = null, restGen = 0, shadowGapTimer = null, recTickTimer = null, recStartMs = 0, q1InFlight = false;
   let lastRecordedUrl = null, activeSelfAudio = null, recordingGen = 0, compareTimer = null, compareGen = 0, recordInitInFlight = false;
   const fsrsState = { mode: "", reviewIdx: 0, revealed: false, editingCardId: null };
@@ -87,24 +88,28 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   };
 
   const refreshLists = async () => {
+    let scErr = "";
     const [pRes, sRes, cRes, tRes] = await Promise.all([
       apiJson(`/api/v1/profile/${profileId}`, {}, profileId).catch(() => null),
-      apiJson(`/api/v1/profile/${profileId}/scripts`, {}, profileId).catch(() => ({ scripts: [] })),
-      apiJson(`/api/v1/profile/${profileId}/personal-cards`, {}, profileId).catch(() => ({ cards: [] })),
-      apiJson("/api/v1/corpus/topics", {}, profileId).catch(() => ({ topics: [] })),
+      apiJson(`/api/v1/profile/${profileId}/scripts`, {}, profileId).catch((err) => { scErr = String(err?.message || "SYNC_FAILED"); return null; }),
+      apiJson(`/api/v1/profile/${profileId}/personal-cards`, {}, profileId).catch(() => null),
+      apiJson("/api/v1/corpus/topics", {}, profileId).catch(() => null),
     ]);
     if (!isCurrent()) return;
     if (pRes?.target_grade) profileTargetGrade = String(pRes.target_grade);
     if (Number(pRes?.default_difficulty) >= 1) profileDifficulty = Number(pRes.default_difficulty);
-    selectedSurveys = Array.isArray(pRes?.selected_surveys) ? pRes.selected_surveys : [];
-    corpusTopics = Array.isArray(tRes?.topics) ? tRes.topics : [];
+    if (Array.isArray(pRes?.selected_surveys)) selectedSurveys = pRes.selected_surveys;
+    if (Array.isArray(tRes?.topics)) corpusTopics = tRes.topics;
     const topicOpts = buildStep2TopicOptions(selectedSurveys, corpusTopics, prefillContext?.topicId);
     if (!topicOpts.some((t) => t.id === state.draft.topicId) && topicOpts.length > 0) {
       state = { ...state, draft: { ...state.draft, topicId: topicOpts[0].id } };
     }
-    scripts = sortScriptsByRetrievability(Array.isArray(sRes?.scripts) ? sRes.scripts : [], Date.now());
-    personalCards = Array.isArray(cRes?.cards) ? cRes.cards : [];
-    await loadTopicDrills(state.draft.topicId, false);
+    scriptsLoadError = scErr;
+    if (Array.isArray(sRes?.scripts)) scripts = sortScriptsByRetrievability(sRes.scripts, Date.now());
+    else if (scErr) showToast("스크립트 목록을 불러오지 못했습니다. 서버 연결을 확인해 주세요.", "warn");
+    if (Array.isArray(cRes?.cards)) personalCards = cRes.cards;
+    // Lazy-load draft topic drills when jumping directly into a saved script via openScriptId
+    if (!opts.openScriptId) await loadTopicDrills(state.draft.topicId, false);
   };
 
   const runEffects = (effects) => {
@@ -187,6 +192,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
         id: s.script_id, revision: Number(s.revision || 1), topicId: s.topic_id || "home", title: s.title,
         personalAnchorCue: s.personal_anchor_cue || s.title, targetGrade: s.target_grade || profileTargetGrade,
         keywords: Array.isArray(s.keywords) ? s.keywords : [], beats, naturalScriptEn: s.natural_script_en || "",
+        beatMeaningsKo: resolveBeatMeaningsKo(s, beats),
         sourcePromptEn: String(s.delivery?.source_prompt_en || "").trim(),
         keyExpressions: Array.isArray(s.delivery?.key_expressions) ? s.delivery.key_expressions : [],
         deliveryTipKo: String(s.delivery?.delivery_tip_ko || "").trim(),
@@ -348,7 +354,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
     const routineHtml = buildDailyRoutineBannerHtml({ scripts, personalCards, selectedSurveys, targetGrade: profileTargetGrade });
     mountEl.innerHTML = routineHtml + buildStep2DraftLibraryHtml({
       state, profileTargetGrade, scripts, scopedScripts: part.scopedList, surveyScriptsCount: part.surveyScripts.length, extraScriptsCount: part.extraScripts.length, libScope: part.effectiveScope,
-      visibleScripts, bedtimeOnly, personalCards, topicOptions, prefillContext, questionPicker, drillsLoadState, selectedQuestionId, recommendedKeywords, draftRecording, libraryLimit, libTopicFilter,
+      visibleScripts, bedtimeOnly, personalCards, topicOptions, prefillContext, questionPicker, drillsLoadState, selectedQuestionId, recommendedKeywords, draftRecording, libraryLimit, libTopicFilter, scriptsLoadError,
     });
     mountEl.querySelector("#v5RoutineFsrsBtn")?.addEventListener("click", () => { syncDraftInputs(); fsrsState.mode = "review"; fsrsState.revealed = false; drawerMode = "fsrs"; render(); });
     mountEl.querySelector("#v5RoutineScriptBtn")?.addEventListener("click", (ev) => { const found = scripts.find((s) => s.script_id === ev.currentTarget.dataset.routineSid); if (found) openSavedScript(found); });
@@ -370,7 +376,7 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
         state = { ...state, draft: { ...state.draft, topicId: nextId, questionRole: nextRole, keywords: nextKws } };
         visibleQuestionCount = 2; selectedQuestionId = "";
         if (switchingFromPrefill) prefillContext = null;
-        loadTopicDrills(nextId, true).catch(() => {});
+        loadTopicDrills(nextId, true).catch(() => {}); render();
       },
       onRoleChange: (nextRole) => { syncDraftInputs(); state = { ...state, draft: { ...state.draft, questionRole: nextRole } }; visibleQuestionCount = 2; selectedQuestionId = ""; render(); },
       onMoreQuestions: () => { syncDraftInputs(); visibleQuestionCount += 2; render(); },
@@ -429,7 +435,9 @@ export async function mountStep2View(mountEl, ctx, opts = {}) {
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("brainspeak:silent-mode-changed", onSilentChanged);
   await refreshLists();
-  render();
+  const initialOpen = opts.openScriptId ? scripts.find((s) => s.script_id === opts.openScriptId) : null;
+  if (initialOpen && isCurrent()) openSavedScript(initialOpen);
+  else { if (opts.openScriptId && isCurrent()) showToast("해당 스크립트를 찾지 못해 목록으로 이동했습니다.", "warn"); render(); }
   return () => {
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener("brainspeak:silent-mode-changed", onSilentChanged);

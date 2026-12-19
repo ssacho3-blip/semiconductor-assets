@@ -60,7 +60,7 @@ async function refreshCapabilitiesFooter() {
   if (!el) return;
   try {
     const capRes = await negotiateCapabilities(PROFILE_ID);
-    const ver = capRes?.version || "5.2.3";
+    const ver = capRes?.version || "5.2.6";
     if (IS_CUSTOMER_EDITION) {
       el.textContent = isByokActive() ? `v${ver} · BYOK AI` : `v${ver} · 온디바이스`;
       return;
@@ -68,7 +68,7 @@ async function refreshCapabilitiesFooter() {
     const isOffline = capRes?.offline_standalone === true || capRes?.capabilities?.sync?.mode === "local_idb_outbox_queued";
     el.textContent = isOffline ? `v${ver} · 오프라인` : `v${ver} · 서버 연결됨`;
   } catch {
-    el.textContent = IS_CUSTOMER_EDITION ? "v5.2.3 · 온디바이스" : "v5.2.3 · 오프라인";
+    el.textContent = IS_CUSTOMER_EDITION ? "v5.2.6 · 온디바이스" : "v5.2.6 · 오프라인";
   }
 }
 
@@ -264,7 +264,10 @@ async function bootstrap() {
     refreshCapabilitiesFooter()
       .then(() => pullFullProfileFromServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
       .then(() => syncPendingOfflineChangesToServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
-      .catch(() => {});
+      .catch((err) => {
+        console.warn("[BrainSpeak] online sync failed:", err?.message || err);
+        if (!isOfflineFallbackActive()) showToast("서버 동기화에 실패했습니다. 잠시 후 다시 시도해 주세요.", "warn");
+      });
     flushPendingOutbox(PROFILE_ID).catch(() => {});
   });
 
@@ -307,7 +310,10 @@ async function bootstrap() {
   refreshCapabilitiesFooter()
     .then(() => pullFullProfileFromServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
     .then(() => syncPendingOfflineChangesToServer(PROFILE_ID, apiJson, isOfflineFallbackActive))
-    .catch(() => {});
+    .catch((err) => {
+      console.warn("[BrainSpeak] startup sync failed:", err?.message || err);
+      if (!isOfflineFallbackActive()) showToast("초기 서버 동기화에 실패했습니다. 설정에서 서버 연결을 확인해 주세요.", "warn");
+    });
   flushPendingOutbox(PROFILE_ID).catch(() => {});
   recoverInterruptedRecordingIfAny()
     .then((recovered) => {

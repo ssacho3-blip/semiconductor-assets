@@ -225,6 +225,8 @@ input[type="text"], input[type="date"], select {
   cursor: pointer;
 }
 .chip-token.selected { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.chip-token.readonly { cursor: default; }
+.btn-accent { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
 
 .survey-summary-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 12px; }
 .survey-sections { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
@@ -265,7 +267,10 @@ input[type="text"], input[type="date"], select {
 .badge-accent { background: var(--accent-soft); color: var(--accent); }
 .badge-good { background: var(--good-soft); color: var(--good); }
 .badge-warn { background: var(--warn-soft); color: var(--warn); }
-.badge-crit { background: rgba(239, 68, 68, 0.16); color: #ef4444; }
+.badge-crit { background: var(--crit-soft); color: var(--crit); }
+.beat-para { margin: 0 0 10px; line-height: 1.7; }
+.mem-beat-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--border); }
+.mem-beat-text { flex: 1 1 auto; min-width: 0; }
 .active-beat-line { color: var(--ink); font-weight: 700; margin: 0 0 8px; }
 [contenteditable="true"].beat-stage { font-size: 15px; line-height: 1.65; min-height: 120px; background: var(--surface); }
 
@@ -282,7 +287,11 @@ input[type="text"], input[type="date"], select {
 .word-tok { cursor: pointer; padding: 1px 2px; border-radius: 4px; }
 .word-tok:hover, .word-tok.selected { background: var(--accent-soft); color: var(--accent); }
 .word-tok.stress { font-weight: 800; }
-.word-tok.kw { background: var(--warn-soft); border-bottom: 2px solid var(--warn); font-weight: 800; }
+.word-tok.kw { background: var(--warn-soft); color: var(--ink); border-bottom: 2px solid var(--warn); font-weight: 800; }
+[data-theme="dark"] .word-tok.kw { color: #fef3c7; }
+.word-tok.readonly { cursor: default; }
+.word-tok.readonly:hover { background: var(--warn-soft); color: var(--ink); }
+[data-theme="dark"] .word-tok.readonly:hover { color: #fef3c7; }
 .word-tok.cloze { color: transparent; border-bottom: 2px dashed var(--ink-2); user-select: none; }
 .breath-slash { color: var(--accent); font-weight: 800; margin: 0 5px; }
 
@@ -388,7 +397,10 @@ input[type="text"], input[type="date"], select {
 .mt-6 { margin-top: 6px; }
 .mb-6 { margin-bottom: 6px; }
 .small { font-size: 12px; }
-.small-btn { font-size: 12px; padding: 5px 10px; }
+.small-btn { font-size: 12.5px; padding: 7px 11px; min-height: 36px; }
+@media (max-width: 760px) {
+  .small-btn { min-height: 44px; padding: 10px 12px; }
+}
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-block; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); font-size: 11.5px; font-weight: 600; color: var(--ink-2); }

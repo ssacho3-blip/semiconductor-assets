@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "bundle_version_code": 523,
-  "bundle_version_name": "5.2.3",
+  "bundle_version_code": 526,
+  "bundle_version_name": "5.2.6",
   "min_apk_version_code": 310,
-  "manifest_sha256": "b33f7835d77ad9a5614902c1066dd546708cb4a83e4168c6d2ded29b345ae4d4",
+  "manifest_sha256": "f9c36b05fd1dd6eb575b06d33a3e91abef74fdff44f3b2e61304de8b76c735c3",
   "files": {
     "audio/fast10_q1_survey_desc.mp3": {
       "sha256": "e2281b60232ee70909e1553ebc3e8c315a197fd4d50eccf543b8c7d9aea60350",
@@ -78,7 +78,7 @@
       "bytes": 60040
     },
     "index.html": {
-      "sha256": "1ee72b2e47963840344878d9af0f2daf5ebd09b3b12a77ceb0d7ea3ec59dfc0d",
+      "sha256": "bd01857362557783be7bafba3ee0e5297d3cf695cd8830ff4b43bad31bdb929c",
       "bytes": 3078
     },
     "manifest.webmanifest": {
@@ -90,8 +90,8 @@
       "bytes": 19607
     },
     "src/app.js": {
-      "sha256": "eadfc43a659eb415312906583ad6cf9ec5becd3788b4db26bcaf8ea74f974c50",
-      "bytes": 11808
+      "sha256": "d64ce5236a863005d3fad61a69fa27b89cfbf5d64e23ca7aea00075f39d53b13",
+      "bytes": 12282
     },
     "src/audio-bridge.js": {
       "sha256": "56f8a7f730a0a88aaab49aa6104071e73a814073faf83d4ba4b05d74aa84a5f7",
@@ -126,7 +126,7 @@
       "bytes": 11957
     },
     "src/offline-core.js": {
-      "sha256": "2ccf85f95153323491634240eb287d2d2bcb43b614aa77cca717d4e0112c3c4e",
+      "sha256": "6abfdb0615f00dfff8a9c74044e3f1dfb76b38c751be1699a82b8778f3bc5f2e",
       "bytes": 35110
     },
     "src/offline-exam-helper.js": {
@@ -134,8 +134,8 @@
       "bytes": 20907
     },
     "src/offline-script-builder.js": {
-      "sha256": "1be17f9516ed751fa6d69c570e4e1b80ba469d0b20176daf2c43b8d9a8ba8548",
-      "bytes": 15775
+      "sha256": "e17f58e67a562a2ab4abc5a0332966b58a3c1f52eed209177f6c699616634b3b",
+      "bytes": 17084
     },
     "src/offline-script-fallback.js": {
       "sha256": "2cfb2e492172ea38ae2170579763f74b9d436b7cf137549cc036aa85cb3c9fb6",
@@ -150,8 +150,8 @@
       "bytes": 7492
     },
     "src/offline-v4-scripts-handler.js": {
-      "sha256": "edcb3ef645d275d2eb9c90585e7aaa6f67fb97988e2f4adc3c97272cb14b9ed5",
-      "bytes": 15170
+      "sha256": "21a054c38ccdda58c20847f8a36ba5e91ca3b32eb3d51331fc0085f9719529d2",
+      "bytes": 17198
     },
     "src/practice-tokenizer.js": {
       "sha256": "d3dcff903b406dafef6879098eb51bf1807fd6226dca33fba00b1051e70ee48a",
@@ -206,7 +206,7 @@
       "bytes": 3943
     },
     "src/v4-settings-drawer.js": {
-      "sha256": "9effffc00f1b18f78cc017b86c239acc5cb7e4ae297271772ba0c6eb695b4cf8",
+      "sha256": "1dc7af5269cdb684b3cf7422c88823e911ce3c799d8ae231b3e57745af6a5c95",
       "bytes": 22027
     },
     "src/v4-step1-view.js": {
@@ -214,32 +214,36 @@
       "bytes": 21484
     },
     "src/v4-step2-draft-panel.js": {
-      "sha256": "ad699150a13ff3f9873d7553d20b2d81d273c1215f6a8fdf40e151d271d65cb3",
-      "bytes": 22328
+      "sha256": "21048824b36e0176167015b57e72ff40476ceacfaa50245aaec7e71468827812",
+      "bytes": 22732
     },
     "src/v4-step2-drawers.js": {
       "sha256": "8cc7b911e21557790b8e43810da4b9abb4a99ccece473cc5f723a6f63b107e47",
       "bytes": 17516
     },
     "src/v4-step2-practice-panel.js": {
-      "sha256": "560742029ec93121921c6d8dccec930199a4d554c54e7fd67626a20dcec26712",
-      "bytes": 17305
+      "sha256": "58ddb913df49020bdca069d484d4da46f48440fc57a32ca8ae31c3f055820d29",
+      "bytes": 18400
     },
     "src/v4-step2-view.js": {
-      "sha256": "c4776b389d1e84cd2e5bdbddc8aa26a01cf4bef44b956feaff2d8ba6f8f353c4",
-      "bytes": 28921
+      "sha256": "d77acedb92b6135d64938e669bdcffa785c51474dc6a87cd73ee30eb28cbfbb3",
+      "bytes": 29721
     },
     "src/v4-step2-voice-coach.js": {
-      "sha256": "3cf7284f29231b0b83a0431759bd2252132e5b38cfd7828c69549b30bd672ae8",
-      "bytes": 6894
+      "sha256": "d58bd162c6c217b1176e0f866d37af0cf48876df4f7573e4088af81992b7b9a8",
+      "bytes": 6759
     },
     "src/v4-step3-coach.js": {
-      "sha256": "86f0fd215ced131ae61b82c90be7012970bd08ec4b30fb92d0fe96704aabb8a9",
-      "bytes": 9245
+      "sha256": "986e416e6707d0c55fe0d0bd474d7112f952bfaede2f3794321210a04a62a6b8",
+      "bytes": 9665
+    },
+    "src/v4-step3-memorize.js": {
+      "sha256": "99811ecad784ee398c06ae1bfc5207cc310ac41adfc5219d5645b313038db393",
+      "bytes": 14988
     },
     "src/v4-step3-view.js": {
-      "sha256": "a6f815af7288c2ebc14400748c910917f570f47b9237861d254b2ac120d00b7b",
-      "bytes": 21002
+      "sha256": "de89ef31ec6e30729cafd78d1a76ed2c405933cffdf4e1ebeb226ab8a9b52a18",
+      "bytes": 23145
     },
     "src/v4-step4-history-panel.js": {
       "sha256": "290f09e35bc4861fa29c4b93ed1f801be7b609788421033a6afb69659252d26a",
@@ -258,20 +262,20 @@
       "bytes": 13244
     },
     "src/v4-sync-backup.js": {
-      "sha256": "8523bee9ec9f89829d7ea25e83cde91ea5034e0f217c8d475a8fa4be27b4351d",
-      "bytes": 21016
+      "sha256": "6e149fcee0e05f21b5ac1f5dd6479454b4c634d0df4e44622fbb7da6c77a2880",
+      "bytes": 21721
     },
     "styles/v4-workbench.css": {
-      "sha256": "0e3412deb16354fdfef428d7c879f52f7ff1289e7f24fc00e8c8672976dc1c28",
-      "bytes": 12950
+      "sha256": "b340ea3552acc309706669d269c8acd53097f3e20f9ce606e96b6d624f5bc002",
+      "bytes": 13723
     },
     "styles.css": {
       "sha256": "69d21387072996636869fc28763c9d8acd2d93863295e6695487ec2c0739130e",
       "bytes": 35888
     },
     "sw.js": {
-      "sha256": "025924e9bde764dfb7c208799e315e6dddc04e8cbdd08ae1388f421289b24240",
-      "bytes": 3716
+      "sha256": "8a03f1e6b1afea5f366f73e93a3353061674077a02d1b6d416a34300b0291a71",
+      "bytes": 3748
     },
     "THIRD_PARTY_NOTICES.md": {
       "sha256": "c2da07ab054841ee26f08929b12779c45845b6fc8eb60b2b006dd6785f9faf3d",
@@ -279,6 +283,6 @@
     }
   },
   "manifest_sig_alg": "SHA256withECDSA",
-  "manifest_sig_ecdsa_p256": "MEYCIQDMtC31nvgyETKxguK2g4ETiboJsEdLe85c0sxWtrGXWQIhAJRNkDVLEef5onTCWcG/jawbfCUHPZE6+pY5MAAX2/hU",
+  "manifest_sig_ecdsa_p256": "MEUCIQDITcV1H/ZpiArUMyWUBO4bkRCOk6ep5mGxv6nD7VJOrwIga/kBuKvJ78xZcmNXgDhsKMHfKWeWnVdXci/ewGDenSY=",
   "manifest_pub_spki_sha256": "77f64aec41a24f85cb20971f61aaea7d5624ebdacb8016600f559b38d93fa9d6"
 }

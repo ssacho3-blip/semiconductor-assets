@@ -36,12 +36,23 @@ export async function measureWavActiveSpeechMs(wavBlob) {
 
 const FADE_LABELS = ["전체 보기", "빈칸 연습", "키워드만", "기억 장면"];
 
+function getAlignedMeaningsKo(script) {
+  const ko = Array.isArray(script?.beatMeaningsKo) ? script.beatMeaningsKo : [];
+  const beats = Array.isArray(script?.beats) ? script.beats : [];
+  return ko.length === beats.length && ko.every((x) => typeof x === "string" && x.trim().length > 0) ? ko : [];
+}
+
 function renderBeatHtml(state) {
   if (!state.script) return "";
+  const meaningsKo = getAlignedMeaningsKo(state.script);
   if (state.fadeLevel === 3) {
-    return `<div class="badge badge-accent">기억 장면</div>
+    const koList = meaningsKo.length > 0
+      ? `<div class="mt-6">${meaningsKo.map((ko, i) => `<div class="small"><strong>${i + 1}.</strong> ${escapeHtml(ko)}</div>`).join("")}</div>`
+      : "";
+    return `<div class="badge badge-accent">기억 장면 · 한→영 암기</div>
       <p><strong>${escapeHtml(state.script.personalAnchorCue)}</strong></p>
-      <p class="muted">장면만 떠올리며 영어로 말해보세요</p>`;
+      ${koList}
+      <p class="muted">${meaningsKo.length > 0 ? "장면과 한국어 뜻만 보고 영어로 말해보세요" : "장면 힌트만 보고 영어로 말해보세요"}</p>`;
   }
   const beat = state.script.beats[state.beatIndex] || "";
   const tokens = tokenizeBeat(
@@ -52,7 +63,7 @@ function renderBeatHtml(state) {
     state.script.keywords,
     state.fadeLevel
   );
-  return tokens
+  const enHtml = tokens
     .map((t, idx) => {
       const prev = idx > 0 ? tokens[idx - 1] : null;
       if (t.kind === "SLASH") return ` <span class="breath-slash">/</span> `;
@@ -72,11 +83,16 @@ function renderBeatHtml(state) {
       return `${leadSpace}<span class="${cls}" data-word-token="${escapeHtml(t.id)}" ${wordAttr}>${safeText}</span>`;
     })
     .join("");
+  const koLine = meaningsKo[state.beatIndex]
+    ? `<div class="muted small mt-6"><strong>뜻:</strong> ${escapeHtml(meaningsKo[state.beatIndex])}</div>`
+    : "";
+  return `<div>${enHtml}</div>${koLine}`;
 }
 
 function renderParagraphHtml(state) {
   if (!state.script) return "";
   if (state.fadeLevel === 3) return renderBeatHtml(state);
+  const meaningsKo = getAlignedMeaningsKo(state.script);
   return state.script.beats
     .map((b, i) => {
       const tokens = tokenizeBeat(state.script.id, state.script.revision, i, b, state.script.keywords, state.fadeLevel);
@@ -90,7 +106,8 @@ function renderParagraphHtml(state) {
           return `${leadSpace}<span class="word-tok ${t.isKeyword ? "kw" : ""} ${t.hiddenAtFade ? "cloze" : ""}">${safeText}</span>`;
         })
         .join("");
-      return `<p class="${i === state.beatIndex ? "active-beat-line" : "muted"}">${html}</p>`;
+      const koSub = meaningsKo[i] ? `<div class="muted small">${escapeHtml(meaningsKo[i])}</div>` : "";
+      return `<div class="beat-para ${i === state.beatIndex ? "active-beat-line" : "muted"}"><div>${html}</div>${koSub}</div>`;
     })
     .join("");
 }

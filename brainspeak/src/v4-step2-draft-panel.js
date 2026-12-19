@@ -35,8 +35,7 @@ export function buildStep2DraftLibraryHtml({
   selectedQuestionId = "",
   recommendedKeywords = [],
   draftRecording = false,
-  libraryLimit = 10,
-  libTopicFilter = "",
+  libraryLimit = 10, libTopicFilter = "", scriptsLoadError = "",
 }) {
   const safeTopics = Array.isArray(topicOptions) && topicOptions.length > 0
     ? topicOptions
@@ -80,14 +79,17 @@ export function buildStep2DraftLibraryHtml({
             : ""
         }
         <div id="v4ScriptList">
+          ${scriptsLoadError ? `<p class="muted"><strong>연결 오류:</strong> 서버에서 스크립트를 불러오지 못했습니다 (${escapeHtml(scriptsLoadError)}). 설정에서 서버 연결을 확인해 주세요.</p>` : ""}
           ${
             visibleScripts.length === 0
               ? `<p class="muted">${
-                  scripts.length === 0
-                    ? "저장된 스크립트가 없습니다. 아래에서 질문을 골라 첫 스크립트를 만들어 보세요."
-                    : bedtimeOnly
-                      ? "취침 전 3분 복습 대상이 모두 완료되었습니다. '취침 전 3분' 버튼을 다시 눌러 전체를 확인하세요."
-                      : "선택한 주제의 스크립트가 아직 없습니다."
+                  scriptsLoadError
+                    ? "서버 연결을 확인한 뒤 화면을 다시 열어 시도해 주세요."
+                    : scripts.length === 0
+                      ? "저장된 스크립트가 없습니다. 아래에서 질문을 골라 첫 스크립트를 만들어 보세요."
+                      : bedtimeOnly
+                        ? "취침 전 3분 복습 대상이 모두 완료되었습니다. '취침 전 3분' 버튼을 다시 눌러 전체를 확인하세요."
+                        : "선택한 주제의 스크립트가 아직 없습니다."
                 }</p>`
               : visibleScripts
                   .slice(0, libraryLimit)

@@ -390,20 +390,25 @@ export async function resolveScriptConflict(profileId, scriptId, strategy, apiJs
   }
   const cleanKws = Array.isArray(initialLocal.keywords) ? initialLocal.keywords.map((k) => String(k || "").trim()).filter(Boolean).slice(0, 5) : [];
   if (cleanKws.length < 3) return { ok: false, reason: "KEYWORDS_REQUIRED" };
+  const localDeliv = initialLocal.delivery && typeof initialLocal.delivery === "object" ? initialLocal.delivery : null;
+  const patchBody = {
+    title: initialLocal.title, topic_id: initialLocal.topic_id || "home", question_role: initialLocal.question_role || "description",
+    target_grade: initialLocal.target_grade || "IH", personal_anchor_cue: initialLocal.personal_anchor_cue || initialLocal.title,
+    keywords: cleanKws, natural_script_en: initialLocal.natural_script_en,
+    ...(localDeliv ? { delivery: {
+      ...(typeof localDeliv.source_prompt_en === "string" ? { source_prompt_en: localDeliv.source_prompt_en } : {}),
+      ...(typeof localDeliv.delivery_tip_ko === "string" ? { delivery_tip_ko: localDeliv.delivery_tip_ko } : {}),
+      ...(Array.isArray(localDeliv.beat_meanings_ko) ? { beat_meanings_ko: localDeliv.beat_meanings_ko } : {}),
+      ...(Array.isArray(localDeliv.key_expressions) ? { key_expressions: localDeliv.key_expressions } : {}),
+      ...(Array.isArray(localDeliv.spoken_beats) ? { spoken_beats: localDeliv.spoken_beats } : {}),
+    } } : {}),
+  };
   const patched = await apiJsonFn(
     `/api/v1/profile/${encProfile}/scripts/${encScript}`,
     {
       method: "PATCH",
       headers: { "If-Match": `"${Number(remote.revision || 1)}"` },
-      body: JSON.stringify({
-        title: initialLocal.title,
-        topic_id: initialLocal.topic_id || "home",
-        question_role: initialLocal.question_role || "description",
-        target_grade: initialLocal.target_grade || "IH",
-        personal_anchor_cue: initialLocal.personal_anchor_cue || initialLocal.title,
-        keywords: cleanKws,
-        natural_script_en: initialLocal.natural_script_en,
-      }),
+      body: JSON.stringify(patchBody),
     },
     profileId
   );

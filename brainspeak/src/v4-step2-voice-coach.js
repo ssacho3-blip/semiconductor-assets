@@ -15,12 +15,10 @@ import { computeNormalizedLcsPct } from "./practice-tokenizer.js";
 import { formatTopicLabelKo } from "./v4-app-viewmodel.js";
 import { computeDailyRoutineModel } from "./script-schedule-viewmodel.js";
 
-export function computeRequiredActiveSpeechMs(script) {
-  const words = String(script?.naturalScriptEn || script?.beats?.join(" ") || "")
-    .split(/\s+/)
-    .filter(Boolean).length;
-  const estMs = Math.round((words / 2.2) * 500);
-  return Math.max(6000, Math.min(12000, estMs || 8000));
+export const SELF_REVIEW_MIN_ACTIVE_SPEECH_MS = 15000;
+
+export function computeRequiredActiveSpeechMs(_script) {
+  return SELF_REVIEW_MIN_ACTIVE_SPEECH_MS;
 }
 
 export async function runStep2VoiceAiCheck({ wavBlob, script, profileId }) {

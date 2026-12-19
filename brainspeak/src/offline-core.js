@@ -261,12 +261,12 @@ export function handleOfflineApiRequest(path, opts = {}) {
   const now = Date.now();
 
   if (path === "/api/v1/health") {
-    return { status: "ok", version: "5.2.3", build: 523, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true, pipeline_diagnostics: { stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" }, llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" }, dsp: { engine: "client_waveform", status: "READY" }, gop: { engine: "none", status: "UNAVAILABLE" }, tts: { engine: "os_native_tts", status: "READY" } } };
+    return { status: "ok", version: "5.2.6", build: 526, schema_version: 3, llm_endpoint_configured: false, offline_standalone: true, pipeline_diagnostics: { stt: { installed: false, available: false, engine: "browser_speech_only", status: "UNAVAILABLE" }, llm: { configured: false, available: false, engine: "RULE_BASED", model: "offline-js-v3" }, dsp: { engine: "client_waveform", status: "READY" }, gop: { engine: "none", status: "UNAVAILABLE" }, tts: { engine: "os_native_tts", status: "READY" } } };
   }
   if (path === "/api/v1/capabilities") {
-    return { version: "5.2.3", build: 523, offline_standalone: true, capabilities: { stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false }, llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" }, tts: { available: true, neural_available: false, status: "UNAVAILABLE", probed: false, engine: "browser_speech_fallback" }, gop: { available: false, status: "UNAVAILABLE", probed: true, engine: "none", reason: "WAV2VEC2_GOP_EXCLUDED_V3" }, sync: { available: false, status: "UNAVAILABLE", probed: true, mode: "local_idb_outbox_queued" } } };
+    return { version: "5.2.6", build: 526, offline_standalone: true, capabilities: { stt: { available: false, status: "UNAVAILABLE", probed: true, engine: "browser_speech_only", word_timestamps: false }, llm: { available: false, status: "UNAVAILABLE", probed: false, engine: "RULE_BASED", model: "offline-js-v3" }, tts: { available: true, neural_available: false, status: "UNAVAILABLE", probed: false, engine: "browser_speech_fallback" }, gop: { available: false, status: "UNAVAILABLE", probed: true, engine: "none", reason: "WAV2VEC2_GOP_EXCLUDED_V3" }, sync: { available: false, status: "UNAVAILABLE", probed: true, mode: "local_idb_outbox_queued" } } };
   }
-  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/") && method === "GET") return buildOfflineV4Export(store.profile, store.cards, "5.2.3");
+  if (path.endsWith("/export") && path.startsWith("/api/v1/profile/") && method === "GET") return buildOfflineV4Export(store.profile, store.cards, "5.2.6");
   if (path.endsWith("/import") && path.startsWith("/api/v1/profile/") && method === "POST") {
     if (body.profile && typeof body.profile === "object") store.profile = { ...store.profile, ...body.profile };
     let imported = 0;
